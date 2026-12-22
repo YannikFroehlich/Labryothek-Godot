@@ -57,10 +57,10 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Cells with a wardrobe to hide in: dead ends (a path cell with one open neighbour), about every second one.
-        /// The wardrobe stands against the dead end's back wall.
+        /// Cells with a wardrobe to hide in, and the side of the cell it stands on: where the map says so, or else in dead ends (a path cell
+        /// with one open neighbour), about every second one, on the back wall.
         /// </summary>
-        public IReadOnlySet<(int x, int y)> HidingSpots { get; }
+        public IReadOnlyDictionary<(int x, int y), (int dx, int dy)> HidingSpots { get; }
 
         /// <summary>
         /// The furniture by the cell it stands on.
@@ -88,22 +88,29 @@ namespace Labryothek.Core
         /// <returns>True if they are hidden now.</returns>
         public bool TryHide()
         {
-            PlayerHidden = HidingSpots.Contains((Player.X, Player.Y))
+            PlayerHidden = HidingSpots.ContainsKey((Player.X, Player.Y))
                 || Directions.Any(d => Furniture.TryGetValue((Player.X + d.dx, Player.Y + d.dy), out var piece) && piece == Core.Furniture.Table);
             return PlayerHidden;
         }
 
         public void LeaveHiding() => PlayerHidden = false;
 
-        private static HashSet<(int x, int y)> FindHidingSpots(List<Cell> map)
+        private static Dictionary<(int x, int y), (int dx, int dy)> FindHidingSpots(List<Cell> map)
         {
             var open = map.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y)).ToHashSet();
+            if (map.Any(c => c.Furniture != null))
+                return map.Where(c => c.Type == CellType.Path && c.Furniture.WardrobeSide() is { } side && !open.Contains((c.X + side.dx, c.Y + side.dy)))
+                          .ToDictionary(c => (c.X, c.Y), c => c.Furniture.WardrobeSide()!.Value);
             var deadEnds = map.Where(c => c.Type == CellType.Path
-                                          && new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }.Count(d => open.Contains((c.X + d.Item1, c.Y + d.Item2))) == 1)
+                                          && Directions.Count(d => open.Contains((c.X + d.dx, c.Y + d.dy))) == 1)
                               .Select(c => (c.X, c.Y)).ToList();
             // Half of them, picked by position (the same every time); small mazes keep all
             var some = deadEnds.Where(d => (unchecked((uint)(d.X * 73856093 ^ d.Y * 19349663)) >> 4 & 1) == 0).ToList();
-            return (deadEnds.Count <= 3 || some.Count == 0 ? deadEnds : some).ToHashSet();
+            return (deadEnds.Count <= 3 || some.Count == 0 ? deadEnds : some).ToDictionary(d => d, d =>
+            {
+                var (dx, dy) = Directions.First(way => open.Contains((d.X + way.dx, d.Y + way.dy)));
+                return (-dx, -dy);
+            });
         }
 
         /// <summary>
@@ -193,7 +200,7 @@ namespace Labryothek.Core
         }
 
         private static bool IsOpen(Cell cell, int keys) =>
-            cell.Type != CellType.Wall && (cell.Type != CellType.Door || (keys & Bit(cell.KeyColor)) != 0);
+            cell.Type != CellType.Wall && !cell.Furniture.Blocks() && (cell.Type != CellType.Door || (keys & Bit(cell.KeyColor)) != 0);
 
         /// <summary>
         /// The keys held after stepping on the cell: a key lying there is picked up.

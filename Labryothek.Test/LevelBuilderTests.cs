@@ -198,5 +198,63 @@ namespace Labryothek.Test
             if (File.Exists(testFilePath))
                 File.Delete(testFilePath);
         }
+
+        [TestMethod]
+        public void Furniture_StandsOnlyWhereItIsPut()
+        {
+            var builder = new LevelBuilder();
+            builder.SetSize(7);
+            for (int y = 1; y <= 5; y++)
+                for (int x = 1; x <= 5; x++)
+                    builder.SetCell(x, y, CellType.Path);
+            builder.SetCell(6, 1, CellType.Path); // a dead end
+            builder.SetCell(1, 1, CellType.Start);
+            builder.SetCell(5, 5, CellType.End);
+            var maze = builder.GetMaze().Cells;
+            GameLogic Game() => new(maze, furnished: true);
+            Assert.AreEqual(0, Game().Furniture.Count, "a drawn room is free");
+            Assert.AreEqual(0, Game().HidingSpots.Count, "a drawn dead end has no wardrobe");
+            Assert.IsTrue(Game().HallCells.Count == 25 && Game().HallCells.Values.All(k => k == Furniture.None));
+
+            Assert.IsNotNull(Halls.WhyNot(maze, 1, 2, Furniture.Table), "beside a wall");
+            Assert.IsNotNull(Halls.WhyNot(maze, 3, 1, Furniture.WardrobeDown), "no wall there");
+            Assert.IsNull(Halls.WhyNot(maze, 2, 2, Furniture.Table));
+            builder.SetCell(2, 2, CellType.Path, furniture: Furniture.Table);
+            Assert.IsNotNull(Halls.WhyNot(maze, 3, 3, Furniture.Books), "too close");
+            builder.SetCell(4, 4, CellType.Path, furniture: Furniture.Altar);
+            builder.SetCell(3, 1, CellType.Path, furniture: Furniture.WardrobeUp);
+            var game = Game();
+            Assert.AreEqual(2, game.Furniture.Count);
+            Assert.AreEqual((0, -1), game.HidingSpots[(3, 1)]);
+            Assert.IsTrue(game.HallCells.Values.All(k => k == Furniture.Altar), "an altar makes the room a stone chamber");
+            Assert.IsNotNull(game.GetPathToGoal());
+
+            // Kept in the file, undone with the rest, and gone when their room or wall goes
+            var file = new FileInfo(Path.GetTempFileName());
+            builder.Save(file);
+            var other = new LevelBuilder();
+            other.Load(file);
+            file.Delete();
+            CollectionAssert.AreEqual(maze.Select(c => c.Furniture).ToArray(), other.GetMaze().Cells.Select(c => c.Furniture).ToArray());
+            builder.Checkpoint();
+            builder.SetCell(3, 3, CellType.Wall);
+            Assert.AreEqual(0, Game().Furniture.Count);
+            builder.Undo();
+            maze = builder.GetMaze().Cells;
+            Assert.AreEqual(2, Game().Furniture.Count);
+        }
+
+        [TestMethod]
+        public void SetMaze_KeepsWhatTheGameWouldPutThere()
+        {
+            var map = MazeGenerator.Generate(21, new Random(3), locks: 1, halls: 3);
+            var before = new GameLogic(map, furnished: true);
+            var builder = new LevelBuilder();
+            builder.SetMaze(map);
+            var after = new GameLogic(builder.GetMaze().Cells, furnished: true);
+            Assert.IsTrue(before.Furniture.Count > 0 && before.HidingSpots.Count > 0);
+            CollectionAssert.AreEquivalent(before.Furniture.ToArray(), after.Furniture.ToArray());
+            CollectionAssert.AreEquivalent(before.HidingSpots.ToArray(), after.HidingSpots.ToArray());
+        }
     }
 }

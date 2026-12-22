@@ -72,6 +72,8 @@ namespace Labryothek.Core
                 throw new ArgumentOutOfRangeException(nameof(size), $"Size must be under {maximumSize+1}.");
 
             grid = new Grid(size+2);
+            foreach (var cell in grid.Cells)
+                cell.Furniture = Furniture.None;
             CheckMazeValidity();
         }
 
@@ -107,7 +109,8 @@ namespace Labryothek.Core
         /// <exception cref="InvalidOperationException"></exception>
         /// <exception cref="ArgumentOutOfRangeException"></exception>
         /// <param name="color">For keys and doors: which ones belong together. Ignored for other types.</param>
-        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold)
+        /// <param name="furniture">What stands on a path cell; it has to fit (<see cref="Halls.WhyNot"/>). Ignored for other types.</param>
+        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold, Furniture furniture = Furniture.None)
         {
             if (grid == null)
                 throw new InvalidOperationException("Grid is not initialized. Set size first.");
@@ -130,7 +133,19 @@ namespace Labryothek.Core
 
             cell.Type = typ;
             cell.KeyColor = typ is CellType.Key or CellType.Door ? color : KeyColor.Gold;
+            cell.Furniture = typ == CellType.Path ? furniture : Furniture.None;
+            ClearMisfits();
             CheckMazeValidity();
+        }
+
+        /// <summary>
+        /// Takes away what lost its room or its wall by a change beside it.
+        /// </summary>
+        private void ClearMisfits()
+        {
+            foreach (var cell in grid!.Cells.Where(c => c.Furniture is { } piece && piece != Furniture.None))
+                if (cell.Type != CellType.Path || Halls.WhyNot(grid.Cells, cell.X, cell.Y, cell.Furniture!.Value) != null)
+                    cell.Furniture = Furniture.None;
         }
 
         /// <summary>
@@ -227,8 +242,22 @@ namespace Labryothek.Core
                     {
                         target.Type = cell.Type;
                         target.KeyColor = cell.KeyColor;
+                        target.Furniture = cell.Furniture;
                     }
             }
+
+            // What the game would put into this maze by itself is written down, so it can be changed
+            if (grid.Cells.All(c => c.Furniture == null))
+            {
+                var game = GameLogic.Unchecked(grid.Cells);
+                foreach (var cell in grid.Cells.Where(c => c.Type == CellType.Path))
+                    cell.Furniture = game.Furniture.TryGetValue((cell.X, cell.Y), out var piece) ? piece
+                        : !game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) ? null
+                        : side switch { (0, -1) => Furniture.WardrobeUp, (1, 0) => Furniture.WardrobeRight, (0, 1) => Furniture.WardrobeDown, _ => Furniture.WardrobeLeft };
+            }
+            foreach (var cell in grid.Cells)
+                cell.Furniture ??= Furniture.None;
+            ClearMisfits();
             CheckMazeValidity();
         }
     }

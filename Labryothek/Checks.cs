@@ -563,6 +563,91 @@ public partial class Main
     }
 
     /// <summary>
+    /// Takes the pictures for the tools of the level builder: the real things of the game, each on its own before a clear background, cut to its size.
+    /// They go to Pictures/ and into the repository: "--check=folder --icons=1" after a change of the models.
+    /// </summary>
+    private async void TakeIcons()
+    {
+        var studio = new SubViewport { Size = new Vector2I(900, 900), OwnWorld3D = true, TransparentBg = true, Msaa3D = Viewport.Msaa.Msaa8X, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(studio);
+        var light = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Transparent, AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color("ffe6cc"), AmbientLightEnergy = 0.9f, TonemapMode = Godot.Environment.ToneMapper.Agx, TonemapExposure = 1.5f
+        };
+        var eye = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = 3.4f, Environment = light };
+        studio.AddChild(eye);
+        studio.AddChild(new DirectionalLight3D { Rotation = new Vector3(-0.8f, 0.9f, 0), LightColor = new Color("fff0d8"), LightEnergy = 2.4f, ShadowEnabled = true });
+
+        // One cell in a chunk of its own, so nothing around it is drawn
+        Node3D Cell(CellType type, KeyColor color = KeyColor.Gold, Furniture piece = Furniture.None)
+        {
+            var map = (from cy in Enumerable.Range(2, 3) from cx in Enumerable.Range(2, 3)
+                       select new Cell { X = cx, Y = cy, Type = (cx, cy) == (3, 3) ? type : type == CellType.Wall ? CellType.Path : CellType.Wall, Furniture = (cx, cy) == (3, 3) ? piece : Furniture.None }).ToList();
+            var only = map.Where(c => (c.X, c.Y) == (3, 3)).ToList();
+            only[0].KeyColor = color;
+            var node = new Node3D();
+            if (type is CellType.Key or CellType.Door)
+                node.AddChild(new Locks(GameLogic.Unchecked(only)));
+            else
+            {
+                var all = map.ToDictionary(c => (c.X, c.Y));
+                foreach (var other in map.Where(c => (c.X, c.Y) != (3, 3)).ToList()) // only the one is in chunk (0, 0)
+                    if (other.X < 4 && other.Y < 4)
+                        all.Remove((other.X, other.Y));
+                _ = new MazeMesh(GameLogic.Unchecked(map), all, node, (0, 0));
+            }
+            node.Position = new Vector3(-3.5f, 0, -3.5f);
+            return node;
+        }
+        async Task Take(string name, Node3D what, float turn, float down, Func<Node3D, bool>? hide = null)
+        {
+            var place = new Node3D();
+            place.AddChild(what);
+            studio.AddChild(place);
+            foreach (var part in place.FindChildren("*", "", true, false).OfType<Node3D>())
+                if (part is GpuParticles3D or CpuParticles3D or MeshInstance3D { Mesh: PlaneMesh } || hide?.Invoke(part) == true)
+                    part.Visible = false;
+            var way = new Basis(Vector3.Up, turn) * new Basis(Vector3.Right, -down);
+            eye.Transform = new Transform3D(way, new Vector3(0, 0.6f, 0) + way.Z * 8);
+            await Wait(0.4f);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var image = studio.GetTexture().GetImage();
+            var used = image.GetUsedRect();
+            int side = Math.Max(used.Size.X, used.Size.Y);
+            var square = Image.CreateEmpty(side, side, false, image.GetFormat());
+            square.BlitRect(image, used, (new Vector2I(side, side) - used.Size) / 2);
+            square.Convert(Image.Format.Rgba8);
+            square.Resize(160, 160, Image.Interpolation.Lanczos);
+            square.SavePng(ProjectSettings.GlobalizePath($"res://Pictures/tool_{name}.png"));
+            place.QueueFree();
+        }
+
+        await Take("wall", Cell(CellType.Wall), 0.6f, 0.55f);
+        await Take("path", Cell(CellType.Path), 0.6f, 0.75f);
+        var player = new PlayerFigure();
+        await Take("start", player, Mathf.Pi + 0.5f, 0.2f);
+        var goal = new Goal();
+        goal.Animate(1, new Vector3(1, 0, 2.7f)); // the book lies on its place and faces the camera
+        light.TonemapExposure = 0.55f; // or the gold turns white
+        await Take("target", goal, 1.1f, 0.6f, part => part is Light3D || part is MeshInstance3D && part.GetParent() == goal); // only the book
+        light.TonemapExposure = 1.5f;
+        foreach (var each in Enum.GetValues<KeyColor>())
+        {
+            var key = Locks.KeyModel(each);
+            key.Rotation = new Vector3(0, 0.35f, 0.8f);
+            key.Scale = Vector3.One * 5;
+            await Take($"key_{each.ToString().ToLowerInvariant()}", key, 0, 0.1f);
+            await Take($"door_{each.ToString().ToLowerInvariant()}", Cell(CellType.Door, each), 0.45f, 0.2f);
+        }
+        await Take("table", Cell(CellType.Path, piece: Furniture.Table), 0.5f, 0.5f);
+        await Take("altar", Cell(CellType.Path, piece: Furniture.Altar), 0.5f, 0.5f);
+        await Take("books", Cell(CellType.Path, piece: Furniture.Books), 0.5f, 0.5f);
+        await Take("wardrobe", Cell(CellType.Path, piece: Furniture.WardrobeUp), 0.5f, 0.35f);
+        GetTree().Quit();
+    }
+
+    /// <summary>
     /// Builds a maze with the mouse, plays it, saves it and plays the file.
     /// </summary>
     private async void CheckEditor()
@@ -595,7 +680,7 @@ public partial class Main
         await Drag((5, 1), (5, 1));
         Expect(Ready(), "start, way and target: playable");
         await Press(Key.Key6);
-        await Press(Key.Key8);
+        await Press(Key.C);
         await Drag((4, 1), (4, 1));
         Expect(!Ready(), "a door without a key");
         await Press(Key.Key5);
@@ -703,10 +788,68 @@ public partial class Main
         await Drag((1, 8), (1, 8));
         await Press(Key.Key4);
         await Drag((8, 1), (8, 1));
+        Cell At(int cx, int cy) => editor.Maze.First(c => (c.X, c.Y) == (cx, cy));
+        Expect(editor.Maze.All(c => c.Furniture == Furniture.None), "a drawn room is free");
+        await Press(Key.Key7);
+        await Drag((2, 6), (2, 6));
+        await Drag((1, 2), (1, 2));
+        await Shot("editor_table");
+        Expect(At(2, 6).Furniture == Furniture.Table && At(1, 2).Furniture == Furniture.None, "a table stands where there is room, not at a wall");
+        await Press(Key.Key9);
+        await Drag((4, 7), (4, 7));
+        Expect(At(4, 7).Furniture == Furniture.Books, "books in the same room");
+        await Press(Key.Key8);
+        await Drag((4, 7), (4, 7));
+        await Press(Key.Key9);
+        await Drag((7, 2), (7, 2));
+        await Press(Key.Key0);
+        await Drag((4, 1), (4, 1));
+        await Click("Left");
+        await Drag((1, 3), (1, 3));
+        await Press(Key.C);
+        await Press(Key.C);
+        await Press(Key.C);
+        await Drag((3, 8), (3, 8));
+        await Drag((4, 3), (4, 3));
+        Expect(At(4, 1).Furniture == Furniture.WardrobeUp && At(1, 3).Furniture == Furniture.WardrobeLeft && At(3, 8).Furniture == Furniture.WardrobeDown && At(4, 3).Furniture == Furniture.None,
+               "wardrobes on the chosen sides, none without a wall");
+        // Whichever way the maze is turned, "Top" is the wall further up on the screen
+        await Click("Top");
+        editor.View.Turn(Mathf.Pi / 2, 0);
+        await Wait(0.2f);
+        var (up, away) = editor.Middle(4, 4).Y > editor.Middle(5, 4).Y ? (new Vector2I(8, 5), Furniture.WardrobeRight) : (new Vector2I(1, 5), Furniture.WardrobeLeft);
+        await Drag((up.X, up.Y), (up.X, up.Y));
+        Expect(At(up.X, up.Y).Furniture == away, $"turned, the top is {away}, not {At(up.X, up.Y).Furniture}");
+        await Shot("editor_wardrobe");
+        await Press(Key.R);
         await Wait(0.2f);
         await Shot("editor_rooms");
         await Click("Play this maze");
         await Wait(0.3f);
+        Expect(game.Furniture.Count == 3 && maze.Wardrobes.Count == 4, $"plays with 3 pieces and 4 wardrobes, not {game.Furniture.Count} and {maze.Wardrobes.Count}");
+        Expect(Enumerable.Range(0, 21).All(i => Free(1.62f, 2.5f + i * 0.1f)), "room to walk past a wardrobe in a corridor");
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        foreach (var (spotX, spotY, from, name) in new[] { (1, 3, new Vector2(3.4f, 2.6f), "wall_left"), (3, 8, new Vector2(3.5f, 6.3f), "wall_down") })
+        {
+            var way = new Vector2(spotX + 0.5f, spotY + 0.5f) - from;
+            game.MovePlayerTo((int)from.X, (int)from.Y);
+            (x, z, yaw, pitch) = (from.X, from.Y, Mathf.Atan2(way.X, -way.Y), -0.1f);
+            await Wait(0.3f);
+            await Shot($"editor_{name}");
+        }
+        game.MovePlayerTo(3, 8);
+        (x, z, yaw) = (3.5f, 8.3f, Mathf.Pi);
+        await Press(Key.F);
+        await Wait(2.5f);
+        Expect(game.PlayerHidden && (int)x == 3 && (int)z == 8, $"hidden in a wardrobe set by hand, at {x} {z}");
+        await Shot("editor_inside");
+        await Press(Key.F);
+        await Wait(1.3f);
+        Expect(!game.PlayerHidden && Free(x, z), "and out again");
+        game.Ghost = ghost;
+        PutPlayerAtStart();
+        await Wait(0.2f);
         Expect(!editor.View.Visible && GetViewport().GetCamera3D() == camera, "the game has its camera back");
         await Shot("editor_hall");
         await Win();
@@ -1186,7 +1329,7 @@ public partial class Main
         if (figure != null)
             figure.Visible = false;
         Expect(game.Furniture.Values.Distinct().Count() == 3 && game.GetPathToGoal() != null, $"all kinds of halls: {string.Join(", ", game.Furniture)}");
-        foreach (var kind in Enum.GetValues<Furniture>())
+        foreach (var kind in new[] { Furniture.Table, Furniture.Altar, Furniture.Books })
         {
             var (at, _) = game.Furniture.First(f => f.Value == kind);
             foreach (var (name, dx, dz, up) in new[] { ("", 1.12f, 1.1f, -0.2f), ("_up", -1.1f, 1.12f, 0.45f), ("_far", 1.12f, -1.1f, 0.2f) })

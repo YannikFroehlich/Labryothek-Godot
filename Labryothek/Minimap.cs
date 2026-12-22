@@ -55,7 +55,7 @@ public partial class Minimap : ColorRect
                 CellType.Key when !game.HasKey(cell.KeyColor) => new Color(cell.KeyColor switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" }),
                 CellType.Door when !game.IsPassable(cell) => new Color(cell.KeyColor switch { KeyColor.Gold => "9a6a1c", KeyColor.Blue => "2e5296", _ => "5e2c8c" }),
                 _ when game.Furniture.TryGetValue((cell.X, cell.Y), out var piece) => new Color(piece == Furniture.Table ? "7a5232" : "4a3f36"), // a table hides like a wardrobe
-                _ when game.HidingSpots.Contains((cell.X, cell.Y)) => new Color("7a5232"), // a wardrobe
+                _ when game.HidingSpots.ContainsKey((cell.X, cell.Y)) => new Color("7a5232"), // a wardrobe
                 _ => new Color("b89f72")
             });
         foreach (var cell in hint ?? new List<Cell>())

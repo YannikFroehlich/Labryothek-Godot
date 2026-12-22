@@ -17,6 +17,7 @@ public class MazeMesh
     private const float Side = 0.03f, Board = 0.025f, Plinth = 0.1f, Top = 1.9f;
     private const int Shelves = 4, PanelPercent = 8;
     public const float WardrobeDepth = 0.4f, WardrobeWidth = 0.9f, WardrobeHeight = 1.78f;
+    private const float SetIn = 0.19f; // of the wardrobe into the wall; more, and who hides in it would stand in the next cell
 
     private static readonly (int dx, int dz)[] Directions = { (0, -1), (1, 0), (0, 1), (-1, 0) };
     public static readonly StandardMaterial3D Wood = Grained("2b1a10", "55361f", "6f4a2c", new Vector3(0.22f, 4.5f, 1), 0.02f, 0.55f, 1.5f);
@@ -104,7 +105,7 @@ public class MazeMesh
                 }
                 if (game.Furniture.TryGetValue((cell.X, cell.Y), out var piece))
                     Furnish(new Vector3(cell.X + 0.5f, 0, cell.Y + 0.5f), piece, parent);
-                if (game.HidingSpots.Contains((cell.X, cell.Y)))
+                if (game.HidingSpots.ContainsKey((cell.X, cell.Y)))
                     Wardrobe(cell, parent);
                 else if (!model)
                     Corners(cell);
@@ -195,7 +196,8 @@ public class MazeMesh
             carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, foot, 0), 0, shade * 0.9f);
             carpenter.Box(Wood, at, new(left, foot, -Depth), new(left + Side, under, 0), 1, shade);
             carpenter.Box(Wood, at, new(end - Side, foot, -Depth), new(end, under, 0), 1, shade);
-            FillShelf(at, left + Side + 0.004f, end - Side - 0.004f, foot);
+            if (!game.HidingSpots.TryGetValue((cell.X + dx, cell.Y + dz), out var side) || side != (-dx, -dz)) // a wardrobe stands before it
+                FillShelf(at, left + Side + 0.004f, end - Side - 0.004f, foot);
         }
         hall = null;
     }
@@ -221,18 +223,22 @@ public class MazeMesh
             hiding.Add(at * new Vector3(cornerX, cornerY, -Depth - 0.01f));
 
         float shade = Between(0.85f, 1.1f);
-        if (hall == Furniture.Altar)
+        if (hall == Furniture.Altar && !(floor == 0 && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var against) && against == (dx, dz)))
         {
             Masonry(at, left, end);
             if (random.Next(100) < 60)
                 Painting(at, (left + end) / 2, floor > 0);
             return;
         }
-        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(end, Plinth, 0.015f), 0, shade * 0.9f);
+        bool niche = floor == 0 && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) && side == (dx, dz);
+        if (!niche)
+            carpenter.Box(Wood, at, new(left, 0, -0.06f), new(end, Plinth, 0.015f), 0, shade * 0.9f);
         carpenter.Box(Wood, at, new(left, Top, -0.06f), new(end, Top + 0.06f, 0.02f), 0, shade, 0.008f);
         carpenter.Box(Wood, at, new(left, Top + 0.05f, -0.06f), new(end, Height, 0.045f), 0, shade, 0.012f);
 
-        if (random.Next(100) < PanelPercent || cell.Type == CellType.Door) // no shelf to look past the door
+        if (niche) // room for the wardrobe instead of books
+            carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, Top + 0.05f, -Depth + 0.02f), 1, shade * 0.6f, 0.001f);
+        else if (random.Next(100) < PanelPercent || cell.Type == CellType.Door) // no shelf to look past the door
             Panelling(at, left, end, shade);
         else
         {
@@ -669,17 +675,18 @@ public class MazeMesh
 
 
     /// <summary>
-    /// A wardrobe against the back wall of a dead end, its doors towards the way out. The louvres are real slats: from
+    /// A wardrobe on one side of its cell, half set into the wall, so there is room to walk past. The louvres are real slats: from
     /// the inside you look out between them.
     /// </summary>
     private void Wardrobe(Cell cell, Node3D parent)
     {
-        var (dx, dz) = Directions.First(d => Open(cell.X + d.dx, cell.Y + d.dz));
+        var (sideX, sideZ) = game.HidingSpots[(cell.X, cell.Y)];
+        var (dx, dz) = (-sideX, -sideZ);
         var outwards = new Vector3(dx, 0, dz);
         var right = Vector3.Up.Cross(outwards);
         var middle = new Vector3(cell.X + 0.5f, 0, cell.Y + 0.5f);
         // Local: x across, z from the back (0) to the doors
-        var at = new Transform3D(new Basis(right, Vector3.Up, outwards), middle - outwards * 0.45f);
+        var at = new Transform3D(new Basis(right, Vector3.Up * (model ? 0.5f : 1), outwards), middle - outwards * (0.45f + SetIn));
         const float w = WardrobeWidth / 2, d = WardrobeDepth, h = WardrobeHeight, t = 0.025f;
         const float shade = 0.75f;
 

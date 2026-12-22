@@ -37,7 +37,7 @@ Every key and controller button can be changed in the settings.
   (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F lights the torch again, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
-  and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells becomes one (`Halls.cs` in the core), so the level builder makes them too.
+  and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
   F hides under a table like in a wardrobe; crouching behind furniture keeps you out of the ghost's sight.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
@@ -62,8 +62,9 @@ Every key and controller button can be changed in the settings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer.
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
 - Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
-  only the chunks around a change are built anew): draw with the left button, right button = wall, wheel = zoom, middle button = turn, WASD = move, R = whole maze, keys 1-9 pick
-  tool and colour, Ctrl+Z/Ctrl+Y. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
+  only the chunks around a change are built anew): draw with the left button, right button = wall, wheel = zoom, middle button = turn, WASD = move, R = whole maze, number keys pick
+  the tool, C the colour or the side, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
+  Generated mazes and files without `Furniture` in any cell are furnished by the game itself; the builder writes that down, so it can be changed. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
 - There is no 2D view, on purpose.
 - Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with
   `importer="keep"` beside each of them says so. A new file needs one, too.
@@ -75,6 +76,7 @@ Every key and controller button can be changed in the settings.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `2`: graphics; `--difficulty=0` to `2`: maze;
   `--menu=1`: clicks through the menus instead; `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.
