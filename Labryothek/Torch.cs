@@ -94,12 +94,12 @@ public partial class Main
         var reached = new HashSet<(int x, int y)>(way);
         while (way.TryDequeue(out var at))
             foreach (var next in new[] { (at.x + 1, at.y), (at.x - 1, at.y), (at.x, at.y + 1), (at.x, at.y - 1) })
-                if (cells.TryGetValue(next, out var cell) && (behindDoors ? cell.Type != CellType.Wall : game.IsPassable(cell)) && reached.Add(next))
+                if (cells.TryGetValue(next, out var cell) && cells[at].Joins(cell) && (behindDoors ? cell.Type != CellType.Wall : game.IsPassable(cell)) && reached.Add(next))
                     way.Enqueue(next);
 
         var others = lighters.Where(l => l != lighter).Select(l => new Vector2(l.Position.X, l.Position.Z)).Append(new Vector2(x, z)).ToList();
         var spots = (from at in reached
-                     where cells[at].Type == CellType.Path && !maze.Wardrobes.ContainsKey(at) && !game.Furniture.ContainsKey(at)
+                     where cells[at].Type == CellType.Path && cells[at].Stairs == null && !maze.Wardrobes.ContainsKey(at) && !game.Furniture.ContainsKey(at)
                      from side in new[] { (x: 1, y: 0), (x: -1, y: 0), (x: 0, y: 1), (x: 0, y: -1) }
                      where cells.TryGetValue((at.x + side.x, at.y + side.y), out var wall) && wall.Type == CellType.Wall
                      select new Vector2(at.x + 0.5f + side.x * 0.27f, at.y + 0.5f + side.y * 0.27f)).ToList();
@@ -108,7 +108,7 @@ public partial class Main
         // The best of a few: spread out, but not the same place every time
         var spot = Enumerable.Range(0, 6).Select(_ => spots[lighterPlaces.Next(spots.Count)]).MaxBy(s => others.Min(o => o.DistanceTo(s)));
         lighter.Rotation = new Vector3(0, (float)lighterPlaces.NextDouble() * Mathf.Tau, 0);
-        Rest(lighter, new Vector3(spot.X, 0, spot.Y));
+        Rest(lighter, new Vector3(spot.X, FloorAt(spot.X, spot.Y), spot.Y));
     }
 
     private static void Rest(Node3D lighter, Vector3 at)
@@ -124,7 +124,7 @@ public partial class Main
     /// The lighter within reach, if the torch has use for it.
     /// </summary>
     private Node3D? LighterNear() => game.PlayerHidden || relight >= 0 || fuel > BurnSeconds * 0.9f ? null
-        : lighters.Where(l => Distance(l) < LighterReach && InSight(l.Position.X, l.Position.Z)).MinBy(Distance);
+        : lighters.Where(l => Distance(l) < LighterReach && InSight(l.Position)).MinBy(Distance);
 
     private void TakeLighter(Node3D lighter)
     {

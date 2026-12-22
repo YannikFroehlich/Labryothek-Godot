@@ -1,0 +1,88 @@
+using Labryothek.Core;
+
+namespace Labryothek.Test
+{
+    [TestClass]
+    public sealed class TowerTests
+    {
+        [TestMethod]
+        [DataRow(3, 3, 1)]
+        [DataRow(4, 3, 2)]
+        [DataRow(4, 4, 3)]
+        [DataRow(4, 8, 0)]
+        public void Generate_GivesPlayableTower(int floors, int deep, int locks)
+        {
+            for (int seed = 0; seed < 40; seed++)
+            {
+                var map = Tower.Generate(floors, deep, locks, new Random(seed));
+                var cells = map.ToDictionary(c => (c.X, c.Y));
+                var game = new GameLogic(map, furnished: true); // reaches the goal with all its keys, or it throws
+                Assert.AreEqual(floors, map.Single(c => c.Type == CellType.End).Level, "the goal is in the highest loft");
+                Assert.AreEqual(locks, map.Count(c => c.Type == CellType.Door));
+                CollectionAssert.AreEquivalent(map.Where(c => c.Type == CellType.Door).Select(c => (c.KeyColor, c.Floor)).ToList(),
+                    map.Where(c => c.Type == CellType.Key).Select(c => (c.KeyColor, c.Floor)).ToList(), "each key on the floor of its door");
+
+                // Everything open can be walked to, and only stairs lead up
+                var seen = new HashSet<Cell> { map.Single(c => c.Type == CellType.Start) };
+                var queue = new Queue<Cell>(seen);
+                while (queue.TryDequeue(out var cell))
+                    foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+                    {
+                        var next = cells[(cell.X + dx, cell.Y + dy)];
+                        if (!cell.Joins(next))
+                            continue;
+                        Assert.IsTrue(next.Joins(cell));
+                        Assert.IsTrue(cell.Level == next.Level || cell.Stairs != null || next.Stairs != null);
+                        double x = cell.X + 0.5 + dx * 0.5, z = cell.Y + 0.5 + dy * 0.5;
+                        Assert.AreEqual(cell.FloorAt(x, z), next.FloorAt(x, z), 1e-9, "no step between two cells");
+                        if (seen.Add(next))
+                            queue.Enqueue(next);
+                    }
+                Assert.AreEqual(map.Count(c => c.Type != CellType.Wall), seen.Count);
+                Assert.IsTrue(game.HallCells.Keys.All(c => cells[c].Stairs == null));
+            }
+        }
+
+        [TestMethod]
+        public void Doors_CutOffTheStairs()
+        {
+            var map = Tower.Generate(4, 4, 3, new Random(1));
+            foreach (var door in map.Where(c => c.Type == CellType.Door).ToList())
+            {
+                foreach (var key in map.Where(c => c.Type == CellType.Key && c.KeyColor == door.KeyColor).ToList())
+                    key.Type = CellType.Path;
+                Assert.IsFalse(GameLogic.AllStartsReachGoal(map));
+                door.Type = CellType.Path;
+            }
+            Assert.IsTrue(GameLogic.AllStartsReachGoal(map));
+        }
+
+        [TestMethod]
+        public void Sight_GoesOverRailingsButNotThroughFloors()
+        {
+            var map = Tower.Generate(4, 3, 0, new Random(2));
+            var cells = map.ToDictionary(c => (c.X, c.Y));
+            var game = new GameLogic(map, furnished: true);
+            Cell down = cells[(9, 9)], up = map.First(c => c.Level == 1 && c.Floor == 1 && Math.Abs(c.X - 13) <= 1 && c.Y == 9 && c.Type != CellType.Wall);
+            Assert.IsTrue(GameLogic.ClearLine(game, cells, (down.X + 0.5, 0.9, down.Y + 0.5), (up.X + 0.5, 2.9, up.Y + 0.5)));
+            Assert.IsFalse(GameLogic.ClearLine(game, cells, (down.X + 0.5, 0.9, down.Y + 0.5), (up.X + 0.5, 0.9, up.Y + 0.5)), "below the floor");
+            Assert.IsFalse(down.Joins(up));
+        }
+
+        [TestMethod]
+        public void Ghost_ClimbsTheStairs()
+        {
+            var game = new GameLogic(Tower.Generate(4, 3, 0, new Random(3)), furnished: true);
+            var ghost = Ghost.Create(game, new Random(3))!;
+            var levels = new HashSet<int>();
+            for (int i = 0; i < 40000; i++)
+            {
+                double before = ghost.Y;
+                ghost.Update(0.05, -9, -9, false);
+                Assert.IsTrue(Math.Abs(ghost.Y - before) < 0.2, "it never jumps to another level");
+                levels.Add((int)(ghost.Y / 2));
+            }
+            Assert.IsTrue(levels.Count >= 4, $"it only was on {levels.Count} levels");
+        }
+    }
+}

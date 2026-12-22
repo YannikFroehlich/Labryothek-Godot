@@ -38,6 +38,8 @@ Every key and controller button can be changed in the settings.
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
+- Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every floor has a gallery with a railing above it, and a loft over a room of its own;
+  the golden book lies in the highest loft. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
   F hides under a table like in a wardrobe: you crawl there on hands and knees and can look all the way round; crouching behind furniture keeps you out of the ghost's sight.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
@@ -74,8 +76,8 @@ Every key and controller button can be changed in the settings.
 - Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
-  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze;
-  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,tower` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;

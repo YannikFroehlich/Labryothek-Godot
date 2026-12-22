@@ -52,7 +52,7 @@ public partial class Main
         if (time < PoseSeconds && figure != null)
         {
             var ahead = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
-            var place = new Vector3(x, 0, z) + ahead * (1.15f + Math.Max(0, 4.5f - time)); // comes closer first
+            var place = new Vector3(x, ground, z) + ahead * (1.15f + Math.Max(0, 4.5f - time)); // comes closer first
             var (turn, mood) = time < 4.5f ? (yaw + Mathf.Pi, GhostMood.Wandering)
                              : time < 5.2f ? (yaw + Mathf.Pi, GhostMood.Listening) : time < 6 ? (yaw + Mathf.Pi * 0.8f, GhostMood.Searching) : (yaw + Mathf.Pi, GhostMood.Hunting);
             if (Passed(6))
@@ -62,7 +62,7 @@ public partial class Main
             else
             {
                 caughtFrom = place;
-                figure.Lunge(dt, place, new Vector3(x, EyeHeight, z), Math.Min(1, (time - 7.5f) / LungeSeconds));
+                figure.Lunge(dt, place, new Vector3(x, ground + EyeHeight, z), Math.Min(1, (time - 7.5f) / LungeSeconds));
             }
             foreach (var (moment, name) in new[] { (4.2f, "ghost_drift"), (5.15f, "ghost_listen"), (5.9f, "ghost_search"), (6.3f, "ghost_scream"), (7.4f, "ghost_hunt"), (8.3f, "ghost_caught") })
                 if (Passed(moment))
@@ -285,8 +285,84 @@ public partial class Main
         yaw = to;
     }
 
+    /// <summary>
+    /// A tower: stairs, galleries and lofts from all sides, nobody falls over a railing, and the map shows the level.
+    /// </summary>
+    private async Task CheckTower()
+    {
+        options["own"] = 2;
+        options["difficulty"] = 1;
+        NewMaze();
+        game.Ghost = null;
+        figure!.Visible = false;
+        Expect(tower && game.Map.Max(c => c.Level) == 4, "a tower with four floors and lofts");
+        async Task Look(string name, float atX, float atZ, float toX, float toZ, float up)
+        {
+            game.MovePlayerTo((int)atX, (int)atZ);
+            (x, z, yaw, pitch) = (atX, atZ, Mathf.Atan2(toX - atX, atZ - toZ), up);
+            ShowHint(false);
+            await Wait(0.5f);
+            await Shot($"tower_{name}");
+        }
+        float middle = Tower.SizeOf(Towers[1].deep) / 2f;
+        await Look("hall", middle - 2, middle - 2, middle + 2, middle + 2, 0.45f);
+        await Look("hall_up", middle, middle, middle + 1, middle, 1.1f);
+        foreach (int floor in new[] { 1, 2, 3 })
+        {
+            var gallery = game.Map.Where(c => c.Floor == floor && c.Level == floor && c.Stairs == null && c.Type != CellType.Wall)
+                .MinBy(c => new Vector2(c.X + 0.5f - middle, c.Y + 0.5f - middle).Length())!;
+            await Look($"gallery{floor}", gallery.X + 0.5f, gallery.Y + 0.5f, middle, middle, -0.5f);
+            for (int i = 0; i < 100; i++)
+                Move(1, 0, true, 0.02f);
+            Expect(cells[((int)x, (int)z)] is { } still && still.Level == floor, $"stays behind the railing of floor {floor + 1}");
+        }
+        var foot = game.Map.First(c => c.Stairs?.Part == 0 && c.Level == 0 && c.Floor == 0 && game.Map.Any(o => o.Stairs?.Part == 2 && o.Floor == 0 && o.Stairs?.Way == c.Stairs?.Way && Math.Abs(o.X - c.X) + Math.Abs(o.Y - c.Y) == 2));
+        var way = new[] { Vector2.Up, Vector2.Right, Vector2.Down, Vector2.Left }[foot.Stairs!.Value.Way];
+        Vector2 low = new Vector2(foot.X + 0.5f, foot.Y + 0.5f) - way, high = low + way * 4;
+        await Look("stairs_up", low.X, low.Y, high.X, high.Y, 0.25f);
+        await Look("stairs_down", high.X, high.Y, low.X, low.Y, -0.5f);
+        await Look("stairs_feet", low.X + way.X * 2, low.Y + way.Y * 2, high.X, high.Y, -1.1f);
+        (x, z, yaw, pitch) = (low.X, low.Y, Mathf.Atan2(way.X, -way.Y), 0);
+        game.MovePlayerTo((int)x, (int)z);
+        for (int i = 0; i < 120 && new Vector2(x, z).DistanceTo(low) < 4; i++)
+            Move(1, 0, false, 0.02f);
+        await Wait(0.2f);
+        Expect(Mathf.Abs(ground - Cell.LevelHeight) < 0.01f && shownLevel == 1, $"walks up the stairs, now at {ground}");
+        var book = game.Map.Single(c => c.Type == CellType.End);
+        var below = game.Map.Where(c => game.HallCells.ContainsKey((c.X, c.Y)) && c.Level == 3 && !game.Furniture.ContainsKey((c.X, c.Y))).MaxBy(c => new Vector2(c.X - book.X, c.Y - book.Y).Length())!;
+        await Look("loft_from_below", below.X + 0.5f, below.Y + 0.5f, book.X, book.Y, 0.4f);
+        var loft = game.Map.First(c => c.Level == 4 && c.Type == CellType.Path);
+        await Look("loft", loft.X + 0.5f, loft.Y + 0.5f, below.X, below.Y, -0.4f);
+        var top = game.Map.Where(c => c.Floor == 3 && c.Level == 3 && c.Type != CellType.Wall).MinBy(c => new Vector2(c.X + 0.5f - middle, c.Y + 0.5f - middle).Length())!;
+        foreach (int preset in new[] { 0, 2, 3 })
+        {
+            options.Preset = preset;
+            await Look($"quality{preset}", top.X + 0.5f, top.Y + 0.5f, middle, middle, -0.5f);
+            ulong from = Time.GetTicksUsec();
+            int frames = 0;
+            for (; Time.GetTicksUsec() < from + 2_000_000; frames++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            GD.Print($"from the highest gallery, {Menu.Presets[preset]}: {frames / 2} FPS");
+        }
+        options.Preset = 2;
+        await Win();
+        await Wait(1.8f);
+        await Shot("tower_victory");
+        Expect(options.Best("tower1") != null && options.Best("1") == null, "a best time of its own");
+        await Click("Main menu");
+        await Click("Play");
+        await Wait(0.3f);
+        await Shot("tower_menu");
+        await Click("Hard");
+        await Click("Start game");
+        Expect(tower && game.Map.Count(c => c.Type == CellType.Door) == 3, "the menu starts a tower");
+        (options["own"], options["difficulty"]) = (0, 1);
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.

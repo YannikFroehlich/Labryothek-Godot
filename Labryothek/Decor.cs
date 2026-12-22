@@ -34,6 +34,11 @@ public partial class Decor : Node3D
     /// </summary>
     public bool FromAfar { get; init; }
 
+    /// <summary>
+    /// How high the floor is there.
+    /// </summary>
+    public Func<float, float, float> Ground { get; init; } = (_, _) => 0;
+
     public bool HasCandles => candles.Count > 0;
 
     public bool RoomForCandles(Vector3 at) => candles.All(c => c.light.Position.DistanceTo(at) > CandleSpace);
@@ -147,12 +152,12 @@ public partial class Decor : Node3D
     /// Lets one to three neighbours fall that stand near the player, if there are any in sight.
     /// </summary>
     /// <param name="ahead">Where the player looks.</param>
-    public bool DropBooks(Vector3 player, Vector3 ahead, Func<float, float, bool> inSight)
+    public bool DropBooks(Vector3 player, Vector3 ahead, Func<Vector3, bool> inSight)
     {
         var near = Enumerable.Range(0, places.Count).Where(i =>
         {
             var way = places[i] - player with { Y = places[i].Y };
-            return way.Length() is > 0.9f and < 3.6f && way.Normalized().Dot(ahead) > 0.4f && inSight(places[i].X, places[i].Z);
+            return way.Length() is > 0.9f and < 3.6f && way.Normalized().Dot(ahead) > 0.4f && Mathf.Abs(places[i].Y - player.Y - 1) < 3 && inSight(places[i]);
         }).ToList();
         if (near.Count == 0)
             return false;
@@ -192,6 +197,7 @@ public partial class Decor : Node3D
             Slot = slot, Size = size, From = from, Out = stood.Z, Stood = stood.GetRotationQuaternion(), Lies = flat.GetRotationQuaternion(), Age = age,
             Land = (from + stood.Z * (float)GD.RandRange(0.28, 0.4)) with { Y = size.X / 2 + 0.003f }
         };
+        fall.Land.Y += Ground(fall.Land.X, fall.Land.Z);
         fall.Drop = Mathf.Sqrt(2 * Math.Max(0.05f, from.Y - fall.Land.Y) / Gravity);
         falls.Add(fall);
         Show(fall);
@@ -224,7 +230,7 @@ public partial class Decor : Node3D
     // ---- Every frame ----
 
     /// <param name="ghost">Where the ghost is, if there is one: candles nearly go out beside it, and books fall more often.</param>
-    public void Animate(float dt, Vector3 player, Vector3 ahead, Vector3? ghost, Func<float, float, bool> inSight)
+    public void Animate(float dt, Vector3 player, Vector3 ahead, Vector3? ghost, Func<Vector3, bool> inSight)
     {
         time += dt;
         foreach (var (light, flames, own) in candles)
@@ -234,7 +240,7 @@ public partial class Decor : Node3D
             float power = Math.Max(0.35f, 1 + 0.55f * unrest.GetNoise1D(time * 2.2f + own) + 0.45f * unrest.GetNoise1D(time * 7 + own));
             power *= 1 - 0.6f * Mathf.SmoothStep(0.3f, 0.6f, unrest.GetNoise1D(time * 0.6f + own + 500)); // a draught
             if (ghost is { } it)
-                power *= Mathf.Lerp(0.12f, 1, Mathf.SmoothStep(0.6f, 2.6f, new Vector2(light.Position.X - it.X, light.Position.Z - it.Z).Length()));
+                power *= Mathf.Lerp(0.12f, 1, Mathf.SmoothStep(0.6f, 2.6f, (light.Position - it - Vector3.Up * Mathf.Clamp(light.Position.Y - it.Y, 0, 2)).Length()));
             light.LightEnergy = 1.3f * power;
             foreach (var one in flames)
                 one.SetInstanceShaderParameter("power", Mathf.Clamp(power, 0.2f, 1.2f));

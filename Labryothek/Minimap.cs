@@ -38,12 +38,13 @@ public partial class Minimap : ColorRect
     /// <summary>
     /// Draws the map anew: after a key was found or when the hint path changed.
     /// </summary>
-    public void Paint(GameLogic game, List<Cell>? hint) => look.SetShaderParameter("map", Picture(game, hint));
+    public void Paint(GameLogic game, List<Cell>? hint, int level) => look.SetShaderParameter("map", Picture(game, hint, level));
 
     /// <summary>
     /// A maze from above, one pixel per cell.
     /// </summary>
-    public static ImageTexture Picture(GameLogic game, List<Cell>? hint = null)
+    /// <param name="level">In a tower: what lies on other levels is dark. Null = all alike.</param>
+    public static ImageTexture Picture(GameLogic game, List<Cell>? hint = null, int? level = null)
     {
         var image = Image.CreateEmpty(game.Map.Max(c => c.X) + 1, game.Map.Max(c => c.Y) + 1, false, Image.Format.Rgba8);
         foreach (var cell in game.Map)
@@ -56,11 +57,15 @@ public partial class Minimap : ColorRect
                 CellType.Door when !game.IsPassable(cell) => new Color(cell.KeyColor switch { KeyColor.Gold => "9a6a1c", KeyColor.Blue => "2e5296", _ => "5e2c8c" }),
                 _ when game.Furniture.TryGetValue((cell.X, cell.Y), out var piece) => new Color(piece == Furniture.Table ? "7a5232" : "4a3f36"), // a table hides like a wardrobe
                 _ when game.HidingSpots.ContainsKey((cell.X, cell.Y)) => new Color("7a5232"), // a wardrobe
+                _ when cell.Stairs is { } stairs => new Color("8f5f3a").Lerp(new Color("e8c48c"), stairs.Part / 2f), // lighter upwards
                 _ => new Color("b89f72")
             });
         foreach (var cell in hint ?? new List<Cell>())
             if (cell.Type is CellType.Path or CellType.Door)
                 image.SetPixel(cell.X, cell.Y, new Color("f2d45c"));
+        foreach (var cell in game.Map)
+            if (level != null && cell.Type != CellType.Wall && cell.Level != level && !(cell.Stairs != null && cell.Level == level - 1))
+                image.SetPixel(cell.X, cell.Y, image.GetPixel(cell.X, cell.Y).Lerp(new Color("2a1d14"), cell.Type is CellType.Key or CellType.End ? 0.3f : 0.62f));
         return ImageTexture.CreateFromImage(image);
     }
 

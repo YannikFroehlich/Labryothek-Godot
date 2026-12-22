@@ -9,18 +9,30 @@ namespace Labryothek;
 /// </summary>
 /// <remarks>Started with "-- --check=folder" it walks to the goal by itself, saves screenshots to the folder, prints the
 /// frame rate and exits with 1 if it did not arrive. "--seed=5" picks another maze for it, "--poses=1" stops after
-/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze.</remarks>
+/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze, "--tower=1" makes it a tower.</remarks>
 public partial class Main : Node3D
 {
     // Movement
     private const float WalkSpeed = 2.2f, SprintFactor = 1.8f, SneakFactor = 0.5f, PlayerRadius = 0.3f;
     private const float EyeHeight = 0.9f, CrouchDrop = 0.4f, MouseSensitivity = 0.0025f, MaxPitch = 1.3f, PadSpeed = 3;
+    private const float StepHeight = 0.7f; // between a slope and the edge of a gallery
     private const float WardrobeLook = 10 * Mathf.Pi / 180; // to each side, up and down: there is no room to turn in there
     public static readonly (int size, int keys)[] Difficulties = { (11, 1), (21, 2), (31, 3) }; // easy, medium, hard
+    public static readonly (int floors, int deep, int keys)[] Towers = { (3, 3, 1), (4, 3, 2), (4, 4, 3) };
+
+    public static List<Cell> Generate(int difficulty, bool tower, Random random)
+    {
+        var (floors, deep, stairKeys) = Towers[difficulty];
+        var (size, keys) = Difficulties[difficulty];
+        return tower ? Tower.Generate(floors, deep, stairKeys, random) : MazeGenerator.Generate(size, random, locks: keys, halls: MazeGenerator.HallsFor(size));
+    }
 
     private GameLogic game = null!;
     private Dictionary<(int, int), Cell> cells = null!;
     private float x, z, yaw, pitch; // yaw 0 looks north (-Z), positive turns clockwise (as in the core)
+    private float ground; // how high the floor is where the player stands
+    private bool tower;   // the maze has several floors
+    private int shownLevel; // on the minimap
     private float crouch, stepPhase, bob, time;
     private bool sneaking, sprinting, wasBlocked, wasLocked;
     private float lean; // sideways shift of the head in cells, - = left; the body (what the ghost sees) stays
@@ -108,7 +120,7 @@ public partial class Main : Node3D
     private Editor editor = null!;
     private bool InMenu => menu.Visible || editor.Visible;
     private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
-    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{options["difficulty"]:0}";
+    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{(tower ? "tower" : "")}{options["difficulty"]:0}";
 
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
@@ -187,6 +199,8 @@ public partial class Main : Node3D
             options["graphics"] = int.Parse(asked);
         if (Argument("difficulty") is { } level)
             options["difficulty"] = int.Parse(level);
+        if (Argument("tower") != null)
+            options["own"] = 2;
         ApplyOptions();
         ApplyWindow();
         options.Changed += changed =>
@@ -310,7 +324,7 @@ public partial class Main : Node3D
             foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
             {
                 int length = 0;
-                while (cells.TryGetValue((cell.X + (length + 1) * dx, cell.Y + (length + 1) * dy), out var next) && game.IsPassable(next))
+                while (cells.TryGetValue((cell.X + (length + 1) * dx, cell.Y + (length + 1) * dy), out var next) && game.IsPassable(next) && next.Stairs == null && cell.Stairs == null && next.Level == cell.Level)
                     length++;
                 if (length > longest)
                     (longest, x, z, backdropYaw) = (length, cell.X + 0.5f, cell.Y + 0.5f, Mathf.Atan2(dx, -dy));
@@ -328,12 +342,12 @@ public partial class Main : Node3D
         var turn = new Basis(Vector3.Up, -backdropYaw);
         hero.Visible = true;
         hero.FirstPerson = false;
-        (hero.Position, hero.Rotation) = (new Vector3(x, 0, z) + turn * new Vector3(0.24f, 0, -1.25f), new Vector3(0, -backdropYaw + Mathf.Pi - 0.45f, 0));
+        (hero.Position, hero.Rotation) = (new Vector3(x, ground, z) + turn * new Vector3(0.24f, 0, -1.25f), new Vector3(0, -backdropYaw + Mathf.Pi - 0.45f, 0));
         hero.Animate(dt, null, 0, 0, 0, 0, false, Vector2.Zero);
         if (figure == null)
             return;
         figure.Visible = true;
-        figure.Animate(dt, new Vector3(x, 0, z) + turn * new Vector3(-0.2f, 0, -2.1f), backdropYaw + Mathf.Pi, GhostMood.Listening);
+        figure.Animate(dt, new Vector3(x, ground, z) + turn * new Vector3(-0.2f, 0, -2.1f), backdropYaw + Mathf.Pi, GhostMood.Listening);
     }
 
     /// <summary>
@@ -436,15 +450,15 @@ public partial class Main : Node3D
     {
         var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
         int difficulty = (int)options["difficulty"];
-        var (size, keys) = Difficulties[difficulty];
         testMaze = test;
         menu.Testing = test != null;
-        mapFile = test != null ? null : map ?? (options["own"] > 0 ? menu.OwnFile : null);
+        mapFile = test != null ? null : map ?? (options["own"] == 1 ? menu.OwnFile : null);
         // A file that got lost or damaged since it was chosen: a generated maze instead
         var chosen = test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
         if (chosen == null)
             mapFile = null;
-        game = new GameLogic(chosen ?? MazeGenerator.Generate(size, random, locks: keys, halls: MazeGenerator.HallsFor(size)), furnished: true) { UnlockByHand = true };
+        tower = chosen == null && options["own"] == 2;
+        game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         game.Ghost = options["ghost"] > 0 ? Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
@@ -486,7 +500,7 @@ public partial class Main : Node3D
             });
 
         var end = game.Map.First(c => c.Type == CellType.End);
-        goal = new Goal { Position = new Vector3(end.X + 0.5f, 0, end.Y + 0.5f) };
+        goal = new Goal { Position = new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
         level.AddChild(goal);
         wonTime = -1;
 
@@ -497,7 +511,7 @@ public partial class Main : Node3D
         CreateGhost();
         PutPlayerAtStart();
         LayLighters();
-        notice.Show("Find the golden book", game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+        notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -506,8 +520,9 @@ public partial class Main : Node3D
     private void ShowHint(bool on)
     {
         hintWay = on ? game.GetPathToGoal() : null;
-        hint.Lay(game.Player, hintWay);
-        minimap.Paint(game, hintWay);
+        var here = cells[(game.Player.X, game.Player.Y)];
+        hint.Lay(here, hintWay);
+        minimap.Paint(game, hintWay, shownLevel = here.Level);
     }
 
     private static string ColorName(KeyColor color) => color.ToString().ToLowerInvariant();
@@ -665,10 +680,11 @@ public partial class Main : Node3D
                 BurnTorch(dt);
         }
 
+        ground = FloorAt(x, z);
         crouch = Mathf.Lerp(crouch, sneaking ? 1 : 0, Math.Min(1, 8 * dt));
         float lift = options["headbob"] * bob * 0.04f * Mathf.Abs(Mathf.Sin(stepPhase));
         float leaning = lean / LeanDistance; // -1..1
-        camera.Position = new Vector3(Head.X, EyeHeight - CrouchDrop * crouch - LeanDrop * Mathf.Abs(leaning) + lift - dip, Head.Y);
+        camera.Position = new Vector3(Head.X, ground + EyeHeight - CrouchDrop * crouch - LeanDrop * Mathf.Abs(leaning) + lift - dip, Head.Y);
         peer = Mathf.Lerp(peer, locks.Busy ? 0.3f : 0, Math.Min(1, 6 * dt));
         camera.Position += new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * peer + Vector3.Up * 0.35f * peer;
         // On all fours the head goes from one arm to the other, on one knee it bends for the lighter
@@ -719,13 +735,13 @@ public partial class Main : Node3D
         lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
 
         if (playing)
-            maze.Decor.Animate(dt, new Vector3(x, 0, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), figure?.Position, InSight);
+            maze.Decor.Animate(dt, new Vector3(x, ground, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), figure?.Position, InSight);
 
         dread *= options["fear"];
         lens.SetShaderParameter("amount", hud.Visible ? dread : 0);
         lensScreen.Visible = dread > 0.02f || options["film"] > 0 || options["blur"] > 0 || options["gamma"] != 1;
 
-        goal.Animate(dt, new Vector3(x, 0, z));
+        goal.Animate(dt, new Vector3(x, ground, z));
         maze.UpdateShadows(x, z);
         minimap.Follow(x, z, yaw);
 
@@ -733,7 +749,7 @@ public partial class Main : Node3D
         if (statusIn <= 0)
         {
             statusIn = 0.25f;
-            clock.Text = Menu.Time(played)[..^3]; // whole seconds
+            clock.Text = (tower ? $"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}\n" : "") + Menu.Time(played)[..^3]; // whole seconds
             status.Text = options["fps"] > 0 ? $"{Engine.GetFramesPerSecond()} FPS" : "";
             help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }
@@ -760,7 +776,7 @@ public partial class Main : Node3D
         hero.Crawl = (crawl, crawlRound);
         hero.FirstPerson = true;
         // Looking down the head comes forward over the chest: otherwise there would be nothing but chest
-        (hero.Position, hero.Rotation) = (new Vector3(x, 0, z), new Vector3(0, -heroYaw, 0));
+        (hero.Position, hero.Rotation) = (new Vector3(x, ground, z), new Vector3(0, -heroYaw, 0));
         var inside = hero.Transform.AffineInverse();
         hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * (new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y).Lerp(CrawlStick, crawl) + new Vector3(-0.42f, 0, 0.1f) * offer));
         hero.Reach = (inside * grab.At, grab.Much, locks.Busy ? locks.Hand.Turn : 0, locks.Busy ? new Vector3(0.55f, 0.3f, -1) : new Vector3(0.15f, 0, -1));
@@ -783,7 +799,7 @@ public partial class Main : Node3D
         var turn = new Basis(Vector3.Up, -yaw) * LeanTilt; // the arm bends over with the body
         Vector3 At(float drawn) => camera.Position + turn * new Vector3(0.21f, -0.1f, -0.31f).Lerp(new Vector3(0.22f, -0.18f, -0.11f), drawn);
         float need = 0, was = torchIn;
-        while (need < 1 && !Free(At(need).X, At(need).Z, 0.07f))
+        while (need < 1 && !Free(At(need).X, At(need).Z, 0.07f, over: true))
             need = Math.Min(1, need + 0.1f);
         torchIn = Math.Max(need, Mathf.Lerp(torchIn, need, Math.Min(1, 6 * dt)));
         if (game.PlayerHidden || hideTime >= 0 && (climbingIn ? hideTime > 0.6f : hideTime < 0.7f)) // no room in the wardrobe
@@ -795,7 +811,7 @@ public partial class Main : Node3D
         float much = pace * bob * (1 - torchIn), swing = Mathf.Sin(stepPhase + 0.5f);
         torchTilt = much * new Vector2(0.1f * Mathf.Sin(stepPhase), 0.13f * swing);
         var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.1f, -0.05f, -0.33f), offer); // held out to the lighter
-        var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, 0, z));
+        var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, ground, z));
         held = held.Lerp(floor * (PlayerFigure.CrawlHand(false, crawlRound, floor.AffineInverse() * camera.Position) + CrawlStick * PlayerFigure.TorchLength), crawl);
         return held + turn * (much * new Vector3(0.012f * Mathf.Sin(stepPhase), 0.013f * Mathf.Cos(2 * stepPhase), -0.02f * swing));
     }
@@ -823,7 +839,7 @@ public partial class Main : Node3D
     /// </summary>
     private void UpdateLean(float direction, float dt)
     {
-        bool HeadFree(float offset) => Free(x + Mathf.Cos(yaw) * offset, z + Mathf.Sin(yaw) * offset, HeadRadius);
+        bool HeadFree(float offset) => Free(x + Mathf.Cos(yaw) * offset, z + Mathf.Sin(yaw) * offset, HeadRadius, over: true);
 
         float target = direction * LeanDistance;
         while (target != 0 && !HeadFree(target))
@@ -895,6 +911,8 @@ public partial class Main : Node3D
         bool goalReached = game.MovePlayerTo(cell.x, cell.y); // picks up a key lying there
         if (hintWay != null)
             ShowHint(true); // the hint follows the player
+        else if (cells[cell].Level != shownLevel)
+            ShowHint(false); // another level on the map
         if (!goalReached)
             return;
 
@@ -932,8 +950,12 @@ public partial class Main : Node3D
         menu.OpenVictory(MapName, played, testMaze == null ? options.RecordTime(RecordName, played) : null, caught);
     }
 
-    private bool Walkable(float atX, float atZ) =>
+    private float FloorAt(float atX, float atZ) => cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
+
+    /// <param name="over">Also over a railing, where the floor lies lower: for a head or a torch.</param>
+    private bool Walkable(float atX, float atZ, bool over = false) =>
         cells.TryGetValue(((int)atX, (int)atZ), out var cell) && game.IsPassable(cell)
+        && (float)cell.FloorAt(atX, atZ) - FloorAt(x, z) is < StepHeight and var up && (up > -StepHeight || over && game.TopOf(cell) * Cell.LevelHeight > ground + EyeHeight)
         && !(maze.Wardrobes.TryGetValue(((int)atX, (int)atZ), out var wardrobe) && wardrobe.Area.HasPoint(new Vector2(atX, atZ)));
 
     /// <summary>
@@ -944,8 +966,8 @@ public partial class Main : Node3D
         if (game.PlayerHidden)
             return null;
         foreach (float far in new[] { 0.5f, 0.8f, 1.1f, 1.3f })
-            if (!cells.TryGetValue(((int)(x + Mathf.Sin(yaw) * far), (int)(z - Mathf.Cos(yaw) * far)), out var cell) || !game.IsPassable(cell))
-                return cell?.Type == CellType.Door ? cell : null; // the first thing in the way
+            if (!cells.TryGetValue(((int)(x + Mathf.Sin(yaw) * far), (int)(z - Mathf.Cos(yaw) * far)), out var cell) || !game.IsPassable(cell) || Mathf.Abs((float)cell.FloorAt(x, z) - ground) > 1.5f)
+                return cell?.Type == CellType.Door && cell.Level == cells[(game.Player.X, game.Player.Y)].Level ? cell : null; // the first thing in the way
         return null;
     }
 
@@ -1132,9 +1154,9 @@ public partial class Main : Node3D
             (dip, crawl) = (0, 0);
     }
 
-    private bool Free(float atX, float atZ, float radius = PlayerRadius) =>
-        Walkable(atX - radius, atZ - radius) && Walkable(atX + radius, atZ - radius)
-        && Walkable(atX - radius, atZ + radius) && Walkable(atX + radius, atZ + radius);
+    private bool Free(float atX, float atZ, float radius = PlayerRadius, bool over = false) =>
+        Walkable(atX - radius, atZ - radius, over) && Walkable(atX + radius, atZ - radius, over)
+        && Walkable(atX - radius, atZ + radius, over) && Walkable(atX + radius, atZ + radius, over);
 
     private void UpdateGhost(float dt)
     {
@@ -1153,28 +1175,19 @@ public partial class Main : Node3D
                 doors.Open = true; // torn open
             (hideTime, dip, crawl) = (-1, 0, 0);
             caughtYaw = yaw;
-            caughtFrom = new Vector3((float)ghost.X, 0, (float)ghost.Z);
+            caughtFrom = new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z);
             scare.Play("ghost_jumpscare");
             Rumble(1, 0.7f);
             return;
         }
-        figure.Animate(dt, new Vector3((float)ghost.X, 0, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
+        figure.Animate(dt, new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
         // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
-        figure.Visible = Distance(figure) < 8 || InSight(figure.Position.X, figure.Position.Z);
+        figure.Visible = Distance(figure) < 8 || InSight(figure.Position + Vector3.Up * EyeHeight);
     }
 
-    private bool InSight(float toX, float toZ)
-    {
-        var way = new Vector2(toX, toZ) - Head;
-        int samples = (int)(way.Length() * 8);
-        for (int i = 1; i < samples; i++)
-        {
-            var at = Head + way * i / samples;
-            if (cells[((int)at.X, (int)at.Y)].Type == CellType.Wall)
-                return false;
-        }
-        return true;
-    }
+    private bool InSight(float toX, float toZ) => InSight(new Vector3(toX, FloorAt(toX, toZ) + EyeHeight, toZ));
+
+    private bool InSight(Vector3 to) => GameLogic.ClearLine(game, cells, (Head.X, ground + EyeHeight, Head.Y), (to.X, to.Y, to.Z));
 
     /// <summary>
     /// The ghost has the player: the view is torn round to it, it lunges into the face, then everything goes black and
@@ -1206,5 +1219,5 @@ public partial class Main : Node3D
             ShowHint(true);
     }
 
-    private float Distance(Node3D thing) => new Vector2(thing.Position.X - x, thing.Position.Z - z).Length();
+    private float Distance(Node3D thing) => thing.Position.DistanceTo(new Vector3(x, ground, z));
 }
