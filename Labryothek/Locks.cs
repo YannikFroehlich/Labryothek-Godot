@@ -88,14 +88,14 @@ public partial class Locks : Node3D
     {
         get
         {
-            float turn = Mathf.SmoothStep(TurnFrom, TurnTo, unlocking), away = Mathf.SmoothStep(TurnTo + 0.08f, Unlocked, unlocking);
+            float turn = 1 - Mathf.SmoothStep(TurnFrom, TurnTo, unlocking), away = Mathf.SmoothStep(TurnTo + 0.08f, Unlocked, unlocking);
             var at = busy!.Place.Transform * (busy.Left.Transform * (busy.Key!.Transform * new Vector3(0, 0.2f + 0.16f * away, 0)));
             return (at, Mathf.SmoothStep(0, 0.3f, unlocking) * (1 - 0.6f * away), turn * Mathf.Pi / 2);
         }
     }
 
     /// <summary>
-    /// Which way the bits of the key point, for the check: to the right, then down.
+    /// Which way the bits of the key point, for the check: down, then to the right.
     /// </summary>
     public Vector3 Bits => (busy!.Key!.GlobalBasis * Vector3.Right).Normalized();
 
@@ -129,12 +129,13 @@ public partial class Locks : Node3D
 
     private void MoveKey(Door door)
     {
-        float bring = Mathf.SmoothStep(0, KeyThere, unlocking), push = Mathf.SmoothStep(KeyThere, KeyIn, unlocking), turn = Mathf.SmoothStep(TurnFrom, TurnTo, unlocking);
+        float bring = Mathf.SmoothStep(0, KeyThere, unlocking), push = Mathf.SmoothStep(KeyThere, KeyIn, unlocking);
+        float turn = 1 - Mathf.SmoothStep(TurnFrom, TurnTo, unlocking); // from upright, as the keyhole is, to level: outwards, as a left hand turns
         // With the left hand from below, to the front of the keyhole, into it
         var hand = new Vector3(-0.16f * door.Side, -0.34f, 0.46f * door.Side);
         var place = hand.Lerp(new Vector3(0, 0, 0.17f * door.Side), bring) with { Z = door.Side * Mathf.Lerp(Mathf.Lerp(0.46f, 0.17f, bring), 0.085f, push) };
         door.Key!.Position = new Vector3(KeyholeX + Hinge, KeyholeHeight, 0) + place;
-        var pointing = new Basis(Vector3.Right, door.Side * Mathf.Pi / 2) * new Basis(Vector3.Up, door.Side > 0 ? 0 : Mathf.Pi); // its tip towards the door, its bits to the right of who stands there
+        var pointing = new Basis(Vector3.Right, door.Side * Mathf.Pi / 2) * new Basis(Vector3.Up, door.Side > 0 ? 0 : Mathf.Pi); // its tip towards the door, its bits to the right of who stands there when level
         door.Key.Basis = (new Basis(Vector3.Back, -door.Side * Mathf.Pi / 2 * turn) * new Basis(Vector3.Right, 0.5f * door.Side * (1 - bring)) * pointing).Scaled(Vector3.One * KeyScale);
     }
 

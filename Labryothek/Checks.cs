@@ -238,11 +238,11 @@ public partial class Main
         };
         NewMaze(test: (from cy in Enumerable.Range(0, 7) from cx in Enumerable.Range(0, 7)
                        select new Cell { X = cx, Y = cy, Type = way.GetValueOrDefault((cx, cy), CellType.Wall), KeyColor = KeyColor.Blue }).ToList());
-        // From both sides the bits point to the right at first
+        // From both sides the bits go down into the upright keyhole
         foreach (int side in new[] { -1, 1 })
         {
             locks.Unlock(game.Map.Single(c => c.Type == CellType.Door), new Vector3(4.5f + side, 0, 1.5f));
-            Expect(locks.Bits.Dot(new Vector3(0, 0, -side)) > 0.9f, $"the bits of the key point to {locks.Bits} from side {side}");
+            Expect(locks.Bits.Y < -0.8f, $"the bits of the key point to {locks.Bits} from side {side}");
             locks.Stop();
         }
         await CheckDoor();
@@ -1055,7 +1055,7 @@ public partial class Main
                 await Shot($"unlock{shot++}");
         }
         GD.Print($"the hand is at most {slip:0.000} from the key");
-        Expect(bits.Y < -0.9f, $"turned clockwise the bits point down, not to {bits}");
+        Expect(bits.Z > 0.9f, $"turned outwards the bits point to the right, not to {bits}");
         Expect(slip < 0.015f, $"the hand holds the key, not {slip:0.000} beside it");
         await Wait(1);
         Expect(game.IsPassable(door) && !locks.Busy, "the door is open");
