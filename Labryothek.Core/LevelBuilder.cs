@@ -111,7 +111,8 @@ namespace Labryothek.Core
         /// <param name="color">For keys and doors: which ones belong together. Ignored for other types.</param>
         /// <param name="furniture">What stands on a path cell; it has to fit (<see cref="Halls.WhyNot"/>). Ignored for other types.</param>
         /// <param name="facing">Where the player looks first at a start (<see cref="Cell.Facing"/>). Ignored for other types.</param>
-        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold, Furniture furniture = Furniture.None, int? facing = null)
+        /// <param name="level">How high the floor lies, in levels. Null = as before. Ignored for walls.</param>
+        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold, Furniture furniture = Furniture.None, int? facing = null, int? level = null)
         {
             if (grid == null)
                 throw new InvalidOperationException("Grid is not initialized. Set size first.");
@@ -140,8 +141,62 @@ namespace Labryothek.Core
             cell.KeyColor = typ is CellType.Key or CellType.Door ? color : KeyColor.Gold;
             cell.Furniture = typ == CellType.Path ? furniture : Furniture.None;
             cell.Facing = typ == CellType.Start ? facing : null;
+            cell.Level = cell.Floor = typ == CellType.Wall ? 0 : level ?? cell.Level;
+            cell.Stairs = null;
             ClearMisfits();
             CheckMazeValidity();
+        }
+
+        /// <summary>
+        /// Stairs from one level to the next, on the three cells from (x, y) on. Where they begin and end the way is opened, if there is a wall.
+        /// </summary>
+        /// <param name="way">Up: 0 = up on the map, then clockwise.</param>
+        public void SetStairs(int x, int y, int way, int level)
+        {
+            if (WhyNoStairs(GetMaze().Cells, x, y, way, level) is { } reason)
+                throw new InvalidOperationException(reason);
+            var cells = grid!.Cells.ToDictionary(c => (c.X, c.Y));
+            var (dx, dy) = Ways[way];
+            foreach (var (part, high) in new[] { (-1, level), (Cell.StairCells, level + 1) })
+                if (cells[(x + part * dx, y + part * dy)] is { Type: CellType.Wall } end && !Outer(end))
+                    SetCell(end.X, end.Y, CellType.Path, level: high);
+            for (int part = 0; part < Cell.StairCells; part++)
+                SetCell(x + part * dx, y + part * dy, CellType.Path, level: level);
+            for (int part = 0; part < Cell.StairCells; part++)
+                cells[(x + part * dx, y + part * dy)].Stairs = (way, part);
+            ClearMisfits();
+            CheckMazeValidity();
+        }
+
+        /// <summary>
+        /// Why stairs cannot begin there, or null if they can.
+        /// </summary>
+        public static string? WhyNoStairs(List<Cell> map, int x, int y, int way, int level)
+        {
+            if (level >= Cell.MaxLevel)
+                return "This is the highest floor. Stairs lead up from the floor you have chosen.";
+            var (dx, dy) = Ways[way];
+            int size = map.Max(c => c.X) + 1;
+            return Enumerable.Range(0, Cell.StairCells + 1).All(i => x + i * dx > 0 && y + i * dy > 0 && x + i * dx < size - 1 && y + i * dy < size - 1) ? null
+                : "Stairs take three cells and one more to arrive on. Turn them or begin farther away from the edge.";
+        }
+
+        private static readonly (int dx, int dy)[] Ways = { (0, -1), (1, 0), (0, 1), (-1, 0) };
+
+        private bool Outer(Cell cell) => cell.X == 0 || cell.Y == 0 || cell.X == grid!.Cells.Max(c => c.X) || cell.Y == grid.Cells.Max(c => c.Y);
+
+        /// <summary>
+        /// All cells of the stairs this one belongs to, or only the cell itself.
+        /// </summary>
+        public List<Cell> StairsAt(int x, int y)
+        {
+            var cells = GetMaze().Cells.ToDictionary(c => (c.X, c.Y));
+            var cell = cells[(x, y)];
+            if (cell.Stairs is not { } stairs)
+                return new List<Cell> { cell };
+            var (dx, dy) = Ways[stairs.Way];
+            return Enumerable.Range(0, Cell.StairCells).Select(part => cells.GetValueOrDefault((x + (part - stairs.Part) * dx, y + (part - stairs.Part) * dy)))
+                .Where(c => c?.Stairs is { } other && other.Way == stairs.Way && c.Level == cell.Level).ToList()!;
         }
 
         /// <summary>
@@ -152,32 +207,70 @@ namespace Labryothek.Core
             var cells = grid!.Cells;
             var cell = cells.First(c => (c.X, c.Y) == (x, y));
             var before = cell.Before;
-            while (before != null && (Same(before, cell) || (before.Furniture is { } piece && Halls.WhyNot(cells, x, y, piece) != null)
+            while (before != null && (Same(before, cell) || before.Stairs != null || (before.Furniture is { } piece && Halls.WhyNot(cells, x, y, piece) != null)
                                       || (before.Type == CellType.End && cells.Any(c => c.Type == CellType.End))))
                 before = before.Before;
-            return before ?? new Cell { X = x, Y = y, Type = cell.Plain ? CellType.Wall : CellType.Path, Furniture = Furniture.None, Before = cell.Plain && cell.Type == CellType.Path ? cell.Copy() : null };
+            return before ?? new Cell { X = x, Y = y, Type = cell.Plain ? CellType.Wall : CellType.Path, Level = cell.Level, Furniture = Furniture.None, Before = cell.Plain && cell.Type == CellType.Path ? cell.Copy() : null };
         }
 
         /// <summary>
-        /// Brings back <see cref="Previous"/>.
+        /// Brings back <see cref="Previous"/>; for stairs in all their cells.
         /// </summary>
         public void Restore(int x, int y)
         {
-            var before = Previous(x, y);
-            SetCell(x, y, before.Type, before.KeyColor, before.Furniture ?? Furniture.None, before.Facing);
-            grid!.Cells.First(c => (c.X, c.Y) == (x, y)).Before = before.Before;
+            foreach (var (cell, before) in StairsAt(x, y).Select(c => (c, Previous(c.X, c.Y))).ToList()) // all of them before the first change
+            {
+                SetCell(cell.X, cell.Y, before.Type, before.KeyColor, before.Furniture ?? Furniture.None, before.Facing, before.Level);
+                cell.Before = before.Before;
+            }
         }
 
-        private static bool Same(Cell a, Cell b) => (a.Type, a.KeyColor, a.Furniture, a.Facing) == (b.Type, b.KeyColor, b.Furniture, b.Facing);
+        private static bool Same(Cell a, Cell b) => (a.Type, a.KeyColor, a.Furniture, a.Facing, a.Level, a.Stairs) == (b.Type, b.KeyColor, b.Furniture, b.Facing, b.Level, b.Stairs);
 
         /// <summary>
         /// Takes away what lost its room or its wall by a change beside it.
         /// </summary>
         private void ClearMisfits()
         {
+            // Stairs with a part missing are only a floor
+            foreach (var cell in grid!.Cells.Where(c => c.Stairs != null && (c.Type != CellType.Path || StairsAt(c.X, c.Y).Count < Cell.StairCells)).ToList())
+                cell.Stairs = null;
+            foreach (var cell in grid.Cells.Where(c => c.Stairs != null))
+                cell.Furniture = Furniture.None;
             foreach (var cell in grid!.Cells.Where(c => c.Furniture is { } piece && piece != Furniture.None))
                 if (cell.Type != CellType.Path || Halls.WhyNot(grid.Cells, cell.X, cell.Y, cell.Furniture!.Value) != null)
                     cell.Furniture = Furniture.None;
+            SetTops();
+        }
+
+        /// <summary>
+        /// A hall is as high as it has to be to look into it from every floor around it.
+        /// </summary>
+        private void SetTops()
+        {
+            foreach (var cell in grid!.Cells)
+                cell.Top = 0;
+            if (grid.Cells.All(c => c.Level == 0))
+                return;
+            var cells = grid.Cells.ToDictionary(c => (c.X, c.Y));
+            var left = Halls.Find(grid.Cells).cells.Keys.ToHashSet();
+            while (left.Count > 0)
+            {
+                var hall = new List<Cell> { cells[left.First()] };
+                left.Remove((hall[0].X, hall[0].Y));
+                int highest = 0;
+                for (int i = 0; i < hall.Count; i++)
+                    foreach (var (dx, dy) in Ways)
+                    {
+                        var next = cells[(hall[i].X + dx, hall[i].Y + dy)]; // the outer ring is wall
+                        if (next.Level == hall[0].Level && next.Stairs == null && left.Remove((next.X, next.Y)))
+                            hall.Add(next);
+                        else if (next.Type != CellType.Wall)
+                            highest = Math.Max(highest, next.Level + (next.Stairs != null ? 1 : 0));
+                    }
+                if (highest + 1 > hall[0].Level + 2)
+                    hall.ForEach(c => c.Top = highest + 1);
+            }
         }
 
         /// <summary>
@@ -210,7 +303,7 @@ namespace Labryothek.Core
             else if (!GameLogic.AllStartsReachGoal(grid.Cells))
                 message = grid.Cells.Any(c => c.Type == CellType.Door)
                     ? "Target point must be reachable from every start point. A door only opens with a key of its colour found before it."
-                    : "Target point must be reachable from every start point.";
+                    : "Target point must be reachable from every start point." + (grid.Cells.Any(c => c.Level > 0) ? " Only stairs lead to another floor." : "");
 
             MazeValidityChanged?.Invoke(message == "", message);
         }
@@ -277,6 +370,8 @@ namespace Labryothek.Core
                         target.Furniture = cell.Furniture;
                         target.Facing = cell.Facing;
                         target.Before = cell.Before;
+                        if (cell.Type != CellType.Wall)
+                            (target.Level, target.Floor, target.Stairs, target.Top) = (cell.Level, cell.Floor, cell.Stairs, cell.Top);
                     }
             }
 

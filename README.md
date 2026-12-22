@@ -36,12 +36,16 @@ Every key and controller button can be changed in the settings.
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
   (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
+- Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, and on the outermost walls
+  tall windows the moon shines through (a real light with shadows, so the panes lie on the floor). Beside stairs there is panelling with a handrail.
+- Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
 - Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
   F hides under a table like in a wardrobe: you crawl there on hands and knees and can look all the way round; crouching behind furniture keeps you out of the ghost's sight.
+- The hunting ghost is a little faster than a running player, so on a straight way it wins. Break its sight round two or three corners: it goes to where it lost you, looks around there and hears nothing meanwhile.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
   until it sees you. It strides, listens, searches close to the floor, tears its hands away and screams, hunts, and grabs you. The picture
   follows the core's path softly, its legs go as far as it does.
@@ -52,7 +56,7 @@ Every key and controller button can be changed in the settings.
 - The picture looks filmed (`lens.gdshader`): grain, darker corners, calmer colours and a smear while the view turns; standing still, the head
   still moves a little. Settings: Video > Film look and Motion blur, Game > Head movement.
   Its sounds are made by `python tools/make_ghost_sounds.py Labryothek/Sounds`.
-- (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. Upscaling (`fsr`): off, FSR 1 (fast, used by low) or FSR 2 (better, smooths the edges itself), with the render scale. Low is meant for laptops without a graphics card of their own.
+- (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. The frame rate is shown on a small plate (`FrameRate.cs`), if switched on. Upscaling (`fsr`): off, FSR 1 (fast, used by low) or FSR 2 (better, smooths the edges itself), with the render scale. Low is meant for laptops without a graphics card of their own.
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Main menu (`Menu.cs`: under Play a card per difficulty, or with Custom one per maze in `Documents/Labryothek`, where the level builder saves; ghost on/off, settings) in front of a live corridor; Esc pauses. A clock, a victory screen and best times per difficulty, with
   and without the ghost apart. Settings and best times are saved in `user://settings.cfg` (`Options.cs`).
@@ -67,6 +71,9 @@ Every key and controller button can be changed in the settings.
   only the chunks around a change are built anew): draw with the left button, right button = bring back what was there before, wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
   the tool, C the colour, R turns a wardrobe or the first view at a start, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
   Generated mazes and files without `Furniture` in any cell are furnished by the game itself; the builder writes that down, so it can be changed. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
+  Floors: + and - (Page Up/Down) choose the floor that new cells lie on, 1 to 5. The stairs tool (T, R turns) takes three cells up to the next floor and opens both ends; right button or a change to one cell takes the whole flight away.
+  Next to a lower floor a raised one gets its railing by itself, or a wall where nothing is to be looked down on. "Tower" generates one to build on. Like in the towers, floors lie beside each other, never one above the other.
+  Maps keep it as `Level`, `Floor` and `Stairs` per cell; older files without them load as before.
 - There is no 2D view, on purpose.
 - Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with
   `importer="keep"` beside each of them says so. A new file needs one, too.
@@ -77,7 +84,7 @@ Every key and controller button can be changed in the settings.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
-  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,tower` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;

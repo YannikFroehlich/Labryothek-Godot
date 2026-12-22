@@ -108,7 +108,7 @@ public partial class Decor : Node3D
         Vector3 from = window * new Vector3(0, back * steep, -back), way = window.Basis * new Vector3(0, -steep, 1).Normalized();
         AddChild(new SpotLight3D
         {
-            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 14, LightVolumetricFogEnergy = 1.6f,
+            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 14, LightVolumetricFogEnergy = 1,
             SpotRange = (back + fall / steep) * Mathf.Sqrt(1 + steep * steep) + 1.2f, SpotAngle = 13, SpotAngleAttenuation = 0.2f, SpotAttenuation = 0.3f, ShadowEnabled = true, ShadowBlur = 0.6f, ShadowBias = 0.02f,
             DistanceFadeEnabled = true, DistanceFadeBegin = Seen + 3, DistanceFadeLength = 3, DistanceFadeShadow = Seen
         });

@@ -77,6 +77,8 @@ public partial class MazeMesh
     public MazeMesh(GameLogic game, Dictionary<(int, int), Cell> cells, Node3D parent, (int x, int y)? only = null)
     {
         (this.game, this.cells, level, model, farthest) = (game, cells, parent, only != null, game.Map.Max(c => c.X));
+        if (model)
+            storey = ModelStorey;
         Decor = new Decor { FromAfar = model, Ground = (x, z) => cells.TryGetValue(((int)x, (int)z), out var cell) ? (float)cell.FloorAt(x, z) : 0 };
         foreach (var chunk in cells.Values.Where(c => only is { } wanted ? ChunkOf((c.X, c.Y)) == wanted : c.Type != CellType.Wall).GroupBy(c => (c.X / ChunkSize, c.Y / ChunkSize)))
         {
@@ -98,7 +100,9 @@ public partial class MazeMesh
                     Steps(cell, stairs.Way, stairs.Part);
                 else
                     Floor(cell);
-                if (!model)
+                if (model)
+                    Raised(cell);
+                else
                     Ceiling(cell);
                 foreach (var (dx, dz) in model ? Array.Empty<(int, int)>() : Directions)
                 {
@@ -171,25 +175,60 @@ public partial class MazeMesh
     /// </summary>
     private bool OpenAt(int x, int y, int level) => Open(x, y) && cells[(x, y)] is var cell && cell.Level <= level && level < game.TopOf(cell);
 
-    private static float Base(Cell cell) => cell.Level * Height;
+    private float Base(Cell cell) => cell.Level * storey;
 
     private float Between(float from, float to) => from + (to - from) * random.NextSingle();
 
     // ---- The model of the level builder ----
 
-    public const float ModelHeight = 0.52f;
+    public const float ModelHeight = 0.52f, ModelStorey = 0.6f; // a wall, and from one floor to the next
     private readonly bool model;
+    private readonly float storey = Height;
+
+    /// <summary>
+    /// How high the model is in a cell: the floor, or the top of a wall, which is as high as the highest floor beside it needs.
+    /// </summary>
+    public static float ModelTop(IReadOnlyDictionary<(int, int), Cell> cells, Cell cell) => cell.Type != CellType.Wall
+        ? (cell.Level + (cell.Stairs is { } stairs ? (stairs.Part + 0.5f) / Cell.StairCells : 0)) * ModelStorey
+        : ModelHeight + ModelStorey * (from dx in new[] { -1, 0, 1 } from dz in new[] { -1, 0, 1 } select cells.GetValueOrDefault((cell.X + dx, cell.Y + dz)))
+            .Max(c => c == null || c.Type == CellType.Wall ? 0 : c.Level + (c.Stairs != null ? 1 : 0));
+
+    /// <summary>
+    /// What a raised floor of the model stands on, and its edges: a railing where one can look down, or else a board for the wall that is there.
+    /// </summary>
+    private void Raised(Cell cell)
+    {
+        if (cell.Level == 0)
+            return;
+        carpenter.Box(Stone, new Transform3D(Basis.Identity, new Vector3(cell.X, 0, cell.Y)), new(0, -0.1f, 0), new(1, Base(cell) - 0.02f, 1), 0, 0.62f, 0.004f);
+        if (cell.Stairs != null)
+            return;
+        foreach (var (dx, dz) in Directions)
+        {
+            if (!Open(cell.X + dx, cell.Y + dz) || cells[(cell.X + dx, cell.Y + dz)] is not { } next || next.Level >= cell.Level || cell.Joins(next))
+                continue;
+            if (OpenAt(next.X, next.Y, cell.Level))
+                Railing(cell, dx, dz);
+            else
+            {
+                Vector3 right = new(-dz, 0, dx), outwards = new(-dx, 0, -dz);
+                var at = new Transform3D(new Basis(right, Vector3.Up, outwards), new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f) - outwards * 0.5f - right * 0.5f);
+                carpenter.Box(Wood, at, new(0, 0, 0.004f), new(1, ModelHeight, 0.06f), 0, 0.8f, 0.008f);
+            }
+        }
+    }
 
     /// <summary>
     /// A wall cell as a low block with one row of books on every side that is open.
     /// </summary>
     private void LowWall(Cell cell)
     {
-        const float top = 0.045f, foot = 0.06f, under = ModelHeight - top;
+        const float top = 0.045f, foot = 0.06f, low = ModelHeight - top;
+        float full = ModelTop(cells, cell), under = full - top;
         bool At(int dx, int dz) => Open(cell.X + dx, cell.Y + dz);
         var corner = new Transform3D(Basis.Identity, new Vector3(cell.X, 0, cell.Y));
         carpenter.Box(Wood, corner, new(At(-1, 0) ? Depth : 0, 0, At(0, -1) ? Depth : 0), new(At(1, 0) ? 1 - Depth : 1, under, At(0, 1) ? 1 - Depth : 1), 1, 0.5f, 0.001f);
-        carpenter.Box(Wood, corner, new(0.002f, under, 0.002f), new(0.998f, ModelHeight, 0.998f), random.Next(2) * 2, Between(0.55f, 0.75f), 0.014f);
+        carpenter.Box(Wood, corner, new(0.002f, under, 0.002f), new(0.998f, full, 0.998f), random.Next(2) * 2, Between(0.55f, 0.75f), 0.014f);
         foreach (var (dx, dz) in Directions)
         {
             if (!At(dx, dz))
@@ -202,17 +241,29 @@ public partial class MazeMesh
             hall = game.HallCells.TryGetValue((cell.X + dx, cell.Y + dz), out var kind) ? kind : null;
             if (rightOpen) // the left one belongs to the side round the corner
                 carpenter.Box(hall == Furniture.Altar ? Stone : Wood, at, new(1 - Depth, 0, -Depth), new(1, under, 0), 1, shade * 0.9f, 0.012f);
+            var beside = cells[(cell.X + dx, cell.Y + dz)];
+            float ground = Base(beside);
+            if (beside.Stairs != null) // boards beside the steps
+            {
+                carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, under, -0.004f), 1, shade * 0.85f, 0.006f);
+                continue;
+            }
+            if (ground > 0)
+                carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, ground, -0.004f), 1, shade * 0.7f, 0.001f);
+            if (under - ground - low > 0.01f)
+                carpenter.Box(Wood, at, new(left, ground + low, -Depth), new(end, under, -0.004f), 1, shade * 0.85f, 0.006f);
+            at = at.TranslatedLocal(new Vector3(0, ground, 0));
             if (hall == Furniture.Altar)
             {
                 for (int row = 0; row < 2; row++)
                     foreach (var (from, to) in row == 0 ? new[] { (left, 0.5f), (0.5f, end) } : new[] { (left, 0.3f), (0.3f, 0.72f), (0.72f, end) })
                         if (to - from > 0.03f)
-                            carpenter.Box(Stone, at, new(from + 0.006f, row * under / 2 + 0.005f, -Depth), new(to - 0.006f, (row + 1) * under / 2 - 0.005f, Between(-0.012f, 0.005f)), 0, Between(0.6f, 0.95f), 0.014f);
+                            carpenter.Box(Stone, at, new(from + 0.006f, row * low / 2 + 0.005f, -Depth), new(to - 0.006f, (row + 1) * low / 2 - 0.005f, Between(-0.012f, 0.005f)), 0, Between(0.6f, 0.95f), 0.014f);
                 continue;
             }
             carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, foot, 0), 0, shade * 0.9f);
-            carpenter.Box(Wood, at, new(left, foot, -Depth), new(left + Side, under, 0), 1, shade);
-            carpenter.Box(Wood, at, new(end - Side, foot, -Depth), new(end, under, 0), 1, shade);
+            carpenter.Box(Wood, at, new(left, foot, -Depth), new(left + Side, low, 0), 1, shade);
+            carpenter.Box(Wood, at, new(end - Side, foot, -Depth), new(end, low, 0), 1, shade);
             if (!game.HidingSpots.TryGetValue((cell.X + dx, cell.Y + dz), out var side) || side != (-dx, -dz)) // a wardrobe stands before it
                 FillShelf(at, left + Side + 0.004f, end - Side - 0.004f, foot);
         }
@@ -522,20 +573,28 @@ public partial class MazeMesh
     /// </summary>
     private void Steps(Cell cell, int way, int part)
     {
-        const int steps = 6;
-        const float rise = Height / (Cell.StairCells * steps), deep = 1f / steps, nose = 0.012f;
+        int steps = model ? 3 : 6;
+        const float nose = 0.012f;
+        float deep = 1f / steps;
+        float rise = storey / (Cell.StairCells * steps);
         // Local: x across, z from the lower end to the upper one
         var ahead = new Vector3(Directions[way].dx, 0, Directions[way].dz);
         var at = new Transform3D(new Basis(Vector3.Up.Cross(ahead), Vector3.Up, ahead), new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f) - ahead * 0.5f);
         for (int i = 0; i < steps; i++)
         {
             float top = (part * steps + i) * rise;
-            carpenter.Box(Stone, at, new(-0.5f, Math.Max(-0.1f, top - 0.45f), i * deep), new(0.5f, top - 0.02f, (i + 1) * deep + 0.02f), 0, Between(0.6f, 0.85f), 0.006f);
+            if (model) // fewer and light ones, to be seen from far away
+            {
+                carpenter.Box(Stone, at, new(-0.5f, -0.1f, i * deep), new(0.5f, top + rise / 2, (i + 1) * deep), 0, 1.25f, 0.012f);
+                carpenter.Box(Wood, at, new(-0.32f, top + rise / 2 - 0.01f, i * deep + 0.02f), new(0.32f, top + rise / 2 + 0.008f, (i + 1) * deep), 0, 1.7f, 0.004f);
+                continue;
+            }
+            carpenter.Box(Stone, at, new(-0.5f, -0.1f, i * deep), new(0.5f, top - 0.02f, (i + 1) * deep + 0.02f), 0, Between(0.6f, 0.85f), 0.006f);
             carpenter.Box(Wood, at, new(-0.5f, top - 0.022f, i * deep - nose), new(0.5f, top, (i + 1) * deep + 0.004f), 0, Between(0.8f, 1.05f), 0.006f);
         }
         // The last riser below the floor up there
-        if (part == Cell.StairCells - 1)
-            carpenter.Box(Stone, at, new(-0.5f, Height - 0.45f, 1 - 0.004f), new(0.5f, Height - 0.03f, 1.02f), 0, 0.7f, 0.004f);
+        if (part == Cell.StairCells - 1 && !model)
+            carpenter.Box(Stone, at, new(-0.5f, storey - Math.Min(0.45f, storey), 1 - 0.004f), new(0.5f, storey - 0.03f, 1.02f), 0, 0.7f, 0.004f);
     }
 
     public const float RailHeight = 0.52f;

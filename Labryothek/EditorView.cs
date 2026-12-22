@@ -31,13 +31,14 @@ public partial class EditorView : Node3D
     private readonly MeshInstance3D table = new();
     private int side;           // cells per side
     private HashSet<(int x, int y)> walls = new();
+    private Dictionary<(int x, int y), float> heights = new();
 
     private Vector3 target;
     private float yaw, pitch = Steep, distance = 20;
 
     private readonly Node3D cursor = new();
     private readonly MeshInstance3D veil = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = Veil };
-    private readonly Dictionary<(CellType, KeyColor, Furniture), Node3D> samples = new();
+    private readonly Dictionary<(CellType, KeyColor, Furniture, bool), Node3D> samples = new();
 
     public EditorView()
     {
@@ -80,6 +81,7 @@ public partial class EditorView : Node3D
         var game = GameLogic.Unchecked(maze);
         var cells = maze.ToDictionary(c => (c.X, c.Y));
         walls = maze.Where(c => c.Type == CellType.Wall).Select(c => (c.X, c.Y)).ToHashSet();
+        heights = maze.ToDictionary(c => (c.X, c.Y), c => MazeMesh.ModelTop(cells, c));
         int size = maze.Max(c => c.X) + 1;
         if (size != side)
         {
@@ -92,7 +94,7 @@ public partial class EditorView : Node3D
         }
 
         string Looks((int x, int y) at) => !cells.TryGetValue(at, out var cell) ? "-"
-            : $"{(int)cell.Type}{(game.HallCells.TryGetValue(at, out var hall) ? (int)hall : 9)}{(game.Furniture.TryGetValue(at, out var piece) ? (int)piece : 9)}{(game.HidingSpots.TryGetValue(at, out var side) ? 5 + side.dx + 3 * side.dy : 0)}";
+            : $"{(int)cell.Type}{(game.HallCells.TryGetValue(at, out var hall) ? (int)hall : 9)}{(game.Furniture.TryGetValue(at, out var piece) ? (int)piece : 9)}{(game.HidingSpots.TryGetValue(at, out var side) ? 5 + side.dx + 3 * side.dy : 0)}{cell.Level}{game.TopOf(cell)}{cell.StairsInFile ?? -1}";
         var wanted = cells.Keys.Select(MazeMesh.ChunkOf).ToHashSet();
         foreach (var gone in chunks.Keys.Where(c => !wanted.Contains(c)).ToList())
         {
@@ -115,7 +117,7 @@ public partial class EditorView : Node3D
             chunks[chunk] = (looks, node);
         }
 
-        string keys = string.Concat(maze.Where(c => c.Type is CellType.Key or CellType.Door).Select(c => $"{c.X},{c.Y},{c.Type},{c.KeyColor},{Looks((c.X - 1, c.Y))[0]}{Looks((c.X + 1, c.Y))[0]};"));
+        string keys = string.Concat(maze.Where(c => c.Type is CellType.Key or CellType.Door).Select(c => $"{c.X},{c.Y},{c.Level},{c.Type},{c.KeyColor},{Looks((c.X - 1, c.Y))[0]}{Looks((c.X + 1, c.Y))[0]};"));
         if (locks == null || keys != locked)
         {
             locks?.QueueFree();
@@ -140,7 +142,7 @@ public partial class EditorView : Node3D
                 }
                 node(all[i]).Visible = i < spots.Count;
                 if (i < spots.Count)
-                    node(all[i]).Position = new Vector3(spots[i].X + 0.5f, 0, spots[i].Y + 0.5f);
+                    node(all[i]).Position = new Vector3(spots[i].X + 0.5f, heights[(spots[i].X, spots[i].Y)], spots[i].Y + 0.5f);
             }
         }
     }
@@ -242,24 +244,27 @@ public partial class EditorView : Node3D
     // ---- The mouse ----
 
     /// <summary>
-    /// The walls as they are now, for <see cref="Pick"/>: while a stroke is drawn, the mouse has to find the cells as they were
+    /// The walls, and how high each cell is, as they are now. The heights are for <see cref="Pick"/>: while a stroke is drawn, the mouse has to find the cells as they were
     /// at its beginning. Otherwise a wall that is dug away would uncover the next one behind it, and so on.
     /// </summary>
+    public Dictionary<(int x, int y), float> Heights => heights;
     public HashSet<(int x, int y)> Walls => walls;
 
     /// <summary>
-    /// The cell under a point of the screen: the top or the side of a wall, or the floor.
+    /// The cell under a point of the screen: the top or the side of a wall or of a raised floor, or the ground.
     /// </summary>
-    public (int x, int y)? Pick(Vector2 screen, HashSet<(int x, int y)> standing)
+    public (int x, int y)? Pick(Vector2 screen, Dictionary<(int x, int y), float> standing)
     {
         if (Ground(screen) is not { } end)
             return null;
         var way = camera.ProjectRayNormal(screen);
-        var start = end - way * (MazeMesh.ModelHeight / -way.Y);
+        float top = standing.Values.Max();
+        var start = end - way * (top / -way.Y);
         (int x, int y) Cell(Vector3 at) => (Mathf.FloorToInt(at.X), Mathf.FloorToInt(at.Z));
-        for (int i = 0; i <= 40; i++)
-            if (Cell(start.Lerp(end, i / 40f)) is var cell && standing.Contains(cell))
-                return cell;
+        int steps = 20 + (int)(start.DistanceTo(end) * 40);
+        for (int i = 0; i <= steps; i++)
+            if (start.Lerp(end, i / (float)steps) is var at && standing.TryGetValue(Cell(at), out float high) && high > 0 && at.Y <= high)
+                return Cell(at);
         var floor = Cell(end);
         return floor.x >= 0 && floor.y >= 0 && floor.x < side && floor.y < side ? floor : null;
     }
@@ -267,43 +272,59 @@ public partial class EditorView : Node3D
     /// <summary>
     /// The middle of a cell on the screen.
     /// </summary>
-    public Vector2 Middle(int x, int y) => camera.UnprojectPosition(Position + new Vector3(x + 0.5f, walls.Contains((x, y)) ? MazeMesh.ModelHeight : 0, y + 0.5f));
+    public Vector2 Middle(int x, int y) => camera.UnprojectPosition(Position + new Vector3(x + 0.5f, heights[(x, y)], y + 0.5f));
 
     /// <summary>
     /// Shows what a click would put there; null = the mouse is somewhere else.
     /// </summary>
+    /// <param name="stairs">Three cells of stairs that lead up to where <paramref name="facing"/> says.</param>
     /// <param name="fits">False = a click would do nothing: the mark turns red.</param>
-    public void Point((int x, int y)? at, CellType tool, KeyColor color, Furniture piece = Furniture.None, bool fits = true, int facing = 0)
+    public void Point((int x, int y)? at, CellType tool, KeyColor color, Furniture piece = Furniture.None, bool fits = true, int facing = 0, bool stairs = false)
     {
         cursor.Visible = at != null;
         if (at is not { } cell)
             return;
         bool wall = walls.Contains(cell), rises = tool == CellType.Wall && !wall;
-        cursor.Position = new Vector3(cell.x + 0.5f, wall || rises ? MazeMesh.ModelHeight : 0.01f, cell.y + 0.5f);
+        cursor.Position = new Vector3(cell.x + 0.5f, heights[cell] + (rises ? MazeMesh.ModelHeight : wall ? 0 : 0.01f), cell.y + 0.5f);
         veil.Mesh ??= new BoxMesh();
         (Mark.AlbedoColor, Veil.AlbedoColor) = fits ? (Gold, Gold with { A = 0.12f }) : (Red, Red with { A = 0.25f });
         (veil.Scale, veil.Position) = rises ? (new Vector3(0.98f, MazeMesh.ModelHeight, 0.98f), new Vector3(0, -MazeMesh.ModelHeight / 2, 0)) : (new Vector3(0.98f, 0.012f, 0.98f), new Vector3(0, 0.006f, 0));
 
         if (tool is not (CellType.Key or CellType.Door))
             color = KeyColor.Gold;
-        if (!samples.TryGetValue((tool, color, piece), out var sample))
+        if (!samples.TryGetValue((tool, color, piece, stairs), out var sample))
         {
             sample = tool switch
             {
                 CellType.Key => Locks.KeyModel(color), CellType.Door => Locks.Shape(color, 0.26f, 0.06f, hollow: false),
-                CellType.Start => Arrow(Green), CellType.End => Ring(Mark), _ => Outline(piece)
+                CellType.Start => Arrow(Green), CellType.End => Ring(Mark), _ => stairs ? Ramp() : Outline(piece)
             };
             if (tool == CellType.Key)
                 (sample.Scale, sample.Position) = (Vector3.One * 2, new Vector3(0, 0.45f, 0));
             else if (tool == CellType.Door)
                 (sample.Rotation, sample.Position) = (sample.Rotation with { X = -Mathf.Pi / 2 }, new Vector3(0, 0.1f, 0));
-            samples[(tool, color, piece)] = sample;
+            samples[(tool, color, piece, stairs)] = sample;
             cursor.AddChild(sample);
         }
         foreach (var (kind, node) in samples)
-            node.Visible = kind == (tool, color, piece);
-        if (tool == CellType.Start)
+            node.Visible = kind == (tool, color, piece, stairs);
+        if (tool == CellType.Start || stairs)
             sample.Rotation = Facing(facing);
+    }
+
+    /// <summary>
+    /// The room that stairs take, rising upwards on the map.
+    /// </summary>
+    private static Node3D Ramp()
+    {
+        const float length = Core.Cell.StairCells;
+        var place = new Node3D();
+        place.AddChild(new MeshInstance3D
+        {
+            Mesh = new PrismMesh { Size = new Vector3(length, MazeMesh.ModelStorey, 0.9f), LeftToRight = 1, Material = Shape }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Rotation = new Vector3(0, Mathf.Pi / 2, 0), Position = new Vector3(0, MazeMesh.ModelStorey / 2, 0.5f - length / 2)
+        });
+        return place;
     }
 
     /// <summary>

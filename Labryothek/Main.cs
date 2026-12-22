@@ -33,6 +33,7 @@ public partial class Main : Node3D
     private float ground; // how high the floor is where the player stands
     private bool tower;   // the maze has several floors
     private int shownLevel; // on the minimap
+    private bool floors;    // the maze has more than one
     private float crouch, stepPhase, bob, time;
     private bool sneaking, sprinting, wasBlocked, wasLocked;
     private float lean; // sideways shift of the head in cells, - = left; the body (what the ghost sees) stays
@@ -461,6 +462,7 @@ public partial class Main : Node3D
         tower = chosen == null && options["own"] == 2;
         game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
+        floors = game.Map.Any(c => c.Level > 0);
         game.Ghost = options["ghost"] > 0 ? Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
@@ -750,7 +752,7 @@ public partial class Main : Node3D
         if (statusIn <= 0)
         {
             statusIn = 0.25f;
-            clock.Text = (tower ? $"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}\n" : "") + Menu.Time(played)[..^3]; // whole seconds
+            clock.Text = (floors ? $"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}\n" : "") + Menu.Time(played)[..^3]; // whole seconds
             frameRate.Show(Engine.GetFramesPerSecond());
             help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }

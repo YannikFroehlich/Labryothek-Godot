@@ -100,7 +100,7 @@ namespace Labryothek.Core
             // On most of the raised places somebody has made himself comfortable, in a corner
             foreach (var place in map.Where(c => c.Level > c.Floor && c.Type == CellType.Path && c.Stairs == null).GroupBy(c => c.Floor))
             {
-                var corners = (from c in place from piece in Couches where WhyNot(map, c.X, c.Y, piece) == null select (c.X, c.Y, piece)).ToList();
+                var corners = (from c in place from piece in Couches where WhyNot(map, c.X, c.Y, piece) == null orderby c.Y, c.X, piece select (c.X, c.Y, piece)).ToList();
                 int dice = place.Sum(c => c.X * 31 + c.Y * 17); // the same every time
                 if (corners.Count > 0 && dice % 4 != 0)
                     pieces[(corners[dice % corners.Count].X, corners[dice % corners.Count].Y)] = corners[dice % corners.Count].piece;

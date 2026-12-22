@@ -277,6 +277,100 @@ namespace Labryothek.Test
             }
         }
 
+        /// <summary>
+        /// Start on the ground, stairs to the right, the goal on the floor above.
+        /// </summary>
+        private static LevelBuilder TwoFloors()
+        {
+            var builder = new LevelBuilder();
+            builder.SetSize(9);
+            builder.SetCell(1, 1, CellType.Start);
+            builder.SetStairs(3, 1, 1, 0);
+            builder.SetCell(7, 1, CellType.End, level: 1);
+            return builder;
+        }
+
+        [TestMethod]
+        public void Stairs_JoinTheFloors()
+        {
+            var builder = TwoFloors();
+            Cell At(int x, int y) => builder.GetMaze().Cells.First(c => (c.X, c.Y) == (x, y));
+            bool valid = false;
+            builder.MazeValidityChanged += (ok, _) => valid = ok;
+            Assert.IsTrue(At(2, 1).Type == CellType.Path && At(2, 1).Level == 0 && At(6, 1).Type == CellType.Path && At(6, 1).Level == 1, "both ends are opened");
+            builder.CheckMazeValidity();
+            Assert.IsTrue(valid);
+
+            builder.SetCell(7, 1, CellType.End, level: 0);
+            Assert.IsFalse(valid, "a wall as high as a floor is in between");
+            builder.SetCell(7, 1, CellType.End, level: 1);
+            builder.Restore(4, 1);
+            Assert.IsTrue(Enumerable.Range(3, 3).All(x => At(x, 1).Type == CellType.Wall && At(x, 1).Stairs == null), "stairs go as a whole");
+            Assert.IsFalse(valid);
+
+            for (int x = 3; x < 6; x++)
+                builder.SetCell(x, 1, CellType.Path);
+            builder.SetStairs(3, 1, 1, 0);
+            Assert.IsTrue(valid);
+            builder.SetCell(4, 1, CellType.Key);
+            Assert.IsTrue(At(3, 1).Stairs == null && At(5, 1).Stairs == null, "without its middle it is no stairs");
+            builder.SetStairs(3, 1, 1, 0);
+            builder.Restore(5, 1);
+            Assert.IsTrue(At(3, 1).Type == CellType.Path && At(4, 1).Type == CellType.Key && At(5, 1).Type == CellType.Path, "what was there before");
+
+            Assert.IsNotNull(LevelBuilder.WhyNoStairs(builder.GetMaze().Cells, 7, 1, 1, 0), "no room to arrive");
+            Assert.IsNotNull(LevelBuilder.WhyNoStairs(builder.GetMaze().Cells, 3, 1, 1, Cell.MaxLevel));
+            Assert.ThrowsException<InvalidOperationException>(() => builder.SetStairs(1, 1, 0, 0));
+        }
+
+        [TestMethod]
+        public void Floors_AreSavedAndLoaded()
+        {
+            var builder = TwoFloors();
+            // A hall that the second and the third floor look into
+            for (int y = 4; y < 9; y++)
+                for (int x = 1; x < 6; x++)
+                    builder.SetCell(x, y, CellType.Path, level: x < 4 ? 0 : x == 4 ? 1 : 2);
+            builder.SetCell(2, 6, CellType.Path, furniture: Furniture.Table);
+            builder.Save(new FileInfo(testFilePath));
+            var loaded = new LevelBuilder();
+            loaded.Load(new FileInfo(testFilePath));
+            string Looks(LevelBuilder one) => string.Join(" ", one.GetMaze().Cells.Select(c => (c.X, c.Y, c.Type, c.Furniture, c.Level, c.Floor, c.Top, c.Stairs)));
+            Assert.AreEqual(Looks(builder), Looks(loaded));
+            var cells = loaded.GetMaze().Cells.ToDictionary(c => (c.X, c.Y));
+            Assert.AreEqual((1, 2), cells[(5, 1)].Stairs);
+            Assert.AreEqual(0, cells[(2, 6)].Top, "two levels are what every hall has");
+            loaded.SetCell(4, 6, CellType.Path, level: 2);
+            Assert.AreEqual(3, cells[(2, 6)].Top, "open up to the floor beside it");
+            Assert.AreEqual(Furniture.Table, cells[(2, 6)].Furniture);
+            loaded.SetCell(1, 5, CellType.Path, level: 1);
+            Assert.AreEqual(Furniture.None, cells[(2, 6)].Furniture, "a table needs even floor around it");
+
+            // What is no stairs or no level in a file does no harm
+            File.WriteAllText(testFilePath, File.ReadAllText(testFilePath).Replace("\"Stairs\": 4", "\"Stairs\": 99").Replace("\"Level\": 2", "\"Level\": 2000000"));
+            loaded.Load(new FileInfo(testFilePath));
+            Assert.IsTrue(loaded.GetMaze().Cells.All(c => c.Stairs == null && c.Level <= Cell.MaxLevel));
+        }
+
+        [TestMethod]
+        public void SetMaze_TakesATower()
+        {
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var tower = Tower.Generate(4, 4, 2, new Random(seed));
+                var game = new GameLogic(tower, furnished: true);
+                var builder = new LevelBuilder();
+                bool valid = false;
+                builder.MazeValidityChanged += (ok, _) => valid = ok;
+                builder.SetMaze(tower);
+                Assert.IsTrue(valid);
+                var after = new GameLogic(builder.GetMaze().Cells, furnished: true);
+                CollectionAssert.AreEquivalent(game.Furniture.ToArray(), after.Furniture.ToArray(), $"seed {seed}");
+                CollectionAssert.AreEquivalent(tower.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y, c.Level, c.Stairs, game.TopOf(c))).ToArray(),
+                    builder.GetMaze().Cells.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y, c.Level, c.Stairs, after.TopOf(c))).ToArray(), $"seed {seed}");
+            }
+        }
+
         [TestMethod]
         public void SetMaze_KeepsWhatTheGameWouldPutThere()
         {

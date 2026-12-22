@@ -54,7 +54,7 @@ public partial class Locks : Node3D
         (this.game, this.model) = (game, model);
         foreach (var cell in game.Map)
         {
-            var middle = new Vector3(cell.X + 0.5f, cell.Level * Cell.LevelHeight, cell.Y + 0.5f);
+            var middle = new Vector3(cell.X + 0.5f, cell.Level * (model ? MazeMesh.ModelStorey : MazeMesh.Height), cell.Y + 0.5f);
             if (cell.Type == CellType.Key)
                 AddKey(cell.KeyColor, middle);
             else if (cell.Type == CellType.Door)
