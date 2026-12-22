@@ -35,6 +35,30 @@ namespace Labryothek.Core
             set => furniture = value is { } one && !Enum.IsDefined(one) ? Core.Furniture.None : value;
         }
 
-        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture };
+        private int? facing;
+
+        /// <summary>
+        /// Where the player looks first at a start: 0 = up, then clockwise. Null = down the first open way.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Facing
+        {
+            get => facing;
+            set => facing = value is >= 0 and <= 3 ? value : null;
+        }
+
+        /// <summary>
+        /// Only while a maze is drawn: what was here before (never changed afterwards, so copies share it). See <see cref="LevelBuilder.Restore"/>.
+        /// </summary>
+        [JsonIgnore]
+        public Cell? Before { get; set; }
+
+        /// <summary>
+        /// Bare wall or floor.
+        /// </summary>
+        [JsonIgnore]
+        public bool Plain => Type == CellType.Wall || (Type == CellType.Path && Furniture is null or Core.Furniture.None);
+
+        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture, Facing = Facing, Before = Before };
     }
 }

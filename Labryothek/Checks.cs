@@ -713,8 +713,8 @@ public partial class Main
         Expect(await Moves(new InputEventMouseMotion { Position = spot, GlobalPosition = spot, Relative = new Vector2(80, 0), ButtonMask = MouseButtonMask.Middle }), "the middle button turns");
         Expect(await Moves(new InputEventKey { PhysicalKeycode = Key.D, Keycode = Key.D, Pressed = true }), "D moves");
         await Moves(new InputEventKey { PhysicalKeycode = Key.D, Keycode = Key.D, Pressed = false });
-        await Press(Key.R);
-        Expect(editor.Middle(2, 3).DistanceTo(spot) < 1, "R shows the whole maze again");
+        await Press(Key.F);
+        Expect(editor.Middle(2, 3).DistanceTo(spot) < 1, "F shows the whole maze again");
 
         // Turned, closer and flatter the mouse still finds every cell, and a stroke along a wall digs only this wall
         editor.View.Turn(2.2f, -0.35f);
@@ -730,7 +730,7 @@ public partial class Main
         Expect(stood.Except(editor.View.Walls).Order().SequenceEqual(new[] { (3, 3), (4, 3), (5, 3) }), "a stroke digs what it passes");
         await Press(Key.Z, ctrl: true);
         Expect(stood.SetEquals(editor.View.Walls), "undone in the model, too");
-        await Press(Key.R);
+        await Press(Key.F);
 
         await Click("Play this maze");
         Expect(!InMenu && game.Map.Count == 49 && game.Map.Single(c => c.Type == CellType.Door).KeyColor == KeyColor.Blue, "the drawn maze runs");
@@ -767,7 +767,7 @@ public partial class Main
         await Wait(1.2f);
         GD.Print($"editor: {whole} FPS with the whole maze, {Engine.GetFramesPerSecond()} near, model built in {editor.View.LastBuild} ms");
         await Shot("editor_near");
-        await Press(Key.R);
+        await Press(Key.F);
         await Click("Play this maze");
         Expect(game.Map.Max(c => c.X) == 30, "size 29 plus walls");
         await Press(Key.Escape);
@@ -786,6 +786,10 @@ public partial class Main
         await Drag((4, 4), (4, 4));
         await Press(Key.Key3);
         await Drag((1, 8), (1, 8));
+        Expect(editor.Maze.Single(c => c.Type == CellType.Start).Facing == null, "looks down the way by itself");
+        await Press(Key.R);
+        await Drag((1, 8), (1, 8));
+        Expect(editor.Maze.Single(c => c.Type == CellType.Start).Facing == 1, "R turns the view at the start");
         await Press(Key.Key4);
         await Drag((8, 1), (8, 1));
         Cell At(int cx, int cy) => editor.Maze.First(c => (c.X, c.Y) == (cx, cy));
@@ -804,30 +808,53 @@ public partial class Main
         await Drag((7, 2), (7, 2));
         await Press(Key.Key0);
         await Drag((4, 1), (4, 1));
-        await Click("Left");
+        await Press(Key.R);
+        await Press(Key.R);
+        await Press(Key.R);
         await Drag((1, 3), (1, 3));
-        await Press(Key.C);
-        await Press(Key.C);
-        await Press(Key.C);
+        await Press(Key.R);
+        await Press(Key.R);
+        await Press(Key.R);
         await Drag((3, 8), (3, 8));
         await Drag((4, 3), (4, 3));
         Expect(At(4, 1).Furniture == Furniture.WardrobeUp && At(1, 3).Furniture == Furniture.WardrobeLeft && At(3, 8).Furniture == Furniture.WardrobeDown && At(4, 3).Furniture == Furniture.None,
                "wardrobes on the chosen sides, none without a wall");
+        // The right button brings back what was there before, one step per click
+        await Drag((4, 7), (4, 7), MouseButton.Right);
+        Expect(At(4, 7) is { Type: CellType.Path, Furniture: Furniture.None }, "the altar goes, the path stays");
+        await Drag((4, 7), (4, 7), MouseButton.Right);
+        Expect(At(4, 7).Type == CellType.Wall, "then the path");
+        await Press(Key.Key5);
+        await Drag((4, 7), (4, 7));
+        await Drag((4, 7), (4, 7), MouseButton.Right);
+        Expect(At(4, 7).Type == CellType.Wall, "a key put on a wall leaves the wall");
+        for (int i = 0; i < 4; i++)
+            await Press(Key.Z, ctrl: true);
+        Expect(At(4, 7).Furniture == Furniture.Altar, "undone");
+        await Press(Key.Key1);
+        await Drag((5, 2), (5, 2));
+        Expect(At(5, 2).Type == CellType.Wall, "a wall on the path");
+        await Drag((5, 2), (5, 2), MouseButton.Right);
+        Expect(At(5, 2).Type == CellType.Path, "the right button brings the path back");
+        Expect(At(4, 7).Furniture == Furniture.Altar, "undone: the altar again");
+        await Press(Key.Key0);
         // Whichever way the maze is turned, "Top" is the wall further up on the screen
-        await Click("Top");
+        await Press(Key.R);
+        await Press(Key.R);
         editor.View.Turn(Mathf.Pi / 2, 0);
         await Wait(0.2f);
         var (up, away) = editor.Middle(4, 4).Y > editor.Middle(5, 4).Y ? (new Vector2I(8, 5), Furniture.WardrobeRight) : (new Vector2I(1, 5), Furniture.WardrobeLeft);
         await Drag((up.X, up.Y), (up.X, up.Y));
         Expect(At(up.X, up.Y).Furniture == away, $"turned, the top is {away}, not {At(up.X, up.Y).Furniture}");
         await Shot("editor_wardrobe");
-        await Press(Key.R);
+        await Press(Key.F);
         await Wait(0.2f);
         await Shot("editor_rooms");
         await Click("Play this maze");
         await Wait(0.3f);
         Expect(game.Furniture.Count == 3 && maze.Wardrobes.Count == 4, $"plays with 3 pieces and 4 wardrobes, not {game.Furniture.Count} and {maze.Wardrobes.Count}");
         Expect(Enumerable.Range(0, 21).All(i => Free(1.62f, 2.5f + i * 0.1f)), "room to walk past a wardrobe in a corridor");
+        Expect(Math.Abs(Mathf.AngleDifference(yaw, Mathf.Pi / 2)) < 0.01f, $"starts looking to the right, not {yaw}");
         var ghost = game.Ghost;
         game.Ghost = null;
         foreach (var (spotX, spotY, from, name) in new[] { (1, 3, new Vector2(3.4f, 2.6f), "wall_left"), (3, 8, new Vector2(3.5f, 6.3f), "wall_down") })
