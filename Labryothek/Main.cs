@@ -88,7 +88,7 @@ public partial class Main : Node3D
 
     private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
-    private readonly Label status = new() { Position = new Vector2(20, 16) };
+    private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
     private readonly KeyCaps help = new(20), prompt = new(26); // all keys (an option); what the key for doors and wardrobes does here
     private float hideTime = -1, dip, dim; // climbing in or out of a wardrobe; the head ducks; the lantern is turned down inside
@@ -177,7 +177,7 @@ public partial class Main : Node3D
         lensLayer.AddChild(lensScreen);
         AddChild(hud);
         black.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        foreach (var control in new Control[] { black, status, keyIcons, minimap, clock, notice })
+        foreach (var control in new Control[] { black, frameRate, keyIcons, minimap, clock, notice })
             hud.AddChild(control);
         hud.AddChild(caughtScreen);
         foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter) })
@@ -401,6 +401,7 @@ public partial class Main : Node3D
 
         minimap.Visible = options["minimap"] > 0;
         clock.Visible = options["clock"] > 0;
+        frameRate.Visible = options["fps"] > 0;
         foreach (var lighter in lighters)
             lighter.Visible = BurnsDown;
         statusIn = 0;
@@ -750,7 +751,7 @@ public partial class Main : Node3D
         {
             statusIn = 0.25f;
             clock.Text = (tower ? $"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}\n" : "") + Menu.Time(played)[..^3]; // whole seconds
-            status.Text = options["fps"] > 0 ? $"{Engine.GetFramesPerSecond()} FPS" : "";
+            frameRate.Show(Engine.GetFramesPerSecond());
             help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }
         ShowPrompt();
@@ -954,7 +955,7 @@ public partial class Main : Node3D
 
     /// <param name="over">Also over a railing, where the floor lies lower: for a head or a torch.</param>
     private bool Walkable(float atX, float atZ, bool over = false) =>
-        cells.TryGetValue(((int)atX, (int)atZ), out var cell) && game.IsPassable(cell)
+        cells.TryGetValue(((int)atX, (int)atZ), out var cell) && (game.IsPassable(cell) || maze.Couches.TryGetValue((cell.X, cell.Y), out var couch) && !couch.HasPoint(new Vector2(atX, atZ)))
         && (float)cell.FloorAt(atX, atZ) - FloorAt(x, z) is < StepHeight and var up && (up > -StepHeight || over && game.TopOf(cell) * Cell.LevelHeight > ground + EyeHeight)
         && !(maze.Wardrobes.TryGetValue(((int)atX, (int)atZ), out var wardrobe) && wardrobe.Area.HasPoint(new Vector2(atX, atZ)));
 

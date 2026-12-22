@@ -216,6 +216,7 @@ public partial class Main
     private async Task CheckNotice()
     {
         NewMaze(test: MazeGenerator.Generate(11, new Random(8), locks: 1, halls: 1));
+        options["fps"] = 1;
         game.Ghost = null;
         await Wait(0.8f);
         Expect(notice.Text == "Find the golden book", $"says what to do: {notice.Text}");
@@ -354,6 +355,25 @@ public partial class Main
         await Look("loft_from_below", below.X + 0.5f, below.Y + 0.5f, book.X, book.Y, 0.4f);
         var loft = game.Map.First(c => c.Level == 4 && c.Type == CellType.Path);
         await Look("loft", loft.X + 0.5f, loft.Y + 0.5f, below.X, below.Y, -0.4f);
+        for (int seed = 0; maze.Couches.Count == 0 && seed < 20; seed++) // not every tower has one
+            NewMaze(test: Tower.Generate(4, 4, 2, new Random(seed)));
+        game.Ghost = null;
+        figure.Visible = false;
+        var ((couchX, couchY), couch) = maze.Couches.First();
+        var back = ((Furniture?)game.Furniture[(couchX, couchY)]).CouchSide()!.Value;
+        Vector2 seat = couch.GetCenter(), front = new(-back.dx, -back.dy);
+        (x, z, ground) = (couchX + 0.5f + front.X * 0.35f, couchY + 0.5f + front.Y * 0.35f, FloorAt(couchX + 0.5f, couchY + 0.5f)); // for Free
+        var (aside, far) = new[] { -1, 1 }.Select(s => new Vector2(-front.Y, front.X) * s).SelectMany(s => new[] { (s, 1f), (s * 0.4f, 1.5f), (s * 0, 1.2f) }).MaxBy(p => Free(seat.X + p.Item1.X + front.X * p.Item2, seat.Y + p.Item1.Y + front.Y * p.Item2) ? p.Item1.Length() + p.Item2 : 0);
+        await Look("couch", seat.X + aside.X + front.X * far, seat.Y + aside.Y + front.Y * far, seat.X, seat.Y, -0.45f);
+        await Look("couch_near", couchX + 0.5f + front.X * 0.35f, couchY + 0.5f + front.Y * 0.35f, seat.X, seat.Y, -0.8f);
+        yaw = Mathf.Atan2(-front.X, front.Y);
+        for (int i = 0; i < 60; i++)
+            Move(1, 0, true, 0.02f);
+        Expect(!couch.HasPoint(new Vector2(x, z)) && new Vector2(x, z).DistanceTo(seat) < 0.75f, $"stops in front of the couch, {new Vector2(x, z).DistanceTo(seat):0.00} from its middle");
+        options["own"] = 2;
+        NewMaze();
+        game.Ghost = null;
+        figure.Visible = false;
         var top = game.Map.Where(c => c.Floor == 3 && c.Level == 3 && c.Type != CellType.Wall).MinBy(c => new Vector2(c.X + 0.5f - middle, c.Y + 0.5f - middle).Length())!;
         foreach (int preset in new[] { 0, 2, 3 })
         {
@@ -725,7 +745,7 @@ public partial class Main
         foreach (string part in new[] { "minimap", "clock", "help" })
             options[part] = 0;
         await Wait(0.1f);
-        Expect(!minimap.Visible && !clock.Visible && !help.Visible && status.Text == "", "nothing on the screen");
+        Expect(!minimap.Visible && !clock.Visible && !help.Visible && !frameRate.Visible, "nothing on the screen");
 
         // Defaults again, and kept over a restart
         await Press(Godot.Key.Escape);

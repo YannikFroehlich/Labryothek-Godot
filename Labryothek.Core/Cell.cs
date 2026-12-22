@@ -105,6 +105,8 @@ namespace Labryothek.Core
             return Type != CellType.Wall && next.Type != CellType.Wall && EdgeTo(dx, dy) is { } edge && edge == next.EdgeTo(-dx, -dy);
         }
 
+        internal bool Joins((int, int) next, Dictionary<(int, int), Cell> cells) => cells.TryGetValue(next, out var cell) && Joins(cell);
+
         /// <summary>
         /// The height of the floor at one edge, in parts of stairs; null at the sides of stairs.
         /// </summary>

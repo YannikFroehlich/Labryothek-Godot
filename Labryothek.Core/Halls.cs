@@ -12,7 +12,11 @@ namespace Labryothek.Core
         WardrobeUp, // the sides in the order of Directions
         WardrobeRight,
         WardrobeDown,
-        WardrobeLeft
+        WardrobeLeft,
+        CouchUp, // a small one with a side table, against the wall on that side; only to look at
+        CouchRight,
+        CouchDown,
+        CouchLeft
     }
 
     public static class FurnitureKinds
@@ -29,6 +33,12 @@ namespace Labryothek.Core
         {
             Furniture.WardrobeUp => (0, -1), Furniture.WardrobeRight => (1, 0), Furniture.WardrobeDown => (0, 1), Furniture.WardrobeLeft => (-1, 0), _ => null
         };
+
+        /// <summary>
+        /// The same for a couch.
+        /// </summary>
+        public static (int dx, int dy)? CouchSide(this Furniture? piece) =>
+            piece is >= Furniture.CouchUp and <= Furniture.CouchLeft ? (piece - Furniture.CouchUp + Furniture.WardrobeUp).WardrobeSide() : null;
     }
 
     /// <summary>
@@ -36,6 +46,7 @@ namespace Labryothek.Core
     /// </summary>
     public static class Halls
     {
+        private static readonly Furniture[] Couches = { Furniture.CouchUp, Furniture.CouchRight, Furniture.CouchDown, Furniture.CouchLeft };
         private static readonly Furniture[] Order = { Furniture.Table, Furniture.Altar, Furniture.Books, Furniture.Table };
 
         /// <summary>
@@ -45,9 +56,8 @@ namespace Labryothek.Core
         /// <remarks>A piece has open cells all around it that it shares with no wall and no other piece, so it never cuts off a way.</remarks>
         public static (Dictionary<(int x, int y), Furniture> pieces, Dictionary<(int x, int y), Furniture> cells) Find(List<Cell> map)
         {
-            var open = map.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y)).ToHashSet();
             if (map.Any(c => c.Furniture != null))
-                return ByHand(map, open);
+                return ByHand(map);
             var levels = map.Where(c => c.Type != CellType.Wall && c.Stairs == null).ToDictionary(c => (c.X, c.Y), c => c.Level);
             var pieces = new Dictionary<(int x, int y), Furniture>();
             var cells = new Dictionary<(int x, int y), Furniture>();
@@ -86,24 +96,34 @@ namespace Labryothek.Core
                     pieces[(middle.X, middle.Y)] = kind;
                 }
             }
+
+            // On most of the raised places somebody has made himself comfortable, in a corner
+            foreach (var place in map.Where(c => c.Level > c.Floor && c.Type == CellType.Path && c.Stairs == null).GroupBy(c => c.Floor))
+            {
+                var corners = (from c in place from piece in Couches where WhyNot(map, c.X, c.Y, piece) == null select (c.X, c.Y, piece)).ToList();
+                int dice = place.Sum(c => c.X * 31 + c.Y * 17); // the same every time
+                if (corners.Count > 0 && dice % 4 != 0)
+                    pieces[(corners[dice % corners.Count].X, corners[dice % corners.Count].Y)] = corners[dice % corners.Count].piece;
+            }
             return (pieces, cells);
         }
 
         /// <summary>
         /// The pieces the map asks for. A hall is what it has in it: with an altar a stone chamber, else like its first piece, or just free.
         /// </summary>
-        private static (Dictionary<(int x, int y), Furniture>, Dictionary<(int x, int y), Furniture>) ByHand(List<Cell> map, HashSet<(int x, int y)> open)
+        private static (Dictionary<(int x, int y), Furniture>, Dictionary<(int x, int y), Furniture>) ByHand(List<Cell> map)
         {
-            var pieces = map.Where(c => c.Type == CellType.Path && c.Furniture.Blocks()).ToDictionary(c => (c.X, c.Y), c => c.Furniture!.Value);
-            var left = open.Where(c => Around(c).All(open.Contains)).SelectMany(Around).ToHashSet();
+            var pieces = map.Where(c => c.Type == CellType.Path && (c.Furniture.Blocks() || c.Furniture.CouchSide() != null)).ToDictionary(c => (c.X, c.Y), c => c.Furniture!.Value);
+            var levels = map.Where(c => c.Type != CellType.Wall && c.Stairs == null).ToDictionary(c => (c.X, c.Y), c => c.Level);
+            var left = levels.Where(c => Around(c.Key).All(at => levels.TryGetValue(at, out int level) && level == c.Value)).SelectMany(c => Around(c.Key)).ToHashSet();
             var cells = new Dictionary<(int x, int y), Furniture>();
             while (left.Count > 0)
             {
                 var hall = new List<(int x, int y)> { left.First() };
                 left.Remove(hall[0]);
                 for (int i = 0; i < hall.Count; i++)
-                    hall.AddRange(Around(hall[i]).Where(left.Remove).ToList());
-                var inside = hall.Where(pieces.ContainsKey).OrderBy(c => c.y).ThenBy(c => c.x).Select(c => pieces[c]).ToList();
+                    hall.AddRange(Around(hall[i]).Where(at => levels.TryGetValue(at, out int level) && level == levels[hall[i]] && left.Remove(at)).ToList());
+                var inside = hall.Where(c => pieces.TryGetValue(c, out var piece) && ((Furniture?)piece).Blocks()).OrderBy(c => c.y).ThenBy(c => c.x).Select(c => pieces[c]).ToList();
                 var kind = inside.Contains(Furniture.Altar) ? Furniture.Altar : inside.Count > 0 ? inside[0] : Furniture.None;
                 foreach (var cell in hall)
                     cells[cell] = kind;
@@ -118,12 +138,21 @@ namespace Labryothek.Core
         {
             var cells = map.ToDictionary(c => (c.X, c.Y));
             bool Open((int x, int y) at) => cells.TryGetValue(at, out var cell) && cell.Type != CellType.Wall;
+            var here = cells[(x, y)];
+            bool Flat((int x, int y) at) => Open(at) && cells[at].Stairs == null && (here.Type == CellType.Wall || cells[at].Level == here.Level); // a wall gets the level it needs
             if (((Furniture?)piece).WardrobeSide() is { } side)
                 return Open((x + side.dx, y + side.dy)) ? "A wardrobe needs a wall on its side. Choose another side." : null;
+            if (((Furniture?)piece).CouchSide() is { } back)
+            {
+                // Only a corner: whoever comes by walks past it
+                bool corner = (from dx in new[] { -1, 1 } from dy in new[] { -1, 1 }
+                               where Flat((x + dx, y)) && Flat((x, y + dy)) && Flat((x + dx, y + dy)) && !here.Joins((x - dx, y), cells) && !here.Joins((x, y - dy), cells) select 0).Any();
+                return !Open((x + back.dx, y + back.dy)) && corner ? null : "A couch stands in the corner of a room, against a wall.";
+            }
             if (!((Furniture?)piece).Blocks())
                 return null;
             var around = Around((x, y)).Where(c => c != (x, y)).ToList();
-            return !around.All(Open) ? "This needs free floor all around it: a room of at least 3 x 3 cells."
+            return !around.All(Flat) ? "This needs free floor all around it: a room of at least 3 x 3 cells."
                 : around.Any(c => cells[c].Furniture.Blocks()) ? "Too close to the next piece: leave one cell free between them." : null;
         }
 

@@ -67,6 +67,33 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void Couches_StandOnRaisedPlacesInNobodysWay()
+        {
+            int couches = 0, towers = 0;
+            for (int seed = 0; seed < 100; seed++, towers++)
+            {
+                var map = Tower.Generate(4, 4, 2, new Random(seed));
+                var game = new GameLogic(map, furnished: true);
+                var cells = map.ToDictionary(c => (c.X, c.Y));
+                foreach (var ((x, y), piece) in game.Furniture.Where(f => ((Furniture?)f.Value).CouchSide() != null))
+                {
+                    couches++;
+                    var side = ((Furniture?)piece).CouchSide()!.Value;
+                    Assert.IsTrue(cells[(x, y)].Level > cells[(x, y)].Floor && cells[(x + side.dx, y + side.dy)].Type == CellType.Wall);
+                }
+                // Around all the furniture one still gets everywhere
+                var seen = new HashSet<Cell> { map.Single(c => c.Type == CellType.Start) };
+                var queue = new Queue<Cell>(seen);
+                while (queue.TryDequeue(out var cell))
+                    foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+                        if (cells[(cell.X + dx, cell.Y + dy)] is var next && cell.Joins(next) && game.IsFloor(next) && seen.Add(next))
+                            queue.Enqueue(next);
+                Assert.AreEqual(map.Count(game.IsFloor), seen.Count, $"seed {seed}");
+            }
+            Assert.IsTrue(couches > towers / 2 && couches < 2 * towers, $"{couches} couches in {towers} towers: some, not everywhere");
+        }
+
+        [TestMethod]
         public void Doors_CutOffTheStairs()
         {
             var map = Tower.Generate(4, 4, 3, new Random(1));

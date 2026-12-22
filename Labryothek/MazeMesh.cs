@@ -111,7 +111,10 @@ public partial class MazeMesh
                     if (OpenAt(cell.X + dx, cell.Y + dz, cell.Level) && cells[(cell.X + dx, cell.Y + dz)].Level < cell.Level && !cell.Joins(cells[(cell.X + dx, cell.Y + dz)]))
                         Railing(cell, dx, dz);
                 }
-                if (game.Furniture.TryGetValue((cell.X, cell.Y), out var piece))
+                game.Furniture.TryGetValue((cell.X, cell.Y), out var piece);
+                if (((Furniture?)piece).CouchSide() is { } back)
+                    Couch(cell, back);
+                else if (game.Furniture.ContainsKey((cell.X, cell.Y)))
                     Furnish(new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f), piece, parent, (game.TopOf(cell) - cell.Level) * Height,
                         large: Enumerable.Range(0, 25).All(i => game.HallCells.ContainsKey((cell.X - 2 + i % 5, cell.Y - 2 + i / 5)) && cells[(cell.X - 2 + i % 5, cell.Y - 2 + i / 5)].Level == cell.Level));
                 if (game.HidingSpots.ContainsKey((cell.X, cell.Y)))
@@ -294,7 +297,7 @@ public partial class MazeMesh
             }
             corner.Y = middle.Y;
             var glow = corner + (a + b) * 0.16f + Vector3.Up * 0.32f;
-            if (cell.Type == CellType.Path && random.Next(100) < 40 && Decor.RoomForCandles(glow))
+            if (cell.Type == CellType.Path && !Couches.ContainsKey((cell.X, cell.Y)) && random.Next(100) < 40 && Decor.RoomForCandles(glow))
                 Decor.Candles(new[] { (0.05f, 0.05f), (0.13f, 0.04f), (0.045f, 0.125f), (0.1f, 0.11f) }.Take(random.Next(2, 5))
                     .Select(p => (corner + a * (p.Item1 + Between(-0.01f, 0.01f)) + b * (p.Item2 + Between(-0.01f, 0.01f)), Between(0.05f, 0.2f))).ToList(), glow);
         }
