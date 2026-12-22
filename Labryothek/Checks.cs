@@ -383,7 +383,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -1360,6 +1360,48 @@ public partial class Main
         camera.MakeCurrent();
         game.Ghost = ghost;
         await Wait(0.3f);
+    }
+
+    /// <summary>
+    /// One wall of every kind, in a maze and in a tower: from straight ahead and along the wall.
+    /// </summary>
+    private async Task CheckWalls()
+    {
+        var kinds = new HashSet<string>();
+        foreach (int own in new[] { 0, 2 })
+        {
+            (options["own"], options["difficulty"]) = (own, 2);
+            NewMaze();
+            game.Ghost = null;
+            figure!.Visible = false;
+            foreach (var (kind, at) in maze.Sights)
+            {
+                kinds.Add(kind);
+                if (own == 2 && kind is not ("window" or "ivy" or "torch"))
+                    continue;
+                Vector3 front = at * new Vector3(0.5f, 0, 0.62f), wall = at * new Vector3(0.5f, 0, 0);
+                game.MovePlayerTo((int)front.X, (int)front.Z);
+                foreach (float aside in new[] { 0, 0.75f })
+                {
+                    (x, z) = (front.X + at.Basis.X.X * 0.15f * Mathf.Sign(aside), front.Z + at.Basis.X.Z * 0.15f * Mathf.Sign(aside));
+                    (yaw, pitch) = (Mathf.Atan2(wall.X - front.X, front.Z - wall.Z) - aside, kind == "window" && aside > 0 ? -0.45f : 0);
+                    notice.Stop();
+                    await Wait(0.4f);
+                    await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}{(aside > 0 ? "_aside" : "")}");
+                }
+                // From farther away, where the place allows it
+                var far = new[] { new Vector3(-1.4f, 0, 0.5f), new Vector3(2.4f, 0, 0.5f), new Vector3(0.5f, 0, 2.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(1.5f, 0, 0.5f) }.Select(p => at * p)
+                    .FirstOrDefault(p => Enumerable.Range(0, 11).All(i => front.Lerp(p, i / 10f) is var on && Walkable(on.X, on.Z)), front);
+                (x, z) = (far.X, far.Z);
+                (yaw, pitch) = (Mathf.Atan2(front.X - x, z - front.Z), kind == "window" ? -0.3f : 0);
+                await Wait(0.4f);
+                await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}_far");
+            }
+        }
+        Expect(new[] { "window", "torch", "ivy", "crack", "tapestry", "charts", "broken" }.All(kinds.Contains), $"every kind of wall: {string.Join(", ", kinds)}");
+        (options["own"], options["difficulty"]) = (0, 1);
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
     }
 
     /// <summary>

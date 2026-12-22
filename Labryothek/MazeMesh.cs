@@ -10,7 +10,7 @@ namespace Labryothek;
 /// Halls are twice as high, with a second row of shelves, and each kind has its own furniture and walls.
 /// Everything stays behind the wall line (apart from mouldings of a few centimetres), so corridors keep their width.
 /// </summary>
-public class MazeMesh
+public partial class MazeMesh
 {
     public const float Height = 2;
     public const int ChunkSize = 4;         // cells; the engine skips chunks out of view or out of the light's reach
@@ -76,7 +76,7 @@ public class MazeMesh
     /// <param name="only">For the level builder: just this chunk, as a model with low walls and no ceiling.</param>
     public MazeMesh(GameLogic game, Dictionary<(int, int), Cell> cells, Node3D parent, (int x, int y)? only = null)
     {
-        (this.game, this.cells, level, model) = (game, cells, parent, only != null);
+        (this.game, this.cells, level, model, farthest) = (game, cells, parent, only != null, game.Map.Max(c => c.X));
         Decor = new Decor { FromAfar = model, Ground = (x, z) => cells.TryGetValue(((int)x, (int)z), out var cell) ? (float)cell.FloorAt(x, z) : 0 };
         foreach (var chunk in cells.Values.Where(c => only is { } wanted ? ChunkOf((c.X, c.Y)) == wanted : c.Type != CellType.Wall).GroupBy(c => (c.X / ChunkSize, c.Y / ChunkSize)))
         {
@@ -246,6 +246,9 @@ public class MazeMesh
             return;
         }
         bool niche = low && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) && side == (dx, dz);
+        bool plain = cell.Stairs != null || cell.Type == CellType.Door; // no shelf to look past the door, none that a step would cut
+        if (!niche && !plain && Special(cell, (wallX, wallY), at, left, end, shade, level))
+            return;
         if (!niche)
             carpenter.Box(Wood, at, new(left, 0, -0.06f), new(end, Plinth, 0.015f), 0, shade * 0.9f);
         carpenter.Box(Wood, at, new(left, Top, -0.06f), new(end, Top + 0.06f, 0.02f), 0, shade, 0.008f);
@@ -253,8 +256,12 @@ public class MazeMesh
 
         if (niche) // room for the wardrobe instead of books
             carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, Top + 0.05f, -Depth + 0.02f), 1, shade * 0.6f, 0.001f);
-        else if (random.Next(100) < PanelPercent || cell.Type == CellType.Door) // no shelf to look past the door
+        else if (plain || random.Next(100) < PanelPercent)
+        {
             Panelling(at, left, end, shade);
+            if (low && cell.Stairs != null)
+                Handrail(cell, at);
+        }
         else
         {
             // Now and then somebody has lit a candle between the books
@@ -306,17 +313,21 @@ public class MazeMesh
     /// <summary>
     /// Bare stone blocks, every other row shifted by half a block.
     /// </summary>
-    private void Masonry(Transform3D at, float left, float right)
+    /// <param name="hole">Left out for a window, in whole rows.</param>
+    private void Masonry(Transform3D at, float left, float right, (float Left, float Right, int From, int To)? hole = null)
     {
         const int rows = 6;
         const float high = Height / rows, joint = 0.006f;
-        carpenter.Box(Stone, at, new(left, 0, -0.1f), new(right, Height, -0.03f), 0, 0.3f, 0); // mortar
         for (int row = 0; row < rows; row++)
-            for (float x = row % 2 * -0.25f; x < 1; x += 0.5f)
+            foreach (var (low, up) in hole is { } gap && row >= gap.From && row < gap.To ? new[] { (left, gap.Left), (gap.Right, right) } : new[] { (left, right) })
             {
-                float from = Math.Max(x, left), to = Math.Min(x + 0.5f, right);
-                if (to - from > 0.03f)
-                    carpenter.Box(Stone, at, new(from + joint, row * high + joint, -0.08f), new(to - joint, (row + 1) * high - joint, Between(-0.012f, 0.01f)), 0, Between(0.55f, 0.95f), 0.014f);
+                carpenter.Box(Stone, at, new(low, row * high, -0.1f), new(up, (row + 1) * high, -0.03f), 0, 0.3f, 0); // mortar
+                for (float x = row % 2 * -0.25f; x < 1; x += 0.5f)
+                {
+                    float from = Math.Max(x, low), to = Math.Min(x + 0.5f, up);
+                    if (to - from > 0.03f)
+                        carpenter.Box(Stone, at, new(from + joint, row * high + joint, -0.08f), new(to - joint, (row + 1) * high - joint, Between(-0.012f, 0.01f)), 0, Between(0.55f, 0.95f), 0.014f);
+                }
             }
     }
 
@@ -368,10 +379,7 @@ public class MazeMesh
 
     private void Bookcase(Transform3D at, float left, float right, float shade, int candleShelf)
     {
-        carpenter.Box(Wood, at, new(left, 0, -Depth - 0.02f), new(right, Top, -Depth), 1, shade * 0.55f, 0.001f);
-        carpenter.Box(Wood, at, new(left, 0, -Depth), new(left + Side, Top, 0), 1, shade);
-        carpenter.Box(Wood, at, new(right - Side, 0, -Depth), new(right, Top, 0), 1, shade);
-
+        Case(at, left, right, shade);
         for (int i = 0; i <= Shelves; i++)
         {
             float y = Plinth + i * (Top - Plinth) / Shelves; // the board's upper side
