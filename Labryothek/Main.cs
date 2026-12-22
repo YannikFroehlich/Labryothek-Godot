@@ -9,7 +9,7 @@ namespace Labryothek;
 /// </summary>
 /// <remarks>Started with "-- --check=folder" it walks to the goal by itself, saves screenshots to the folder, prints the
 /// frame rate and exits with 1 if it did not arrive. "--seed=5" picks another maze for it, "--poses=1" stops after
-/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 2 sets the graphics, "--difficulty=0" to 2 the maze.</remarks>
+/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze.</remarks>
 public partial class Main : Node3D
 {
     // Movement
@@ -355,9 +355,14 @@ public partial class Main : Node3D
         lens.SetShaderParameter("film", options["film"]);
         lens.SetShaderParameter("gamma", options["gamma"]);
         environment.VolumetricFogEnabled = options["fog"] > 0;
+        int cells = options["fog"] > 1 ? 128 : 64; // finer shafts of light
+        RenderingServer.EnvironmentSetVolumetricFogVolumeSize(cells, cells);
         environment.SsaoEnabled = options["ssao"] > 0;
+        bool fine = options["ssao"] > 1;
+        RenderingServer.EnvironmentSetSsaoQuality(fine ? RenderingServer.EnvironmentSsaoQuality.High : RenderingServer.EnvironmentSsaoQuality.Medium, !fine, 0.5f, 2, 50, 300);
+        environment.SsilEnabled = options["ssil"] > 0; // light that comes back from what it falls on
         environment.GlowEnabled = options["glow"] > 0;
-        int shadows = (int)options["shadows"], smooth = (int)options["aa"];
+        int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
         {
@@ -366,9 +371,11 @@ public partial class Main : Node3D
         });
         var view = GetViewport();
         view.ScreenSpaceAA = smooth == 1 ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
+        view.UseTaa = smooth == 5;
         view.Msaa3D = smooth switch { 2 => Viewport.Msaa.Msaa2X, 3 => Viewport.Msaa.Msaa4X, 4 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
-        view.Scaling3DMode = options["scale"] < 1 ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
-        view.Scaling3DScale = options["scale"];
+        view.Scaling3DMode = fsr switch { 1 => Viewport.Scaling3DModeEnum.Fsr, 2 => Viewport.Scaling3DModeEnum.Fsr2, _ => Viewport.Scaling3DModeEnum.Bilinear };
+        view.FsrSharpness = 2 * (1 - options["sharp"]); // there 0 is the sharpest
+        view.Scaling3DScale = fsr == 0 ? 1 : options["scale"];
 
         foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface") })
             AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
@@ -598,7 +605,7 @@ public partial class Main : Node3D
             ShowHint(hintWay == null);
         else if (input.IsActionPressed("graphics"))
         {
-            options.Preset = (options.Preset + 1) % 3;
+            options.Preset = (options.Preset + 1) % Menu.Presets.Length;
             notice.Show($"Graphics: {Menu.Presets[options.Preset]}");
         }
     }

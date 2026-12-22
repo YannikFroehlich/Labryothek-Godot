@@ -50,7 +50,7 @@ Every key and controller button can be changed in the settings.
 - The picture looks filmed (`lens.gdshader`): grain, darker corners, calmer colours and a smear while the view turns; standing still, the head
   still moves a little. Settings: Video > Film look and Motion blur, Game > Head movement.
   Its sounds are made by `python tools/make_ghost_sounds.py Labryothek/Sounds`.
-- (G) or the settings switch the graphics between low, medium and high; the settings also change each part alone. Low is meant for laptops without a graphics card of their own.
+- (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. Upscaling (`fsr`): off, FSR 1 (fast, used by low) or FSR 2 (better, smooths the edges itself), with the render scale. Low is meant for laptops without a graphics card of their own.
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Main menu (`Menu.cs`: under Play a card per difficulty, or with Custom one per maze in `Documents/Labryothek`, where the level builder saves; ghost on/off, settings) in front of a live corridor; Esc pauses. A clock, a victory screen and best times per difficulty, with
   and without the ghost apart. Settings and best times are saved in `user://settings.cfg` (`Options.cs`).
@@ -74,7 +74,7 @@ Every key and controller button can be changed in the settings.
 - Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
-  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `2`: graphics; `--difficulty=0` to `2`: maze;
+  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze;
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
