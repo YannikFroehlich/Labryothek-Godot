@@ -18,7 +18,7 @@ public partial class Main : Node3D
     private const float StepHeight = 0.7f; // between a slope and the edge of a gallery
     private const float WardrobeLook = 10 * Mathf.Pi / 180; // to each side, up and down: there is no room to turn in there
     public static readonly (int size, int keys)[] Difficulties = { (11, 1), (21, 2), (31, 3) }; // easy, medium, hard
-    public static readonly (int floors, int deep, int keys)[] Towers = { (3, 3, 1), (4, 3, 2), (4, 4, 3) };
+    public static readonly (int floors, int deep, int keys)[] Towers = { (3, 3, 1), (4, 4, 2), (4, 5, 3) };
 
     public static List<Cell> Generate(int difficulty, bool tower, Random random)
     {
