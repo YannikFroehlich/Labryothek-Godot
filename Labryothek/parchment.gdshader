@@ -1,0 +1,48 @@
+shader_type canvas_item;
+// An old page with worn edges, a golden frame with ornaments in its corners and, for a new best time, a seal of wax.
+
+uniform vec2 size = vec2(700, 480);
+uniform float seal = 0.0;
+
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+float line(float d, float wide) {
+	return 1.0 - smoothstep(wide - 0.7, wide + 0.7, abs(d));
+}
+
+void fragment() {
+	vec2 at = UV * size, corner = min(at, size - at); // from the nearest corner
+	float inside = min(corner.x, corner.y);
+	float worn = 5.0 * noise(at * 0.045) + 3.0 * noise(at * 0.17);
+	float page = smoothstep(-0.8, 0.8, inside - worn);
+	float stain = noise(at * 0.007) * 0.6 + noise(at * 0.03) * 0.25 + noise(at * vec2(0.5, 0.06)) * 0.15;
+	vec3 color = mix(vec3(0.93, 0.83, 0.62), vec3(0.76, 0.6, 0.38), stain * 0.75);
+	color *= mix(0.5, 1.0, smoothstep(0.0, 55.0, inside - worn));
+
+	float frame = max(line(inside - 24.0, 1.8), line(inside - 31.0, 0.8));
+	vec2 c = corner - 24.0;
+	float round_ = length(c);
+	frame *= smoothstep(43.0, 45.0, round_); // the corners are free for the ornament
+	frame = max(frame, line(round_ - 44.0, 1.6) * step(0.0, min(c.x, c.y)));
+	float turn = atan(c.y, c.x) - 0.7854;
+	frame = max(frame, (1.0 - smoothstep(-0.8, 0.8, round_ - 30.0 * pow(abs(cos(turn * 2.0)), 3.0))) * step(-6.0, min(c.x, c.y)));
+	color = mix(color, vec3(0.6, 0.38, 0.08) * (0.8 + 0.5 * noise(at * 0.05)), frame * 0.92);
+	COLOR = vec4(color, page);
+
+	vec2 s = at - (size - vec2(92.0, 88.0));
+	float far = length(s), way = atan(s.y, s.x), edge = 43.0 + 2.5 * sin(way * 7.0) + 2.0 * sin(way * 4.0 + 1.0);
+	float star = 17.0 + 8.0 * cos(way * 5.0 + 1.5708);
+	float height = smoothstep(edge, edge - 9.0, far) - 0.6 * smoothstep(33.0, 29.0, far) + 0.55 * smoothstep(star + 2.0, star - 2.0, far);
+	vec3 wax = vec3(0.5, 0.05, 0.04) * (0.6 + 0.6 * height) + vec3(0.35, 0.12, 0.1) * clamp((dFdx(height) + dFdy(height)) * 3.0, -0.5, 1.0);
+	COLOR = mix(COLOR, vec4(wax, 1.0), smoothstep(edge + 0.8, edge - 0.8, far) * seal);
+}

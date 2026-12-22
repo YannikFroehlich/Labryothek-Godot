@@ -31,8 +31,14 @@ public partial class PlayerFigure : Figure
     }
 
     private readonly Arm left, right;
+
+    /// <summary>
+    /// How far the right hand is from the stick it holds, for the check.
+    /// </summary>
+    public float TorchSlip => (GetChild<Node3D>(0).Transform * (skeleton.GetBoneGlobalPose(right.Hand) * right.Grip)).DistanceTo(torch.Transform * new Vector3(0, TorchGrip, 0));
     private const float TorchGrip = 0.165f, TorchFire = 0.57f; // on the stick, from its lower end
     private readonly Node3D torch;
+    public const float TorchLength = (TorchFire - TorchGrip) * Size; // from the fist to the fire
     private readonly ShaderMaterial fire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
     private readonly CpuParticles3D sparks = new()
     {
@@ -55,6 +61,20 @@ public partial class PlayerFigure : Figure
     /// What the left hand grips, relative to the figure, and how much it does so (0..1).
     /// </summary>
     public (Vector3 At, float Much) Reach { get; set; }
+
+    /// <summary>
+    /// How much it is on all fours (0..1), and where in the round of its hands (see <see cref="CrawlRound"/>).
+    /// </summary>
+    public (float Much, float Round) Crawl { get; set; }
+
+    /// <summary>
+    /// Where the hands are on the floor while crawling, relative to the figure.
+    /// </summary>
+    public static Vector3 CrawlHand(bool left, float round, Vector3 eyes)
+    {
+        var (ahead, height) = Crawling(round + (left ? 0 : 0.5f));
+        return new Vector3(eyes.X + (left ? -0.12f : 0.12f), 0.03f + height, eyes.Z - 0.13f - ahead);
+    }
 
     /// <param name="power">0..1, goes with its light.</param>
     /// <param name="lean">Blown to the left (-) or right (+).</param>
@@ -85,6 +105,7 @@ public partial class PlayerFigure : Figure
             return new Arm(Bone("arm"), Bone("fore"), Bone("hand"), Bone("fingers"), skeleton.GetBoneRest(Bone("fore")).Origin, skeleton.GetBoneRest(Bone("hand")).Origin, side == "L" ? 1 : -1);
         }
         (left, right) = (Find("L"), Find("R"));
+        FindFeet();
 
         torch = Load("fackel", Layer, Paint);
         foreach (var part in torch.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
@@ -116,7 +137,7 @@ public partial class PlayerFigure : Figure
         float aside = way == Vector2.Zero ? 0 : Mathf.Clamp(Mathf.Atan2(back ? -way.X : way.X, Mathf.Abs(way.Y)), -0.9f, 0.9f);
         float soft = 1 - Mathf.Exp(-10 * dt);
         going = Mathf.Lerp(going, walk, soft);
-        running = Mathf.Lerp(running, sprinting ? 1 : 0, soft);
+        running = Mathf.Lerp(running, sprinting ? 1 : 0.3f, soft); // even its walk is quick
         turned = Mathf.Lerp(turned, aside * going, soft);
 
         Array.Clear(pose);
@@ -131,6 +152,14 @@ public partial class PlayerFigure : Figure
         var twist = new Quaternion(Vector3.Up, -turned);
         pose[spine] = hip.Inverse() * twist.Inverse() * hip * pose[spine].Normalized(); // the chest stays where it looks
         pose[hips] = twist * hip;
+        if (Crawl.Much > 0)
+        {
+            // The back level, the head up
+            pose[hips] = pose[hips].Normalized().Slerp(new Quaternion(Vector3.Right, 1.5f) * new Quaternion(Vector3.Back, 0.07f * Mathf.Sin(Crawl.Round * Mathf.Tau)), Crawl.Much);
+            foreach (int bone in new[] { spine, skeleton.FindBone("chest") })
+                pose[bone] = pose[bone].Normalized().Slerp(new Quaternion(Vector3.Right, 0.06f), Crawl.Much);
+            pose[neck] = pose[neck].Normalized().Slerp(new Quaternion(Vector3.Right, -0.9f), Crawl.Much);
+        }
         Pose(place);
 
         // The head has to be where the player looks from: the body tilts just as much as the view, or a shoulder gets into it; the rest is a step
@@ -140,17 +169,32 @@ public partial class PlayerFigure : Figure
         if (eyes is { } goal)
         {
             Vector3 Neck() => model.Transform * skeleton.GetBoneGlobalPose(neck).Origin;
-            goal -= NeckToEyes;
+            goal -= NeckToEyes.Lerp(new Vector3(0, 0.1f, -0.17f) * Size, Crawl.Much);
             var at = Neck();
             model.Transform = new Transform3D(new Basis(Vector3.Back, -Main.LeanRoll * lean), Vector3.Zero) * model.Transform;
             at = Neck();
             model.Position += new Vector3(goal.X - at.X, 0, goal.Z - at.Z);
+            skeleton.SetBonePosePosition(hips, skeleton.GetBonePosePosition(hips) + Vector3.Up * Mathf.Clamp((goal.Y - at.Y) / Size, -0.6f, 0.05f)); // the knees bend as far as the eyes are down
+        }
+        if (Crawl.Much > 0.5f)
+            Kneel(Crawl.Round);
+        else
+        {
+            Step(dt, stride / Mathf.Tau, Walking.To(Running, sprinting ? running : 0).To(Sneaking, crouch), back);
+            Stand();
         }
 
         var stick = Torch.Way.Normalized();
         torch.Transform = new Transform3D((Frame(stick, Vector3.Forward) * TorchUpright).Scaled(Vector3.One * Size), Torch.Fire - stick * TorchFire * Size);
-        Grip(right, torch.Transform * new Vector3(0, TorchGrip, 0), new Vector3(-0.35f, 0, -1), stick, 1.25f, 1);
-        Grip(left, Reach.At, new Vector3(0.15f, 0, -1), Vector3.Up, 0.95f, Reach.Much);
+        // Never farther away than the arm is long: looking down or crouching the shoulder is behind the eyes
+        Vector3 shoulder = GetChild<Node3D>(0).Transform * skeleton.GetBoneGlobalPose(right.Upper).Origin, hold = torch.Transform * new Vector3(0, TorchGrip, 0);
+        float arm = (right.ToElbow.Length() + right.ToWrist.Length() * 1.12f) * Size;
+        torch.Position += (shoulder - hold).LimitLength(Math.Max(0, shoulder.DistanceTo(hold) - arm));
+        Grip(right, torch.Transform * new Vector3(0, TorchGrip, 0), new Vector3(-0.35f, 0, -1).Lerp(new Vector3(-0.8f, -0.5f, -0.2f), Crawl.Much), stick, 1.25f, 1);
+        if (Crawl.Much > 0.01f && eyes is { } from)
+            Grip(left, CrawlHand(true, Crawl.Round, from), new Vector3(0.12f, -0.12f, -1), new Vector3(1, 0, 0), 0.12f, Crawl.Much); // flat on the floor
+        else
+            Grip(left, Reach.At, new Vector3(0.15f, 0, -1), Vector3.Up, 0.95f, Reach.Much);
     }
 
     private static readonly Basis TorchUpright = Frame(Vector3.Up, Vector3.Forward).Transposed();
@@ -182,7 +226,7 @@ public partial class PlayerFigure : Figure
             (upper, fore) = (upper * stretch, fore * stretch);
             far = Math.Min(far, (upper + fore) * 0.999f);
             var straight = way.Normalized();
-            var elbow = new Vector3(arm.Side * 0.55f, -1, -0.35f);
+            var elbow = new Vector3(arm.Side * 0.55f, -1, -0.35f).Lerp(new Vector3(arm.Side, 0.2f, -0.7f), Crawl.Much);
             elbow = (elbow - straight * straight.Dot(elbow)).Normalized();
             float near = Mathf.Clamp((upper * upper + far * far - fore * fore) / (2 * upper * far), -1, 1);
             Vector3 one = straight * near + elbow * Mathf.Sqrt(1 - near * near), two = straight * far - one * upper;

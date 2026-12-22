@@ -195,6 +195,24 @@ public partial class Main
         await Wait(0.15f);
     }
 
+    private Dictionary<string, Func<Task>> Parts => new()
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch };
+
+    /// <summary>
+    /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
+    /// </summary>
+    private async void CheckOnly(string parts)
+    {
+        testMaze = MazeGenerator.Generate(11, new Random(8), locks: 1, halls: 1);
+        NewMaze(test: testMaze);
+        Play();
+        await Wait(0.5f);
+        foreach (string part in parts.Split(','))
+            await Parts[part]();
+        GD.Print($"ONLY {parts} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
+        GetTree().Quit(failed.Count == 0 ? 0 : 1);
+    }
+
     /// <summary>
     /// Clicks through all menus with real mouse and key events, then plays far enough to see that the choices count.
     /// </summary>
@@ -251,15 +269,19 @@ public partial class Main
         ShowHint(true);
         (x, z) = (to.X + 0.5f, to.Y + 0.5f);
         (caughtTime, caughtYaw, caughtFrom) = (0, yaw, new Vector3(x, 0, z - 0.5f));
-        await Wait(CaughtSeconds + 0.3f);
+        for (int i = 0; i < 6; i++)
+        {
+            await Wait(i == 0 ? CaughtSeconds - 0.35f : i == 1 ? 0.15f : 0.35f);
+            await Shot($"caught{i}");
+        }
+        Expect(caughtTime < 0 && caughtScreen.Visible, "says that the ghost caught the player");
+        await Wait(1.5f);
+        Expect(!caughtScreen.Visible, "and goes again");
         Expect((game.Player.X, game.Player.Y) == start && hintWay!.SequenceEqual(game.GetPathToGoal()!), "hint after being caught");
 
-        await CheckWardrobe();
-        await CheckHalls();
-        await CheckLens();
-        await CheckHero();
-        await CheckDecor();
-        await CheckTorch();
+        if (Argument("menu") != "2") // "--menu=2": without the parts that "--only=" can run beside it
+            foreach (var part in Parts)
+                await part.Value();
 
         // Leaning: beside an opening, the head looks round the corner while the body stays behind it
         bool Open(int cx, int cy) => cells.TryGetValue((cx, cy), out var c) && game.IsPassable(c);
@@ -279,16 +301,16 @@ public partial class Main
         void Hold(Key key, bool down) => Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down });
         var (toOpening, toWall) = right ? (Key.E, Key.Q) : (Key.Q, Key.E);
         var body = (x, z);
+        var (awake, seenGhost) = (game.Ghost, figure);
+        (game.Ghost, figure) = (null, null);
+        if (seenGhost != null)
+            seenGhost.Visible = false;
         Expect(!InSight(farX, farZ), "standing behind the corner");
         await Shot("lean_before");
         Hold(toOpening, true);
         await Wait(0.8f);
         Expect(InSight(farX, farZ) && Mathf.Abs(lean) > 0.35f && (x, z) == body, "leaning looks round the corner");
         await Shot("lean");
-        var (awake, seenGhost) = (game.Ghost, figure);
-        (game.Ghost, figure) = (null, null);
-        if (seenGhost != null)
-            seenGhost.Visible = false;
         foreach (int way in new[] { -1, 1 }) // and in the open, if there is room
         {
             var stood = (x, z, yaw);
@@ -329,6 +351,7 @@ public partial class Main
         await Win();
         double first = options.Best(RecordName) ?? 0;
         Expect(first > 1 && first == played, "first record");
+        await Wait(1.6f); // counted up, sealed
         await Shot("menu_victory");
         await Click("Next maze");
         Expect(!menu.Visible && played < 1, "the clock starts again");
@@ -1056,6 +1079,45 @@ public partial class Main
         GD.Print($"flicker: light {Swing(Flicker):0.00}, picture {(seen.Max() - seen.Min()) / seen.Average():0.00}; torch swings {sneaks:0.000} / {strolls:0.000} / {runs:0.000}");
         Expect(Swing(Flicker) is > 0.4f and < 1.1f && (seen.Max() - seen.Min()) / seen.Average() > 0.12f, "the torch flickers visibly");
 
+        // Feet that are down stay where they are, and the fist stays around the torch, however it goes
+        int open = Enumerable.Range(0, 4).MaxBy(d => Enumerable.Range(1, 9).TakeWhile(n => Walkable(before.x + n * new[] { 0, 1, 0, -1 }[d], before.z + n * new[] { -1, 0, 1, 0 }[d])).Count());
+        foreach (var (name, keys, down) in new[] { ("walk", new[] { "forward" }, -1.2f), ("run", new[] { "forward", "sprint" }, -1.2f), ("sneak", new[] { "forward", "sneak" }, -1.2f), ("walk_again", new[] { "forward" }, 0f), ("back", new[] { "back" }, 0f),
+                                                   ("aside", new[] { "right" }, 0f), ("stand", Array.Empty<string>(), 0f), ("crouch", new[] { "sneak" }, -1.2f), ("crouch_ahead", new[] { "sneak" }, -0.5f) })
+        {
+            (x, z) = (before.x, before.z);
+            (yaw, pitch) = ((open + (name == "back" ? 2 : name == "aside" ? 3 : 0)) * Mathf.Pi / 2, down);
+            await Wait(0.4f);
+            foreach (string key in keys)
+                Input.ActionPress(key);
+            await Wait(keys.Contains("forward") || name is "back" or "aside" ? 0.25f : 0.8f);
+            float slide = 0, slip = 0, way = 0;
+            int steps = 0, shots = 0;
+            var last = hero.Soles.ToList();
+            for (float from = time; time < from + 0.75f;)
+            {
+                var at = new Vector2(x, z);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                way += at.DistanceTo(new Vector2(x, z));
+                var now = hero.Soles.ToList();
+                for (int i = 0; i < 2; i++)
+                {
+                    if (now[i].Down && last[i].Down && now[i].Toe == last[i].Toe)
+                        slide += new Vector2(now[i].Sole.X - last[i].Sole.X, now[i].Sole.Z - last[i].Sole.Z).Length();
+                    else if (now[i].Down && !last[i].Down)
+                        steps++;
+                }
+                last = now;
+                slip = Math.Max(slip, hero.TorchSlip);
+                if (shots < (down != 0 ? 2 : 0) && time > from + 0.3f * (shots + 1))
+                    await Shot($"feet_{name}{++shots}");
+            }
+            GD.Print($"feet {name}: way {way:0.00}, slide {slide:0.000}, steps {steps}, torch out of the hand {slip:0.000}, eyes {camera.Position.Y:0.00}");
+            Expect(slide < 0.03f && slip < 0.012f, $"{name}: feet slide {slide:0.00} on {way:0.00} cells, torch slips {slip:0.000}");
+            foreach (string key in keys)
+                Input.ActionRelease(key);
+        }
+        (x, z, yaw) = before;
+        await Wait(0.3f);
         await See("ahead", 0, false, false, 0);
         await See("down", -1.3f, false, false, 0);
         await See("half", -0.75f, false, false, 0);
@@ -1205,10 +1267,12 @@ public partial class Main
         var place = lighter.Position;
         await Press(Key.F);
         Expect(relight >= 0, "F takes the lighter");
-        for (int i = 0; i < 6; i++)
+        int taken = 0;
+        foreach (float at in new[] { 0.3f, 0.75f, 1.07f, 1.45f, 1.8f, 2, 2.2f, 2.45f })
         {
-            await Shot($"torch_light{i}");
-            await Wait(0.2f);
+            while (relight >= 0 && relight < at)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Shot($"torch_light{taken++}");
         }
         await Wait(1);
         Expect(relight < 0 && fuel > BurnSeconds - 3 && lantern.LightEnergy > 0.3f, "burns like new");
@@ -1403,7 +1467,7 @@ public partial class Main
             }
             Expect(jump < 0.3f, $"{name}: moves at most {jump:0.00}");
         }
-        await Climb("table_in", new[] { 0.45f, 0.9f, 1.3f });
+        await Climb("table_in", new[] { 0.35f, 0.7f, 1, 1.3f, 1.7f });
         await Wait(0.6f);
         Expect(game.PlayerHidden && prompt.Shown == "F Crawl out" && camera.Position.Y is > 0.2f and < MazeMesh.TableHeight - 0.08f, $"under the table: {prompt.Shown}, eyes at {camera.Position.Y:0.00}");
         await Shot("table_under");
@@ -1418,12 +1482,21 @@ public partial class Main
             await Shot("table_ghost");
             figure.Visible = false;
         }
-        for (int i = 0; i < 40; i++)
-            Look(new Vector2(0.1f, 0), false);
-        Expect(Math.Abs(Mathf.AngleDifference(hideout.Yaw, yaw) - TableLook) < 0.01f, "looks round under the table, but not behind");
-        await Wait(0.1f);
-        await Shot("table_aside");
-        await Climb("table_out", new[] { 0.5f });
+        float outside = yaw, round = 0;
+        for (int i = 1; i <= 8; i++) // all the way round
+        {
+            float was = yaw;
+            Look(new Vector2(Mathf.Pi / 4, 0), false);
+            round += Mathf.Abs(Mathf.AngleDifference(was, yaw));
+            await Wait(0.15f);
+            if (i is 2 or 4 or 6)
+                await Shot($"table_look{i / 2}");
+        }
+        Expect(Math.Abs(round - Mathf.Tau) < 0.05f && Math.Abs(Mathf.AngleDifference(outside, yaw)) < 0.05f, $"looks all the way round under the table, not {round:0.0}");
+        Look(new Vector2(0, 0.5f), false);
+        await Wait(0.15f);
+        await Shot("table_down");
+        await Climb("table_out", new[] { 0.5f, 0.9f, 1.3f });
         await Wait(0.1f);
         Expect(!game.PlayerHidden && Free(x, z) && Math.Abs(camera.Position.Y - EyeHeight) < 0.05f && (int)x == game.Player.X && (int)z == game.Player.Y, "stands in front of the table again");
         NewMaze(test: easy);
