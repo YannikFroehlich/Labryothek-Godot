@@ -251,22 +251,29 @@ public partial class Main
     }
 
     /// <summary>
-    /// The same view with each kind of upscaling, still and while it turns, and how fast it is. On its own: "--only=fsr".
+    /// The same view with each kind of graphics, still and while it turns, and how fast it is. On its own: "--only=graphics".
     /// </summary>
-    private async Task CheckUpscaling()
+    private async Task CheckGraphics()
     {
         game.Ghost = null;
         float to = yaw;
-        foreach (var (name, fsr, scale) in new[] { ("off", 0, 1f), ("fsr1", 1, 0.65f), ("fsr2", 2, 0.65f), ("fsr2_half", 2, 0.5f), ("fsr2_full", 2, 1f) })
+        foreach (var (name, preset, set) in new[]
         {
-            (options["fsr"], options["scale"], yaw) = (fsr, scale, to);
-            await Wait(1.2f);
+            ("low", 0, ""), ("medium", 1, ""), ("high", 2, ""), ("ultra", 3, ""), ("taa", 2, "aa=5"), ("fog", 2, "fog=2"), ("ssao", 2, "ssao=2"), ("ssil", 2, "ssil=1"),
+            ("fsr1", 2, "fsr=1,scale=0.65"), ("fsr2", 2, "fsr=2,scale=0.65")
+        })
+        {
+            options.Preset = preset;
+            foreach (string part in set.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
+            yaw = to;
+            await Wait(1);
             await Shot($"{name}_still");
             ulong from = Time.GetTicksUsec();
             int frames = 0;
-            for (; Time.GetTicksUsec() < from + 2_500_000; frames++)
+            for (; Time.GetTicksUsec() < from + 2_000_000; frames++)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            GD.Print($"{name} at {scale * 100:0} %: {frames / 2.5f:0} FPS at {DisplayServer.WindowGetSize()}");
+            GD.Print($"{name}: {frames / 2f:0} FPS at {DisplayServer.WindowGetSize()}");
             for (int i = 0; i < 40; i++)
             {
                 yaw += 0.012f;
@@ -279,7 +286,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["fsr"] = CheckUpscaling };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -363,7 +370,7 @@ public partial class Main
         Expect((game.Player.X, game.Player.Y) == start && hintWay!.SequenceEqual(game.GetPathToGoal()!), "hint after being caught");
 
         if (Argument("menu") != "2") // "--menu=2": without the parts that "--only=" can run beside it
-            foreach (var part in Parts.Where(p => p.Key != "fsr")) // that one measures and has to run alone
+            foreach (var part in Parts.Where(p => p.Key != "graphics")) // that one measures and has to run alone
                 await part.Value();
 
         // Leaning: beside an opening, the head looks round the corner while the body stays behind it
@@ -515,8 +522,12 @@ public partial class Main
         await Click("Graphics");
         await Click("Low");
         Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f, "preset low");
-        await Click("On"); // the fog
+        await Click("Normal"); // the fog
         Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
+        await Click("Ultra");
+        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa8X, "preset ultra");
+        options["aa"] = 5;
+        Expect(GetViewport().UseTaa && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "TAA");
         await Shot("settings_custom");
         await Click("High");
         Expect(options.Preset == 2 && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X && GetViewport().Scaling3DScale == 1, "preset high");
@@ -636,7 +647,7 @@ public partial class Main
         File.WriteAllText(file, "[keys]\nforward=\"key Nonsense\"\nback=5\n[options]\naa=99\ngraphics=\"x\"\n");
         read = new Options(file);
         Controls.Apply(read);
-        Expect(Controls.Name(read, "forward", false) == "-" && read["aa"] == 4, "a damaged file does no harm");
+        Expect(Controls.Name(read, "forward", false) == "-" && read["aa"] == 5, "a damaged file does no harm");
 
         GD.Print($"SETTINGS CHECK {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
         GetTree().Quit(failed.Count == 0 ? 0 : 1);

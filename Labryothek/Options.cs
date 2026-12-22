@@ -13,9 +13,9 @@ public class Options
     public static readonly Vector2I[] Sizes = { new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440), new(3840, 2160) };
     public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
 
-    // What low, medium and high mean
-    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "glow" };
-    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 1 } };
+    // What low, medium, high and ultra mean
+    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "glow" };
+    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 4, 3, 2, 2, 1, 1 } };
 
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
@@ -30,7 +30,7 @@ public class Options
         ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, 0),
         ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2
-        ["graphics"] = (0, 2, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["aa"] = (0, 4, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 1, 1, 1), ["ssao"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1),
+        ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 1, 1, 0), ["glow"] = (0, 1, 1, 1),
         // Audio
         ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };
@@ -69,7 +69,7 @@ public class Options
     }
 
     /// <summary>
-    /// 0 = low (for laptops without a graphics card of their own), 1 = medium, 2 = high, -1 = the player's own mixture.
+    /// 0 = low (for laptops without a graphics card of their own), 1 = medium, 2 = high, 3 = ultra (only for fast cards), -1 = the player's own mixture.
     /// </summary>
     public int Preset
     {
