@@ -75,7 +75,7 @@ Every key and controller button can be changed in the settings.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `2`: graphics; `--difficulty=0` to `2`: maze;
-  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;

@@ -156,7 +156,7 @@ public partial class Main
             if (burnt && fuel <= 0)
             {
                 effects.Play("torch_out");
-                Say("Your torch went out. The dark hides you a little.");
+                notice.Show("Your torch went out", "The dark hides you a little. Find a lighter");
             }
         }
         if (relight < 0 || taken == null)

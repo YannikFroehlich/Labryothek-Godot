@@ -25,7 +25,8 @@ public partial class Main
             {
                 game.MovePlayerTo(spot.Item1, spot.Item2);
                 var back = wardrobe.Front + (wardrobe.Front - wardrobe.Inside).Normalized() * 0.7f;
-                (x, z, yaw, black.Visible, message.Visible) = (back.X, back.Z, wardrobe.Yaw + Mathf.Pi, false, false);
+                (x, z, yaw, black.Visible) = (back.X, back.Z, wardrobe.Yaw + Mathf.Pi, false);
+                notice.Stop();
             }
             if (Passed(0.5f))
                 _ = Shot("wardrobe");
@@ -43,7 +44,7 @@ public partial class Main
             (x, z, yaw) = (before.X + 0.5f, before.Y + 0.5f, Mathf.Atan2(door.X - before.X, before.Y - door.Y) + 0.2f);
             for (int i = 0; i < 20; i++)
                 Move(1, 0, false, 0.02f);
-            lockHolds = wasLocked && message.Text.StartsWith("Locked") && !game.Map.Any(c => c.Type == CellType.Door && c.X == (int)x && c.Y == (int)z);
+            lockHolds = wasLocked && notice.Text == "Locked" && !game.Map.Any(c => c.Type == CellType.Door && c.X == (int)x && c.Y == (int)z);
             game.Respawn();
             PutPlayerAtStart();
         }
@@ -195,8 +196,55 @@ public partial class Main
         await Wait(0.15f);
     }
 
+    /// <summary>
+    /// What the game says: the task, a locked door, a key that flies to its place.
+    /// </summary>
+    private async Task CheckNotice()
+    {
+        NewMaze(test: MazeGenerator.Generate(11, new Random(8), locks: 1, halls: 1));
+        game.Ghost = null;
+        await Wait(0.8f);
+        Expect(notice.Text == "Find the golden book", $"says what to do: {notice.Text}");
+        await Shot("notice_start");
+        SayLocked(game.Map.First(c => c.Type == CellType.Door));
+        await Wait(0.6f);
+        Expect(notice.Text == "Locked", "says that it is locked");
+        await Shot("notice_locked");
+        var key = game.Map.First(c => c.Type == CellType.Key);
+        var place = keyIcons.GetNode<Control>(key.KeyColor.ToString());
+        game.MovePlayerTo(key.X, key.Y);
+        (x, z) = (key.X + 0.5f, key.Y + 0.5f);
+        await Wait(0.7f);
+        Expect(notice.Text == $"{key.KeyColor} key" && place.Modulate.A < 0.5f, $"shows the key: {notice.Text}");
+        await Shot("notice_key");
+        await Wait(1.55f);
+        await Shot("notice_flies");
+        await Wait(1.4f);
+        Expect(notice.Text == "" && place.Modulate.A == 1, "the key is in its place");
+        await Shot("notice_after");
+        notice.Show("Your torch went out", "The dark hides you a little. Find a lighter");
+        await Wait(0.6f);
+        await Shot("notice_torch");
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
+    private async Task CheckLock() // the maze that the check of the level builder draws
+    {
+        var way = new Dictionary<(int, int), CellType>
+        {
+            [(1, 1)] = CellType.Start, [(2, 1)] = CellType.Path, [(3, 1)] = CellType.Path, [(4, 1)] = CellType.Door, [(5, 1)] = CellType.End,
+            [(1, 2)] = CellType.Path, [(1, 3)] = CellType.Path, [(1, 4)] = CellType.Key
+        };
+        NewMaze(test: (from cy in Enumerable.Range(0, 7) from cx in Enumerable.Range(0, 7)
+                       select new Cell { X = cx, Y = cy, Type = way.GetValueOrDefault((cx, cy), CellType.Wall), KeyColor = KeyColor.Blue }).ToList());
+        await CheckDoor();
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -985,11 +1033,19 @@ public partial class Main
         await Wait(0.2f);
         Expect(!game.IsPassable(door), "interrupted: still shut");
         await Press(Key.F);
-        foreach (var (wait, name) in new[] { (0.2f, "unlock_bring"), (0.4f, "unlock_in"), (0.3f, "unlock_turned"), (0.7f, "unlock_opening") })
+        float began = time, slip = 0;
+        int shot = 0;
+        while (time < began + 2.2f)
         {
-            await Wait(wait);
-            await Shot(name);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (locks.Busy && hero.Reach.Much > 0.99f)
+                slip = Math.Max(slip, hero.ReachSlip);
+            var times = new[] { 0.3f, 0.6f, 0.85f, 1.05f, 1.2f, 1.45f, 2 };
+            if (shot < times.Length && time > began + times[shot])
+                await Shot($"unlock{shot++}");
         }
+        GD.Print($"the hand is at most {slip:0.000} from the key");
+        Expect(slip < 0.015f, $"the hand holds the key, not {slip:0.000} beside it");
         await Wait(1);
         Expect(game.IsPassable(door) && !locks.Busy, "the door is open");
         for (int i = 0; i < 40 && game.Player.X < 4; i++)

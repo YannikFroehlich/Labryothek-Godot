@@ -14,7 +14,7 @@ public partial class Locks : Node3D
     private const float KeyholeX = -0.034f, KeyholeHeight = 0.88f, KeyScale = 0.5f; // the lock of the left leaf
 
     // Unlocking, in seconds: the key is at the lock, in it, turns, the door swings
-    private const float KeyThere = 0.5f, KeyIn = 0.75f, TurnFrom = 0.82f, TurnTo = 1.15f, Unlocked = 1.35f;
+    private const float KeyThere = 0.65f, KeyIn = 0.9f, TurnFrom = 0.97f, TurnTo = 1.3f, Unlocked = 1.6f;
 
     private sealed class Door
     {
@@ -80,7 +80,20 @@ public partial class Locks : Node3D
     /// <summary>
     /// Where the player stands and looks meanwhile.
     /// </summary>
-    public Vector3 Spot => busy!.Place.Transform * new Vector3(0, 0, busy.Side * 0.84f);
+    public Vector3 Spot => busy!.Place.Transform * new Vector3(busy.Side * 0.12f, 0, busy.Side * 0.81f); // a little to the right: the left arm is not in the way
+    /// <summary>
+    /// The left hand of the player: where it holds the key, how much it does, and how far it has turned it.
+    /// </summary>
+    public (Vector3 At, float Much, float Turn) Hand
+    {
+        get
+        {
+            float turn = Mathf.SmoothStep(TurnFrom, TurnTo, unlocking), away = Mathf.SmoothStep(TurnTo + 0.08f, Unlocked, unlocking);
+            var at = busy!.Place.Transform * (busy.Left.Transform * (busy.Key!.Transform * new Vector3(0, 0.2f + 0.16f * away, 0)));
+            return (at, Mathf.SmoothStep(0, 0.3f, unlocking) * (1 - 0.6f * away), turn * Mathf.Pi / 2);
+        }
+    }
+
     public Vector3 Keyhole => busy!.Place.Transform * new Vector3(KeyholeX, KeyholeHeight, 0);
 
     /// <summary>
@@ -112,8 +125,8 @@ public partial class Locks : Node3D
     private void MoveKey(Door door)
     {
         float bring = Mathf.SmoothStep(0, KeyThere, unlocking), push = Mathf.SmoothStep(KeyThere, KeyIn, unlocking), turn = Mathf.SmoothStep(TurnFrom, TurnTo, unlocking);
-        // From the hand at the lower right, to the front of the keyhole, into it
-        var hand = new Vector3(0.2f * door.Side, -0.26f, 0.46f * door.Side);
+        // With the left hand from below, to the front of the keyhole, into it
+        var hand = new Vector3(-0.16f * door.Side, -0.34f, 0.46f * door.Side);
         var place = hand.Lerp(new Vector3(0, 0, 0.17f * door.Side), bring) with { Z = door.Side * Mathf.Lerp(Mathf.Lerp(0.46f, 0.17f, bring), 0.085f, push) };
         door.Key!.Position = new Vector3(KeyholeX + Hinge, KeyholeHeight, 0) + place;
         var pointing = new Basis(Vector3.Right, door.Side * Mathf.Pi / 2); // its tip towards the door

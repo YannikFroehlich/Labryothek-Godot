@@ -58,9 +58,14 @@ public partial class PlayerFigure : Figure
     public (Vector3 Fire, Vector3 Way) Torch { get; set; } = (new Vector3(0.23f, 0.86f, -0.22f), new Vector3(0.15f, 0.95f, -0.25f));
 
     /// <summary>
-    /// What the left hand grips, relative to the figure, and how much it does so (0..1).
+    /// What the left hand grips, relative to the figure, how much it does so (0..1), how far it is turned clockwise and which way it points.
     /// </summary>
-    public (Vector3 At, float Much) Reach { get; set; }
+    public (Vector3 At, float Much, float Turn, Vector3 Along) Reach { get; set; }
+
+    /// <summary>
+    /// How far the left hand is from what it grips, for the check.
+    /// </summary>
+    public float ReachSlip => (GetChild<Node3D>(0).Transform * (skeleton.GetBoneGlobalPose(left.Hand) * left.Grip)).DistanceTo(Reach.At);
 
     /// <summary>
     /// How much it is on all fours (0..1), and where in the round of its hands (see <see cref="CrawlRound"/>).
@@ -194,7 +199,7 @@ public partial class PlayerFigure : Figure
         if (Crawl.Much > 0.01f && eyes is { } from)
             Grip(left, CrawlHand(true, Crawl.Round, from), new Vector3(0.12f, -0.12f, -1), new Vector3(1, 0, 0), 0.12f, Crawl.Much); // flat on the floor
         else
-            Grip(left, Reach.At, new Vector3(0.15f, 0, -1), Vector3.Up, 0.95f, Reach.Much);
+            Grip(left, Reach.At, Reach.Along, Vector3.Up.Rotated(Vector3.Back, -Reach.Turn), 0.95f, Reach.Much);
     }
 
     private static readonly Basis TorchUpright = Frame(Vector3.Up, Vector3.Forward).Transposed();

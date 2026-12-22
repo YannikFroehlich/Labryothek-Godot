@@ -76,7 +76,8 @@ public partial class Main : Node3D
 
     private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
-    private readonly Label status = new() { Position = new Vector2(20, 16) }, message = new();
+    private readonly Label status = new() { Position = new Vector2(20, 16) };
+    private readonly Notice notice = new();
     private readonly KeyCaps help = new(20), prompt = new(26); // all keys (an option); what the key for doors and wardrobes does here
     private float hideTime = -1, dip, dim; // climbing in or out of a wardrobe; the head ducks; the lantern is turned down inside
     private bool climbingIn;
@@ -164,11 +165,7 @@ public partial class Main : Node3D
         lensLayer.AddChild(lensScreen);
         AddChild(hud);
         black.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        message.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        message.HorizontalAlignment = HorizontalAlignment.Center;
-        message.VerticalAlignment = VerticalAlignment.Center;
-        message.AddThemeFontSizeOverride("font_size", 44);
-        foreach (var control in new Control[] { black, status, keyIcons, minimap, clock, message })
+        foreach (var control in new Control[] { black, status, keyIcons, minimap, clock, notice })
             hud.AddChild(control);
         hud.AddChild(caughtScreen);
         foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter) })
@@ -464,10 +461,9 @@ public partial class Main : Node3D
         game.KeyCollected += color =>
         {
             locks.Take(color);
-            keyIcons.GetNode<Control>(color.ToString()).Modulate = Colors.White;
             effects.Play("key_found");
             game.Ghost?.Hear(x, z, Ghost.KeyNoise);
-            Say($"You found the {ColorName(color)} key");
+            notice.Show($"{color} key", $"Opens every {ColorName(color)} door", Picture($"key_{ColorName(color)}"), KeyLight(color), to: keyIcons.GetNode<Control>(color.ToString()));
             ShowHint(false); // it led here and is used up; H shows the next part
         };
         foreach (var icon in keyIcons.GetChildren())
@@ -494,7 +490,7 @@ public partial class Main : Node3D
         CreateGhost();
         PutPlayerAtStart();
         LayLighters();
-        Say(game.Map.Any(c => c.Type == CellType.Door) ? "Find the golden book. Its doors need a key." : "Find the golden book.");
+        notice.Show("Find the golden book", game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -508,6 +504,8 @@ public partial class Main : Node3D
     }
 
     private static string ColorName(KeyColor color) => color.ToString().ToLowerInvariant();
+
+    private static Color KeyLight(KeyColor color) => new(color switch { KeyColor.Blue => "5aa0ff", KeyColor.Purple => "b26bff", _ => "ffc24a" });
 
     private static Texture2D Picture(string name) => ImageTexture.CreateFromImage(Sounds.Picture(name));
 
@@ -601,7 +599,7 @@ public partial class Main : Node3D
         else if (input.IsActionPressed("graphics"))
         {
             options.Preset = (options.Preset + 1) % 3;
-            Say($"Graphics: {Menu.Presets[options.Preset]}");
+            notice.Show($"Graphics: {Menu.Presets[options.Preset]}");
         }
     }
 
@@ -664,8 +662,8 @@ public partial class Main : Node3D
         float lift = options["headbob"] * bob * 0.04f * Mathf.Abs(Mathf.Sin(stepPhase));
         float leaning = lean / LeanDistance; // -1..1
         camera.Position = new Vector3(Head.X, EyeHeight - CrouchDrop * crouch - LeanDrop * Mathf.Abs(leaning) + lift - dip, Head.Y);
-        peer = Mathf.Lerp(peer, locks.Busy ? 0.24f : 0, Math.Min(1, 6 * dt));
-        camera.Position += new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * peer;
+        peer = Mathf.Lerp(peer, locks.Busy ? 0.3f : 0, Math.Min(1, 6 * dt));
+        camera.Position += new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * peer + Vector3.Up * 0.35f * peer;
         // On all fours the head goes from one arm to the other, on one knee it bends for the lighter
         float hands = crawl * Mathf.Sin(crawlRound * Mathf.Tau);
         camera.Position += new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw)) * 0.018f * hands + Vector3.Up * (0.012f * crawl * Mathf.Cos(crawlRound * 2 * Mathf.Tau) - 0.4f * bow);
@@ -735,7 +733,7 @@ public partial class Main : Node3D
         ShowPrompt();
         caughtScreen.Animate(dt);
         black.Color = black.Color with { A = Mathf.MoveToward(black.Color.A, 0, dt) };
-        message.Modulate = message.Modulate with { A = Mathf.MoveToward(message.Modulate.A, 0, dt * 0.5f) };
+        notice.Animate(dt);
     }
 
     /// <summary>
@@ -743,7 +741,9 @@ public partial class Main : Node3D
     /// </summary>
     private void MoveHero(float dt)
     {
-        if ((hideTime < 0 || hideout.Doors == null) && relight < 0)
+        if (locks.Busy)
+            grab = (locks.Hand.At, locks.Hand.Much);
+        else if ((hideTime < 0 || hideout.Doors == null) && relight < 0)
             grab.Much = Mathf.MoveToward(grab.Much, 0, 5 * dt);
         float down = Mathf.Clamp(-pitch / MaxPitch, 0, 1);
         float off = Mathf.AngleDifference(heroYaw, yaw), most = 0.45f * (1 - Math.Max(bob, down));
@@ -756,8 +756,8 @@ public partial class Main : Node3D
         (hero.Position, hero.Rotation) = (new Vector3(x, 0, z), new Vector3(0, -heroYaw, 0));
         var inside = hero.Transform.AffineInverse();
         hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * (new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y).Lerp(CrawlStick, crawl) + new Vector3(-0.42f, 0, 0.1f) * offer));
-        hero.Reach = (inside * grab.At, grab.Much);
-        var eyes = inside * camera.Position + new Vector3(0, 0, 0.03f + 0.12f * down + 0.03f * crouch) * (1 - crawl);
+        hero.Reach = (inside * grab.At, grab.Much, locks.Busy ? locks.Hand.Turn : 0, locks.Busy ? new Vector3(0.55f, 0.3f, -1) : new Vector3(0.15f, 0, -1));
+        var eyes = inside * camera.Position + new Vector3(0, 0, 0.03f + 0.12f * down + 0.03f * crouch - 0.4f * peer) * (1 - crawl); // at a lock the shoulder goes along with the arm
         hero.Animate(dt, eyes, Math.Max(crouch, bow), lean / LeanDistance, stepPhase, bob, sprinting, walkWay);
     }
 
@@ -952,6 +952,8 @@ public partial class Main : Node3D
             prompt.Show();
         else if (game.PlayerHidden)
             prompt.Show((keys, hideout.Doors == null ? "Crawl out" : "Leave the wardrobe"));
+        else if (notice.Text == "Locked" && DoorAhead() != null)
+            prompt.Show(); // it says so already
         else if (DoorAhead() is { } door)
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
         else if (maze.Wardrobes.ContainsKey((game.Player.X, game.Player.Y)))
@@ -972,7 +974,7 @@ public partial class Main : Node3D
             ToggleHide();
         else if (game.HasKey(door.KeyColor))
         {
-            message.Text = ""; // it would cover the lock
+            notice.Stop();
             locks.Unlock(door, new Vector3(x, 0, z));
         }
         else
@@ -982,7 +984,7 @@ public partial class Main : Node3D
     private void SayLocked(Cell door)
     {
         effects.Play("door_locked");
-        Say($"Locked. It needs the {ColorName(door.KeyColor)} key.");
+        notice.Show("Locked", $"You need the {ColorName(door.KeyColor)} key", Picture($"key_{ColorName(door.KeyColor)}"), no: true);
     }
 
     /// <summary>
@@ -1178,7 +1180,7 @@ public partial class Main : Node3D
         if (before < CaughtSeconds - CaughtScreen.Dark && caughtTime >= CaughtSeconds - CaughtScreen.Dark)
         {
             caughtScreen.Start();
-            message.Text = "";
+            notice.Stop();
         }
         float progress = Math.Min(1, caughtTime / LungeSeconds);
         float target = Mathf.Atan2(caughtFrom.X - x, z - caughtFrom.Z);
@@ -1198,10 +1200,4 @@ public partial class Main : Node3D
     }
 
     private float Distance(Node3D thing) => new Vector2(thing.Position.X - x, thing.Position.Z - z).Length();
-
-    private void Say(string text)
-    {
-        message.Text = text;
-        message.Modulate = Colors.White with { A = 1.5f }; // stays a moment before it fades
-    }
 }
