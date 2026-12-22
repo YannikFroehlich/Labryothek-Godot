@@ -47,21 +47,22 @@ namespace Labryothek.Core
             var open = map.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y)).ToHashSet();
             if (map.Any(c => c.Furniture != null))
                 return ByHand(map, open);
+            var levels = map.Where(c => c.Type != CellType.Wall && c.Stairs == null).ToDictionary(c => (c.X, c.Y), c => c.Level);
             var pieces = new Dictionary<(int x, int y), Furniture>();
             var cells = new Dictionary<(int x, int y), Furniture>();
             int halls = 0;
             foreach (var cell in map.OrderBy(c => c.Y).ThenBy(c => c.X))
             {
                 var around = Around((cell.X, cell.Y)).ToList();
-                if (!around.All(open.Contains))
+                if (!around.All(at => levels.TryGetValue(at, out int level) && level == cell.Level)) // no room goes over a railing
                     continue;
 
                 // Pieces close to each other stand in the same hall and are alike
                 var near = pieces.Where(p => Apart(p.Key, (cell.X, cell.Y)) <= 2).ToList();
-                var kind = near.Count > 0 ? near[0].Value : Order[halls % Order.Length];
+                var kind = near.Count > 0 ? near[0].Value : cell.Top > 0 ? Furniture.Table : Order[halls % Order.Length];
                 if (cell.Type == CellType.Path && near.All(p => Apart(p.Key, (cell.X, cell.Y)) == 2))
                 {
-                    if (near.Count == 0)
+                    if (near.Count == 0 && cell.Top == 0) // the reading hall of a tower always has tables
                         halls++;
                     pieces[(cell.X, cell.Y)] = kind;
                 }

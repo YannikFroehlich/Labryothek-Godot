@@ -33,7 +33,7 @@ public partial class Locks : Node3D
 
     private readonly GameLogic game;
     private readonly bool model;
-    private readonly List<(KeyColor color, Node3D node)> keys = new();
+    private readonly List<(KeyColor color, Node3D node, float floor)> keys = new();
     private readonly List<Door> doors = new();
     private float time, unlocking;
     private Door? busy;
@@ -54,7 +54,7 @@ public partial class Locks : Node3D
         (this.game, this.model) = (game, model);
         foreach (var cell in game.Map)
         {
-            var middle = new Vector3(cell.X + 0.5f, 0, cell.Y + 0.5f);
+            var middle = new Vector3(cell.X + 0.5f, cell.Level * Cell.LevelHeight, cell.Y + 0.5f);
             if (cell.Type == CellType.Key)
                 AddKey(cell.KeyColor, middle);
             else if (cell.Type == CellType.Door)
@@ -142,10 +142,10 @@ public partial class Locks : Node3D
     public void Animate(float dt)
     {
         time += dt;
-        foreach (var (_, node) in keys)
+        foreach (var (_, node, floor) in keys)
         {
             node.Rotation = new Vector3(0, time * 1.9f, 0.12f);
-            node.Position = node.Position with { Y = (model ? 0.45f : 0.8f) + 0.05f * Mathf.Sin(time * 2.1f) };
+            node.Position = node.Position with { Y = floor + (model ? 0.45f : 0.8f) + 0.05f * Mathf.Sin(time * 2.1f) };
         }
 
         if (busy is { } door)
@@ -213,7 +213,7 @@ public partial class Locks : Node3D
         (key.Position, key.Scale) = (middle, Vector3.One * 1.5f);
         key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 2.2f, LightEnergy = 0.7f });
         AddChild(key);
-        keys.Add((color, key));
+        keys.Add((color, key, middle.Y));
     }
 
     /// <summary>

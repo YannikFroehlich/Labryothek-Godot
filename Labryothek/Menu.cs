@@ -172,7 +172,7 @@ public partial class Menu : Control
         buttons.AddThemeConstantOverride("separation", 20);
         column.AddChild(buttons);
         into = buttons;
-        if (!Testing && options["own"] == 0)
+        if (!Testing && options["own"] != 1)
             Button("Next maze", () => Start?.Invoke());
         if (Testing || canRepeat)
             Button("Same maze again", () => Again?.Invoke());
@@ -199,8 +199,8 @@ public partial class Menu : Control
     private void NewGame()
     {
         Text("New game", 64, Wheat);
-        bool custom = options["own"] > 0;
-        Choice("Mazes", "own", new[] { "Normal", "Custom" }, () => Open(Page.NewGame));
+        bool custom = options["own"] == 1, tower = options["own"] == 2;
+        Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower" }, () => Open(Page.NewGame));
         Gap(6);
         Container cards = custom ? new GridContainer { Columns = 4 } : new HBoxContainer();
         foreach (string gap in new[] { "separation", "h_separation", "v_separation" })
@@ -270,7 +270,9 @@ public partial class Menu : Control
         {
             int difficulty = i;
             var (size, keys) = Main.Difficulties[i];
-            Card(Levels[i], $"{size} x {size} fields", keys == 1 ? "1 key" : $"{keys} keys", Example(i), $"{i}", options["difficulty"] == i).Pressed += () =>
+            if (tower)
+                keys = Main.Towers[i].keys;
+            Card(Levels[i], tower ? $"{Main.Towers[i].floors} floors" : $"{size} x {size} fields", keys == 1 ? "1 key" : $"{keys} keys", Example(i, tower), tower ? $"tower{i}" : $"{i}", options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
                 Describe();
@@ -332,17 +334,16 @@ public partial class Menu : Control
         (start.Disabled ? back : start).GrabFocus();
     }
 
-    private static readonly Dictionary<int, Texture2D> examples = new();
+    private static readonly Dictionary<(int, bool), Texture2D> examples = new();
 
     /// <summary>
     /// A maze like the ones of this difficulty (the real one is new every time).
     /// </summary>
-    private static Texture2D Example(int difficulty)
+    private static Texture2D Example(int difficulty, bool tower)
     {
-        if (examples.TryGetValue(difficulty, out var known))
+        if (examples.TryGetValue((difficulty, tower), out var known))
             return known;
-        var (size, keys) = Main.Difficulties[difficulty];
-        return examples[difficulty] = Minimap.Picture(new Labryothek.Core.GameLogic(Labryothek.Core.MazeGenerator.Generate(size, new Random(difficulty + 5), locks: keys, halls: Labryothek.Core.MazeGenerator.HallsFor(size)), furnished: true));
+        return examples[(difficulty, tower)] = Minimap.Picture(new Labryothek.Core.GameLogic(Main.Generate(difficulty, tower, new Random(difficulty + 5)), furnished: true));
     }
 
     private const float CardHeight = 374;
@@ -367,7 +368,7 @@ public partial class Menu : Control
     /// </summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn && Visible && Current == Page.NewGame && options["own"] > 0 && Listing() != listed)
+        if (what == NotificationApplicationFocusIn && Visible && Current == Page.NewGame && options["own"] == 1 && Listing() != listed)
             Open(Page.NewGame);
     }
 
@@ -382,7 +383,7 @@ public partial class Menu : Control
     public void OpenVictory(string? map, double seconds, double? before, int caught)
     {
         (wonIn, bestBefore, canRepeat, wonCaught) = (seconds, before, map != null, caught);
-        wonMaze = Testing ? "Your maze" : map != null ? $"Own maze {map}" : $"{Levels[(int)options["difficulty"]]} maze";
+        wonMaze = Testing ? "Your maze" : map != null ? $"Own maze {map}" : $"{Levels[(int)options["difficulty"]]} {(options["own"] == 2 ? "tower" : "maze")}";
         Open(Page.Victory);
     }
 

@@ -20,21 +20,27 @@ public partial class HintPath : MultiMeshInstance3D
         };
     }
 
+    /// <param name="cell">Where the player stands.</param>
     /// <param name="way">The cells after the one the player stands on; null hides the path.</param>
-    public void Lay(Player player, List<Cell>? way)
+    public void Lay(Cell cell, List<Cell>? way)
     {
         Multimesh.InstanceCount = (way?.Count ?? 0) * ArrowsPerCell;
-        var from = new Vector3(player.X + 0.5f, 0.02f, player.Y + 0.5f);
+        var from = new Vector3(cell.X + 0.5f, 0, cell.Y + 0.5f);
         for (int i = 0; i < Multimesh.InstanceCount; i++)
         {
-            var cell = way![i / ArrowsPerCell];
-            var to = new Vector3(cell.X + 0.5f, from.Y, cell.Y + 0.5f);
+            var next = way![i / ArrowsPerCell];
+            var to = new Vector3(next.X + 0.5f, 0, next.Y + 0.5f);
             float along = (i % ArrowsPerCell + 0.5f) / ArrowsPerCell;
             var turn = new Basis(Vector3.Up, -Mathf.Atan2(to.X - from.X, from.Z - to.Z));
-            Multimesh.SetInstanceTransform(i, new Transform3D(turn, from.Lerp(to, along)));
+            // Up and down the stairs, too
+            var at = from.Lerp(to, along);
+            var on = along < 0.5f ? cell : next;
+            float High(float ahead) => (float)on.FloorAt(at.X + (to.X - from.X) * ahead, at.Z + (to.Z - from.Z) * ahead);
+            turn *= new Basis(Vector3.Right, Mathf.Atan2(High(0.1f) - High(-0.1f), 0.2f));
+            Multimesh.SetInstanceTransform(i, new Transform3D(turn, at with { Y = High(0) + 0.02f }));
             Multimesh.SetInstanceCustomData(i, new Color(i / ArrowsPerCell + along, 0, 0));
             if (i % ArrowsPerCell == ArrowsPerCell - 1)
-                from = to;
+                (from, cell) = (to, next);
         }
     }
 }

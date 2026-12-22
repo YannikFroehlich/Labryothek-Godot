@@ -76,12 +76,36 @@ namespace Labryothek.Core
         /// Where the player looks first at a start (<see cref="Cell.Facing"/>): as the map says, or down the first open way.
         /// </summary>
         public int StartFacing(Cell start) => start.Facing
-            ?? Math.Max(0, Array.FindIndex(Directions, d => Map.Any(c => (c.X, c.Y) == (start.X + d.dx, start.Y + d.dy) && IsFloor(c) && IsPassable(c))));
+            ?? Math.Max(0, Array.FindIndex(Directions, d => Map.Any(c => (c.X, c.Y) == (start.X + d.dx, start.Y + d.dy) && start.Joins(c) && IsFloor(c) && IsPassable(c))));
 
         /// <summary>
         /// Neither a wall nor furniture.
         /// </summary>
         public bool IsFloor(Cell cell) => cell.Type != CellType.Wall && !Furniture.ContainsKey((cell.X, cell.Y));
+
+        /// <summary>
+        /// The level the ceiling of a cell lies on: one above the floor, two in halls and on stairs.
+        /// </summary>
+        public int TopOf(Cell cell) => cell.Top > 0 ? cell.Top : cell.Level + (cell.Stairs != null || HallCells.ContainsKey((cell.X, cell.Y)) ? 2 : 1);
+
+        /// <summary>
+        /// Whether a straight line from one point to another stays between the floors and the ceilings, and out of the cells that are in the way.
+        /// </summary>
+        /// <param name="inTheWay">Which cells are; walls always.</param>
+        public static bool ClearLine(GameLogic game, IReadOnlyDictionary<(int, int), Cell> cells, (double x, double y, double z) from, (double x, double y, double z) to, Func<Cell, bool>? inTheWay = null)
+        {
+            const double slack = 0.05; // things lie on the floor
+            double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+            int samples = (int)(Math.Sqrt(dx * dx + dz * dz) * 10);
+            for (int i = 1; i < samples; i++)
+            {
+                double part = (double)i / samples, x = from.x + dx * part, y = from.y + dy * part, z = from.z + dz * part;
+                if (!cells.TryGetValue(((int)Math.Floor(x), (int)Math.Floor(z)), out var cell) || cell.Type == CellType.Wall
+                    || y < cell.FloorAt(x, z) - slack || y > game.TopOf(cell) * Cell.LevelHeight + slack || inTheWay?.Invoke(cell) == true)
+                    return false;
+            }
+            return true;
+        }
 
         /// <summary>
         /// True while the player hides in a wardrobe or under a table: a ghost that is not hunting them does not see them there.
@@ -107,7 +131,7 @@ namespace Labryothek.Core
             if (map.Any(c => c.Furniture != null))
                 return map.Where(c => c.Type == CellType.Path && c.Furniture.WardrobeSide() is { } side && !open.Contains((c.X + side.dx, c.Y + side.dy)))
                           .ToDictionary(c => (c.X, c.Y), c => c.Furniture.WardrobeSide()!.Value);
-            var deadEnds = map.Where(c => c.Type == CellType.Path
+            var deadEnds = map.Where(c => c.Type == CellType.Path && c.Stairs == null
                                           && Directions.Count(d => open.Contains((c.X + d.dx, c.Y + d.dy))) == 1)
                               .Select(c => (c.X, c.Y)).ToList();
             // Half of them, picked by position (the same every time); small mazes keep all
@@ -306,7 +330,7 @@ namespace Labryothek.Core
                 {
                     // Mark on enqueue, otherwise open areas enqueue every shortest path (exponential).
                     if (lookup.TryGetValue((current.cell.X + dx, current.cell.Y + dy), out var next)
-                        && IsOpen(next, current.keys))
+                        && current.cell.Joins(next) && IsOpen(next, current.keys))
                     {
                         var state = (next, PickUp(next, current.keys));
                         if (parents.TryAdd(state, current))

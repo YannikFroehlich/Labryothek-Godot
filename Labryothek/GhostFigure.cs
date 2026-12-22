@@ -222,7 +222,7 @@ public partial class GhostFigure : Figure
         alarm = 0;
         grabbed = progress < 1 ? progress * 0.22f : grabbed + dt;
         (exact, Visible) = (true, true);
-        Animate(dt, new Vector3(from.X, 0, from.Z), Mathf.Atan2(-away.X, away.Z), GhostMood.Hunting);
+        Animate(dt, from, Mathf.Atan2(-away.X, away.Z), GhostMood.Hunting);
         exact = false;
         // Its face right in front of yours
         Position += (camera + away * 0.19f + new Vector3(0, 0.01f, 0) - Transform * FacePlace) * close;

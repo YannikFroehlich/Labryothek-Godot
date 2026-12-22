@@ -28,6 +28,7 @@ namespace Labryothek.Core
 
         // How far (in cells along the corridors) a noise of the player carries
         public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7;
+        private const double EyeHeight = 0.9; // of both
         private const double TurnSpeed = 4;     // radians per second
         private const double LookAroundSeconds = 2.5; // where a noise or the player was: turns around once, then goes on
 
@@ -42,6 +43,7 @@ namespace Labryothek.Core
 
         public double X { get; private set; }
         public double Z { get; private set; }
+        public double Y => FloorAt(X, Z);
         public double Facing { get; private set; }
         public GhostMood Mood { get; private set; }
 
@@ -131,7 +133,7 @@ namespace Labryothek.Core
                 SetMood(GhostMood.Searching); // the path still leads to where it saw the player last
 
             Move(dt);
-            return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange
+            return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange && Math.Abs(FloorAt(playerX, playerZ) - Y) < 1
                 && (!hidden || Mood == GhostMood.Hunting); // drifting past a wardrobe it does not know about
         }
 
@@ -142,7 +144,7 @@ namespace Labryothek.Core
         public bool Sees(double x, double z, bool sneaking, bool dark = false)
         {
             double dx = x - X, dz = z - Z, distance = Math.Sqrt(dx * dx + dz * dz);
-            if (distance < FeelRange)
+            if (Math.Abs(FloorAt(x, z) - Y) < 1 && distance < FeelRange) // not through a ceiling
                 return true;
             if (distance > (dark ? sneaking ? DarkSneakSightRange : DarkSightRange : sneaking ? SneakSightRange : SightRange))
                 return false;
@@ -154,14 +156,8 @@ namespace Labryothek.Core
             // Along the line of sight, every cell between the two must let light through
             var from = Cell(X, Z);
             var to = Cell(x, z);
-            int samples = (int)(distance * 10);
-            for (int i = 1; i < samples; i++)
-            {
-                var cell = Cell(X + dx * i / samples, Z + dz * i / samples);
-                if (cell != from && cell != to && (!cells.TryGetValue(cell, out var c) || !game.IsPassable(c) && (sneaking || !game.Furniture.ContainsKey(cell))))
-                    return false;
-            }
-            return true;
+            return GameLogic.ClearLine(game, cells, (X, Y + EyeHeight, Z), (x, FloorAt(x, z) + EyeHeight, z),
+                c => (c.X, c.Y) != from && (c.X, c.Y) != to && !game.IsPassable(c) && (sneaking || !game.Furniture.ContainsKey((c.X, c.Y))));
         }
 
         private void Move(double dt)
@@ -255,6 +251,8 @@ namespace Labryothek.Core
             return (cell.X, cell.Y);
         }
 
+        private double FloorAt(double x, double z) => cells.TryGetValue(Cell(x, z), out var cell) ? cell.FloorAt(x, z) : 0;
+
         private static (int x, int y) Cell(double x, double z) => ((int)Math.Floor(x), (int)Math.Floor(z));
 
         /// <summary>
@@ -303,7 +301,7 @@ namespace Labryothek.Core
             foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
             {
                 var next = (cell.x + dx, cell.y + dy);
-                if (cells.TryGetValue(next, out var c) && c.Type != CellType.Wall)
+                if (cells.TryGetValue(next, out var c) && cells[cell].Joins(c))
                     yield return next;
             }
         }
