@@ -9,6 +9,7 @@ namespace Labryothek.Test
         [DataRow(3, 3, 1)]
         [DataRow(4, 3, 2)]
         [DataRow(4, 4, 3)]
+        [DataRow(4, 5, 3)]
         [DataRow(4, 8, 0)]
         public void Generate_GivesPlayableTower(int floors, int deep, int locks)
         {
@@ -44,6 +45,27 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        [DataRow(3, 3, 8)]
+        [DataRow(4, 3, 6)]
+        [DataRow(4, 4, 12)]
+        [DataRow(4, 5, 12)]
+        public void Floors_AreAllDifferent(int floors, int deep, int orders)
+        {
+            var towers = new HashSet<string>();
+            for (int seed = 0; seed < 300; seed++)
+            {
+                var map = Tower.Generate(floors, deep, 1, new Random(seed));
+                var halls = Halls.Find(map).cells;
+                // How many raised cells it has and whether there is a room on its own level: different for each kind of floor
+                var plans = Enumerable.Range(0, floors).Select(f => map.Where(c => c.Floor == f && c.Top == 0 && c.Type != CellType.Wall && c.Stairs == null).ToList())
+                    .Select(cells => (cells.Count(c => c.Level > c.Floor), cells.Any(c => c.Level == c.Floor && halls.ContainsKey((c.X, c.Y))))).ToList();
+                Assert.AreEqual(floors, plans.Distinct().Count(), $"seed {seed}: {string.Join(" ", plans)}");
+                towers.Add(string.Join(" ", plans));
+            }
+            Assert.AreEqual(orders, towers.Count, "every order of the floors comes up");
+        }
+
+        [TestMethod]
         public void Doors_CutOffTheStairs()
         {
             var map = Tower.Generate(4, 4, 3, new Random(1));
@@ -63,7 +85,7 @@ namespace Labryothek.Test
             var map = Tower.Generate(4, 3, 0, new Random(2));
             var cells = map.ToDictionary(c => (c.X, c.Y));
             var game = new GameLogic(map, furnished: true);
-            Cell down = cells[(9, 9)], up = map.First(c => c.Level == 1 && c.Floor == 1 && Math.Abs(c.X - 13) <= 1 && c.Y == 9 && c.Type != CellType.Wall);
+            Cell down = cells[(9, 9)], up = map.First(c => c.Level == 1 && c.Floor == 1 && Math.Abs(c.X - 9) == 3 && c.Y == 9 && c.Type != CellType.Wall);
             Assert.IsTrue(GameLogic.ClearLine(game, cells, (down.X + 0.5, 0.9, down.Y + 0.5), (up.X + 0.5, 2.9, up.Y + 0.5)));
             Assert.IsFalse(GameLogic.ClearLine(game, cells, (down.X + 0.5, 0.9, down.Y + 0.5), (up.X + 0.5, 0.9, up.Y + 0.5)), "below the floor");
             Assert.IsFalse(down.Joins(up));

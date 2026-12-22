@@ -92,6 +92,12 @@ public partial class Main
             return;
         }
 
+        // The walker never gets out of the way: after a few times it goes on alone, to see that the goal can be reached
+        if (caught >= 5 && caughtTime < 0 && game.Ghost != null)
+        {
+            game.Ghost = null;
+            figure!.Visible = false;
+        }
         if (game.Ghost is { } ghost && !ghostShot && ghost.Sees(x, z, false)
             && new Vector2((float)ghost.X - x, (float)ghost.Z - z).Length() is > 1 and < 3)
         {
@@ -329,7 +335,8 @@ public partial class Main
         await Wait(0.2f);
         Expect(Mathf.Abs(ground - Cell.LevelHeight) < 0.01f && shownLevel == 1, $"walks up the stairs, now at {ground}");
         var book = game.Map.Single(c => c.Type == CellType.End);
-        var below = game.Map.Where(c => game.HallCells.ContainsKey((c.X, c.Y)) && c.Level == 3 && !game.Furniture.ContainsKey((c.X, c.Y))).MaxBy(c => new Vector2(c.X - book.X, c.Y - book.Y).Length())!;
+        var below = game.Map.Where(c => game.HallCells.ContainsKey((c.X, c.Y)) && c.Level == 3 && !game.Furniture.ContainsKey((c.X, c.Y))).MaxBy(c => new Vector2(c.X - book.X, c.Y - book.Y).Length())
+            ?? game.Map.First(c => c.Floor == 3 && c.Stairs?.Part == 0 && game.Map.Any(o => o.Level == 4 && Math.Abs(o.X - c.X) + Math.Abs(o.Y - c.Y) == 3)); // a raised room has nothing below it
         await Look("loft_from_below", below.X + 0.5f, below.Y + 0.5f, book.X, book.Y, 0.4f);
         var loft = game.Map.First(c => c.Level == 4 && c.Type == CellType.Path);
         await Look("loft", loft.X + 0.5f, loft.Y + 0.5f, below.X, below.Y, -0.4f);
