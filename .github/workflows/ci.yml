@@ -23,11 +23,15 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    timeout-minutes: 15
     permissions:
       contents: write # create tag and release
     concurrency: release # two quick merges must not get the same version
     env:
       GODOT: 4.7.2-stable # the same version as Godot.NET.Sdk in Labryothek.csproj
+      # No helpers of the .NET build that outlive it: they keep the output open, and the step would never end
+      MSBUILDDISABLENODEREUSE: 1
+      UseSharedCompilation: false
     steps:
       - uses: actions/checkout@v4
         with:
