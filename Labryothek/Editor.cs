@@ -21,10 +21,10 @@ public partial class Editor : Control
     private static readonly (string Name, CellType Type, Furniture Piece, string Hint)[] Tools =
     {
         ("Wall", CellType.Wall, Furniture.None, "Blocks the way."), ("Path", CellType.Path, Furniture.None, "Free floor. Takes away what stands there."),
-        ("Start", CellType.Start, Furniture.None, "Where the player starts. One or more."), ("Target", CellType.End, Furniture.None, "The golden book. Only one."),
+        ("Start", CellType.Start, Furniture.None, "Where the player starts. R turns the view."), ("Target", CellType.End, Furniture.None, "The golden book. Only one."),
         ("Key", CellType.Key, Furniture.None, "Opens all doors of its colour."), ("Door", CellType.Door, Furniture.None, "Opens with the key of its colour."),
         ("Table", CellType.Path, Furniture.Table, "To hide under. Needs a room of 3 x 3 or more."), ("Altar", CellType.Path, Furniture.Altar, "Makes its room a stone chamber. Needs 3 x 3 or more."),
-        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in. Stands on the side you choose.")
+        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in, against a wall. R turns it.")
     };
 
     public event Action<List<Cell>>? Play;
@@ -41,12 +41,14 @@ public partial class Editor : Control
 
     private int tool = 1;            // in Tools
     private int side;                // of new wardrobes, as seen on the screen: 0 = up, then clockwise
-    private readonly List<Button> sideButtons = new();
-    private readonly HBoxContainer colorRow = new(), sideRow = new();
+    private int? look;               // of new starts, the same way; null = down the first open way
+    private readonly HBoxContainer colorRow = new();
     private readonly Label hint = new() { VerticalAlignment = VerticalAlignment.Center };
     private KeyColor color;
     private bool strokeRecorded;     // the current mouse stroke already has its undo step
     private (int x, int y)? hover;
+    private readonly HashSet<(int x, int y)> erased = new(); // by the current stroke: one step per cell, not down to the wall at once
+    private readonly Dictionary<(int x, int y), CellType> ground = new(); // wall or path: what was there before something was put on it
     private HashSet<(int x, int y)>? standing; // the walls when the current stroke began
     private bool changed = true;     // the model does not show the maze yet
 
@@ -159,35 +161,29 @@ public partial class Editor : Control
         // Below them what there is to choose for this tool, or what it does
         var choice = new Control { CustomMinimumSize = new Vector2(0, 46) };
         panel.AddChild(choice);
-        foreach (var part in new Control[] { hint, colorRow, sideRow })
+        foreach (var part in new Control[] { hint, colorRow })
         {
             part.SetAnchorsPreset(LayoutPreset.FullRect);
             choice.AddChild(part);
         }
         hint.AddThemeFontSizeOverride("font_size", 20);
-        void Options(HBoxContainer row, List<Button> buttons, string[] names, string text, Action<int> chosen)
+        colorRow.AddThemeConstantOverride("separation", 10);
+        var one = new ButtonGroup();
+        foreach (var each in Enum.GetValues<KeyColor>())
         {
-            row.AddThemeConstantOverride("separation", 10);
-            var one = new ButtonGroup();
-            foreach (string name in names)
-            {
-                int number = buttons.Count;
-                var button = new Button { Text = name, TooltipText = text, ToggleMode = true, ButtonGroup = one, ButtonPressed = number == 0 };
-                button.AddThemeFontSizeOverride("font_size", 22);
-                Add(row, button, () => chosen(number));
-                buttons.Add(button);
-            }
+            var button = new Button { Text = each.ToString(), TooltipText = "of new keys and doors (C = next)", ToggleMode = true, ButtonGroup = one, ButtonPressed = each == color };
+            button.AddThemeFontSizeOverride("font_size", 22);
+            Add(colorRow, button, () => { color = each; Choose(tool); });
+            colorButtons.Add(button);
         }
-        Options(colorRow, colorButtons, Enum.GetNames<KeyColor>(), "of new keys and doors (C = next)", number => { color = (KeyColor)number; Choose(tool); });
-        Options(sideRow, sideButtons, new[] { "Top", "Right", "Bottom", "Left" }, "the wall behind new wardrobes, as you see the maze now (C = next)", number => { side = number; Choose(tool); });
         Choose(tool);
 
         var view = Row();
         Add(view, new Button { Text = "<", TooltipText = "turn the maze (Q)" }, () => View.Turn(-Mathf.Pi / 4, 0));
-        Add(view, new Button { Text = "Whole maze", TooltipText = "back to the first view (R)" }, View.Centre);
+        Add(view, new Button { Text = "Whole maze", TooltipText = "back to the first view (F)" }, View.Centre);
         Add(view, new Button { Text = ">", TooltipText = "turn the maze (E)" }, () => View.Turn(Mathf.Pi / 4, 0));
 
-        var help = new Label { Text = "Left: draw    Right: wall    Ctrl+Z / Ctrl+Y: undo / redo\nTools: number keys    Colour or side: C    Wheel: zoom\nMiddle or Q, E: turn    Shift+Middle or WASD: move    R: all" };
+        var help = new Label { Text = "Left: draw    Right: remove    Ctrl+Z / Ctrl+Y: undo / redo\nTools: number keys    Turn: R    Colour: C    Wheel: zoom\nView: middle, Q, E: turn    Shift+Middle, WASD: move    F: all" };
         help.AddThemeFontSizeOverride("font_size", 19);
         help.Modulate = new Color(1, 1, 1, 0.65f);
         panel.AddChild(help);
@@ -215,6 +211,7 @@ public partial class Editor : Control
     {
         builder.Checkpoint();
         change();
+        ground.Clear();
         title.Text = name;
         Changed();
     }
@@ -243,9 +240,9 @@ public partial class Editor : Control
     private void Choose(int number)
     {
         tool = number;
-        var (_, type, piece, text) = Tools[tool];
-        (colorRow.Visible, sideRow.Visible) = (type is CellType.Key or CellType.Door, piece == Furniture.WardrobeUp);
-        hint.Visible = !colorRow.Visible && !sideRow.Visible;
+        var (_, type, _, text) = Tools[tool];
+        colorRow.Visible = type is CellType.Key or CellType.Door;
+        hint.Visible = !colorRow.Visible;
         hint.Text = text;
         // The pictures wear the chosen colour
         for (int i = 0; i < toolButtons.Count; i++)
@@ -258,13 +255,33 @@ public partial class Editor : Control
     /// </summary>
     private (CellType Type, KeyColor Color, Furniture Piece, string? WhyNot) Wanted((int x, int y) at, bool erase)
     {
-        var (_, type, piece, _) = erase ? Tools[0] : Tools[tool];
+        if (erase) // first what stands there, then the floor
+            return (Plain(Maze.First(c => (c.X, c.Y) == at)) ? CellType.Wall : ground.GetValueOrDefault(at, CellType.Path), KeyColor.Gold, Furniture.None, null);
+        var (_, type, piece, _) = Tools[tool];
         if (piece == Furniture.WardrobeUp)
             piece += View.Side(side);
         return (type, type is CellType.Key or CellType.Door ? color : KeyColor.Gold, piece, Halls.WhyNot(Maze, at.x, at.y, piece));
     }
 
+    private static bool Plain(Cell cell) => cell.Type == CellType.Wall || (cell.Type == CellType.Path && cell.Furniture is null or Furniture.None);
+
     private bool OnEdge((int x, int y) at) => at.x == 0 || at.y == 0 || at.x == Cells - 1 || at.y == Cells - 1;
+
+    /// <summary>
+    /// Where new starts look, as a side of the maze.
+    /// </summary>
+    private int? Look => look is { } seen ? View.Side(seen) : null;
+
+    private int AutomaticLook((int x, int y) at) => GameLogic.Unchecked(Maze).StartFacing(new Cell { X = at.x, Y = at.y });
+
+    private void TurnPiece()
+    {
+        if (Tools[tool].Piece == Furniture.WardrobeUp)
+            side = (side + 1) % 4;
+        else if (Tools[tool].Type == CellType.Start)
+            look = ((look ?? (hover is { } at ? View.Seen(AutomaticLook(at)) : 0)) + 1) % 4;
+        Hover(hover);
+    }
 
     private void Hover((int x, int y)? at, bool erase = false)
     {
@@ -275,7 +292,7 @@ public partial class Editor : Control
             return;
         }
         var (type, newColor, piece, whyNot) = Wanted(cell, erase);
-        View.Point(at, type, newColor, piece, whyNot == null && !OnEdge(cell));
+        View.Point(at, type, newColor, piece, whyNot == null && !OnEdge(cell), Look ?? AutomaticLook(cell));
     }
 
     /// <summary>
@@ -285,7 +302,7 @@ public partial class Editor : Control
     {
         var (type, newColor, piece, whyNot) = Wanted(at, erase);
         var cell = Maze.First(c => (c.X, c.Y) == at);
-        if (OnEdge(at) || (cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece))
+        if (OnEdge(at) || (erase && erased.Contains(at)) || (cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece && (type != CellType.Start || cell.Facing == Look)))
             return;
         if (whyNot != null)
         {
@@ -296,7 +313,11 @@ public partial class Editor : Control
         if (!strokeRecorded)
             builder.Checkpoint();
         strokeRecorded = true;
-        builder.SetCell(at.x, at.y, type, newColor, piece);
+        if (erase)
+            erased.Add(at);
+        else if (Plain(cell))
+            ground[at] = cell.Type;
+        builder.SetCell(at.x, at.y, type, newColor, piece, Look);
         changed = true;
     }
 
@@ -338,6 +359,7 @@ public partial class Editor : Control
             if (!click.Pressed && strokeRecorded)
                 KeepDraft();
             strokeRecorded = false;
+            erased.Clear();
             standing = click.Pressed ? new(View.Walls) : null;
             if (click.Pressed && CellAt(click.Position) is { } at)
                 Paint(at, erase: click.ButtonIndex == MouseButton.Right, tell: true);
@@ -366,12 +388,13 @@ public partial class Editor : Control
                 Changed();
             return;
         }
-        if (key.PhysicalKeycode == Key.R)
+        if (key.PhysicalKeycode == Key.F)
             View.Centre();
+        if (key.PhysicalKeycode == Key.R)
+            TurnPiece();
         int number = (int)(key.Keycode is >= Key.Kp0 and <= Key.Kp9 ? key.Keycode - Key.Kp0 : key.Keycode - Key.Key0);
         var button = number is >= 0 and <= 9 ? toolButtons[(number + 9) % 10]
-            : key.PhysicalKeycode != Key.C || hint.Visible ? null
-            : colorRow.Visible ? colorButtons[((int)color + 1) % colorButtons.Count] : sideButtons[(side + 1) % 4];
+            : key.PhysicalKeycode == Key.C && colorRow.Visible ? colorButtons[((int)color + 1) % colorButtons.Count] : null;
         if (button == null)
             return;
         button.ButtonPressed = true;

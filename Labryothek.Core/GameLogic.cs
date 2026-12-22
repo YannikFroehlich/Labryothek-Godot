@@ -73,6 +73,12 @@ namespace Labryothek.Core
         public IReadOnlyDictionary<(int x, int y), Furniture> HallCells { get; }
 
         /// <summary>
+        /// Where the player looks first at a start (<see cref="Cell.Facing"/>): as the map says, or down the first open way.
+        /// </summary>
+        public int StartFacing(Cell start) => start.Facing
+            ?? Math.Max(0, Array.FindIndex(Directions, d => Map.Any(c => (c.X, c.Y) == (start.X + d.dx, start.Y + d.dy) && IsFloor(c) && IsPassable(c))));
+
+        /// <summary>
         /// Neither a wall nor furniture.
         /// </summary>
         public bool IsFloor(Cell cell) => cell.Type != CellType.Wall && !Furniture.ContainsKey((cell.X, cell.Y));

@@ -110,7 +110,8 @@ namespace Labryothek.Core
         /// <exception cref="ArgumentOutOfRangeException"></exception>
         /// <param name="color">For keys and doors: which ones belong together. Ignored for other types.</param>
         /// <param name="furniture">What stands on a path cell; it has to fit (<see cref="Halls.WhyNot"/>). Ignored for other types.</param>
-        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold, Furniture furniture = Furniture.None)
+        /// <param name="facing">Where the player looks first at a start (<see cref="Cell.Facing"/>). Ignored for other types.</param>
+        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold, Furniture furniture = Furniture.None, int? facing = null)
         {
             if (grid == null)
                 throw new InvalidOperationException("Grid is not initialized. Set size first.");
@@ -134,6 +135,7 @@ namespace Labryothek.Core
             cell.Type = typ;
             cell.KeyColor = typ is CellType.Key or CellType.Door ? color : KeyColor.Gold;
             cell.Furniture = typ == CellType.Path ? furniture : Furniture.None;
+            cell.Facing = typ == CellType.Start ? facing : null;
             ClearMisfits();
             CheckMazeValidity();
         }
@@ -243,6 +245,7 @@ namespace Labryothek.Core
                         target.Type = cell.Type;
                         target.KeyColor = cell.KeyColor;
                         target.Furniture = cell.Furniture;
+                        target.Facing = cell.Facing;
                     }
             }
 

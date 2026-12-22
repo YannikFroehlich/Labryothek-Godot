@@ -124,6 +124,8 @@ public partial class EditorView : Node3D
         }
         Put(goals, CellType.End, () => new Goal(), g => g);
         Put(starts, CellType.Start, StartPlace, s => s.place);
+        foreach (var (cell, (place, _)) in maze.Where(c => c.Type == CellType.Start).Zip(starts))
+            place.Rotation = Facing(game.StartFacing(cell));
         LastBuild = Time.GetTicksMsec() - began;
 
         void Put<T>(List<T> all, CellType type, Func<T> create, Func<T, Node3D> node)
@@ -144,16 +146,29 @@ public partial class EditorView : Node3D
     }
 
     /// <summary>
-    /// The player stands where the game starts, in a green ring.
+    /// The player stands where the game starts, in a green ring, and looks where the arrow points.
     /// </summary>
     private static (Node3D place, PlayerFigure figure) StartPlace()
     {
         var place = new Node3D();
         var figure = new PlayerFigure();
-        place.AddChild(Ring(Green));
+        place.AddChild(Arrow(Green));
         place.AddChild(figure);
         place.AddChild(new OmniLight3D { Position = new Vector3(0.2f, 1, 0), LightColor = new Color(1, 0.75f, 0.45f), OmniRange = 2.2f, LightEnergy = 0.7f });
         return (place, figure);
+    }
+
+    private static Vector3 Facing(int side) => new(0, -side * Mathf.Pi / 2, 0);
+
+    /// <summary>
+    /// A ring that points somewhere (up, as long as it is not turned).
+    /// </summary>
+    private static Node3D Arrow(Material material)
+    {
+        var both = new Node3D();
+        both.AddChild(Ring(material));
+        both.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(0.34f, 0.24f, 0.03f), Material = material }, Position = new Vector3(0, 0.03f, -0.56f), Rotation = new Vector3(-Mathf.Pi / 2, 0, 0) });
+        return both;
     }
 
     private static MeshInstance3D Ring(Material material) =>
@@ -164,11 +179,8 @@ public partial class EditorView : Node3D
         locks?.Animate(dt);
         foreach (var goal in goals.Where(g => g.Visible))
             goal.Animate(dt, new Vector3(0, 0, 1000)); // nobody comes close
-        foreach (var (place, figure) in starts.Where(s => s.place.Visible))
-        {
-            place.Rotation = new Vector3(0, yaw + Mathf.Pi, 0); // looks at the camera
+        foreach (var (_, figure) in starts.Where(s => s.place.Visible))
             figure.Animate(dt, null, 0, 0, 0, 0, false, Vector2.Zero);
-        }
     }
 
     // ---- The camera ----
@@ -261,7 +273,7 @@ public partial class EditorView : Node3D
     /// Shows what a click would put there; null = the mouse is somewhere else.
     /// </summary>
     /// <param name="fits">False = a click would do nothing: the mark turns red.</param>
-    public void Point((int x, int y)? at, CellType tool, KeyColor color, Furniture piece = Furniture.None, bool fits = true)
+    public void Point((int x, int y)? at, CellType tool, KeyColor color, Furniture piece = Furniture.None, bool fits = true, int facing = 0)
     {
         cursor.Visible = at != null;
         if (at is not { } cell)
@@ -279,7 +291,7 @@ public partial class EditorView : Node3D
             sample = tool switch
             {
                 CellType.Key => Locks.KeyModel(color), CellType.Door => Locks.Shape(color, 0.26f, 0.06f, hollow: false),
-                CellType.Start => Ring(Green), CellType.End => Ring(Mark), _ => Outline(piece)
+                CellType.Start => Arrow(Green), CellType.End => Ring(Mark), _ => Outline(piece)
             };
             if (tool == CellType.Key)
                 (sample.Scale, sample.Position) = (Vector3.One * 2, new Vector3(0, 0.45f, 0));
@@ -290,6 +302,8 @@ public partial class EditorView : Node3D
         }
         foreach (var (kind, node) in samples)
             node.Visible = kind == (tool, color, piece);
+        if (tool == CellType.Start)
+            sample.Rotation = Facing(facing);
     }
 
     /// <summary>
@@ -314,4 +328,9 @@ public partial class EditorView : Node3D
     /// A side as seen on the screen (0 = up, then clockwise) as a side of the maze, whichever way it is turned.
     /// </summary>
     public int Side(int seen) => Mathf.PosMod(seen - Mathf.RoundToInt(yaw / (Mathf.Pi / 2)), 4);
+
+    /// <summary>
+    /// The other way round: a side of the maze as seen on the screen.
+    /// </summary>
+    public int Seen(int side) => Mathf.PosMod(side + Mathf.RoundToInt(yaw / (Mathf.Pi / 2)), 4);
 }

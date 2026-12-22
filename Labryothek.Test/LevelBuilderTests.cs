@@ -209,6 +209,8 @@ namespace Labryothek.Test
                     builder.SetCell(x, y, CellType.Path);
             builder.SetCell(6, 1, CellType.Path); // a dead end
             builder.SetCell(1, 1, CellType.Start);
+            Assert.AreEqual(1, GameLogic.Unchecked(builder.GetMaze().Cells).StartFacing(builder.GetMaze().Cells.First(c => c.Type == CellType.Start)), "to the right is the first open way");
+            builder.SetCell(1, 1, CellType.Start, facing: 3);
             builder.SetCell(5, 5, CellType.End);
             var maze = builder.GetMaze().Cells;
             GameLogic Game() => new(maze, furnished: true);
@@ -235,6 +237,7 @@ namespace Labryothek.Test
             var other = new LevelBuilder();
             other.Load(file);
             file.Delete();
+            Assert.AreEqual(3, other.GetMaze().Cells.First(c => c.Type == CellType.Start).Facing);
             CollectionAssert.AreEqual(maze.Select(c => c.Furniture).ToArray(), other.GetMaze().Cells.Select(c => c.Furniture).ToArray());
             builder.Checkpoint();
             builder.SetCell(3, 3, CellType.Wall);

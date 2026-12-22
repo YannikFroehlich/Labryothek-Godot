@@ -62,8 +62,8 @@ Every key and controller button can be changed in the settings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer.
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
 - Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
-  only the chunks around a change are built anew): draw with the left button, right button = wall, wheel = zoom, middle button = turn, WASD = move, R = whole maze, number keys pick
-  the tool, C the colour or the side, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
+  only the chunks around a change are built anew): draw with the left button, right button = take away (first what stands there, then the floor), wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
+  the tool, C the colour, R turns a wardrobe or the first view at a start, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
   Generated mazes and files without `Furniture` in any cell are furnished by the game itself; the builder writes that down, so it can be changed. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
 - There is no 2D view, on purpose.
 - Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with

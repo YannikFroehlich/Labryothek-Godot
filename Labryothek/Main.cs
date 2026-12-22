@@ -511,8 +511,7 @@ public partial class Main : Node3D
         hideTime = -1;
         foreach (var wardrobe in maze.Wardrobes.Values)
             wardrobe.Doors.Open = false;
-        // Look down an open corridor, not at a wall
-        yaw = new[] { 0, 1, 2, 3 }.FirstOrDefault(d => Walkable(x + new[] { 0, 1, 0, -1 }[d], z + new[] { -1, 0, 1, 0 }[d])) * Mathf.Pi / 2;
+        yaw = game.StartFacing(cells[(game.Player.X, game.Player.Y)]) * Mathf.Pi / 2;
     }
 
     public override void _ExitTree()

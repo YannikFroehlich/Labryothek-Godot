@@ -35,6 +35,18 @@ namespace Labryothek.Core
             set => furniture = value is { } one && !Enum.IsDefined(one) ? Core.Furniture.None : value;
         }
 
-        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture };
+        private int? facing;
+
+        /// <summary>
+        /// Where the player looks first at a start: 0 = up, then clockwise. Null = down the first open way.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Facing
+        {
+            get => facing;
+            set => facing = value is >= 0 and <= 3 ? value : null;
+        }
+
+        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture, Facing = Facing };
     }
 }
