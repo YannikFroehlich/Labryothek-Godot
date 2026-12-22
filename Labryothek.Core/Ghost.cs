@@ -13,13 +13,14 @@ namespace Labryothek.Core
 
     /// <summary>
     /// The library ghost: drifts through the maze, goes to noises it hears and hunts the player once it sees them.
-    /// It floats through doors (they do not stop a ghost) but not through walls, and it cannot see through walls or
+    /// It is faster than a running player, so one has to shake it off: once it does not see them any more it only rushes to where it saw
+    /// them last, stops and looks around once. It floats through doors (they do not stop a ghost) but not through walls, and it cannot see through walls or
     /// closed doors. Map units as in the 3D view: cell (x, y) spans x..x+1 and z = y..y+1. Facing 0 looks north
     /// (-Z), positive turns clockwise, so forward is (sin, -cos).
     /// </summary>
     public class Ghost
     {
-        public const double WanderSpeed = 1.0, ListenSpeed = 1.6, HuntSpeed = 2.5; // cells per second (player walks 2.2)
+        public const double WanderSpeed = 1.0, ListenSpeed = 1.6, HuntSpeed = 4.4; // cells per second (the player walks 2.2 and runs 4)
         public const double SightRange = 7, SneakSightRange = 4.5; // cells; a sneaking player is seen only closer
         public const double DarkSightRange = 4, DarkSneakSightRange = 2.5; // the same for a player without a light
         public const double SightHalfAngle = 55 * Math.PI / 180;    // ~110° field of view
@@ -91,12 +92,13 @@ namespace Labryothek.Core
 
         /// <summary>
         /// A noise at (x, z): if the ghost is at most <paramref name="reach"/> cells away along the corridors (sound
-        /// does not go through walls), it goes there to look. A ghost that is hunting does not care.
+        /// does not go through walls), it goes there to look. A ghost that is hunting does not care, nor one that searches
+        /// where it lost the player: that is the time to get away.
         /// </summary>
         /// <returns>True if the ghost heard it.</returns>
         public bool Hear(double x, double z, double reach)
         {
-            if (Mood == GhostMood.Hunting)
+            if (Mood is GhostMood.Hunting or GhostMood.Searching)
                 return false;
 
             var way = Way(Cell(X, Z), Cell(x, z));
@@ -197,7 +199,7 @@ namespace Labryothek.Core
 
             double speed = Mood switch
             {
-                GhostMood.Hunting => HuntSpeed,
+                GhostMood.Hunting or GhostMood.Searching => HuntSpeed,
                 GhostMood.Wandering => WanderSpeed,
                 _ => ListenSpeed
             };

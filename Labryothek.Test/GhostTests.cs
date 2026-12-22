@@ -244,6 +244,91 @@ namespace Labryothek.Test
             Assert.AreEqual(GhostMood.Wandering, ghost.Mood);
         }
 
+        // Two long corridors with a few corners between them
+        private static readonly string[] Corners =
+        {
+            "####################",
+            "#.................E#",
+            "########.###########",
+            "########...#########",
+            "##########.#########",
+            "##########......####",
+            "###############.####",
+            "#S..............####",
+            "####################"
+        };
+
+        private static IEnumerable<Ghost> FromTheRight() =>
+            Enumerable.Range(0, 200).Select(seed => Ghost.Create(CreateGame(Corners), new Random(seed))!).Where(g => g.Z < 2 && g.X > 12);
+
+        private const double Walk = 2.2, Sprint = 4, Sneak = 1.1; // the player's, see Main.cs
+
+        /// <summary>
+        /// A player who has seen the ghost runs from (13, 1) along the cells, in the end crouching; with footsteps like in the game.
+        /// </summary>
+        /// <returns>Seconds until caught, or null if they got away.</returns>
+        private static double? Chase(Ghost ghost, double lead, (double x, double z)[] way, int sneakFrom, double seconds = 25)
+        {
+            var (x, z) = (ghost.X - lead, ghost.Z);
+            ghost.Hear(1.5, 1.5, 100); // it looks this way
+            for (int i = 0; ghost.Mood != GhostMood.Hunting && i < 100; i++)
+                ghost.Update(0.02, x = ghost.X - lead, z, false);
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood);
+            int next = 0;
+            double sinceStep = 0;
+            for (double t = 0; t < seconds; t += 0.02)
+            {
+                bool sneaking = next >= sneakFrom;
+                double left = next < way.Length ? (sneaking ? Sneak : Sprint) * 0.02 : 0;
+                while (left > 0 && next < way.Length)
+                {
+                    double dx = way[next].x - x, dz = way[next].z - z, far = Math.Sqrt(dx * dx + dz * dz), step = Math.Min(left, far);
+                    if (far > 1e-9)
+                        (x, z) = (x + dx / far * step, z + dz / far * step);
+                    left -= step;
+                    if (far - step < 1e-9)
+                        next++;
+                }
+                if (next < way.Length && (sinceStep += 0.02) > 0.3)
+                {
+                    sinceStep = 0;
+                    ghost.Hear(x, z, sneaking ? Ghost.SneakNoise : Ghost.SprintNoise);
+                }
+                if (ghost.Update(0.02, x, z, sneaking))
+                    return t;
+            }
+            return null;
+        }
+
+        [TestMethod]
+        public void Hunt_IsFasterThanARunningPlayer()
+        {
+            Assert.IsTrue(Ghost.HuntSpeed > Sprint && Ghost.ListenSpeed < Walk);
+            for (int seed = 0; seed < 10; seed++)
+            {
+                var ghost = Ghost.Create(CreateGame(Corners[0], "#S................E#", Corners[0]), new Random(seed))!;
+                Assert.IsNotNull(Chase(ghost, 2, new[] { (1.5, 1.5) }, 1), "straight ahead nobody gets away");
+            }
+        }
+
+        [TestMethod]
+        public void Hunt_IsShakenOffRoundCorners()
+        {
+            foreach (var ghost in FromTheRight().Take(10))
+            {
+                var way = new[] { (8.5, 1.5), (8.5, 3.5), (10.5, 3.5), (10.5, 5.5), (15.5, 5.5), (15.5, 7.5), (2.5, 7.5) };
+                Assert.IsNull(Chase(ghost, 3.5, way, 5, 12), "round the corners, then quietly");
+                Assert.AreNotEqual(GhostMood.Hunting, ghost.Mood);
+            }
+        }
+
+        [TestMethod]
+        public void Hunt_FindsWhoStopsBehindTheFirstCorner()
+        {
+            foreach (var ghost in FromTheRight().Take(10))
+                Assert.IsNotNull(Chase(ghost, 3.5, new[] { (8.5, 1.5), (8.5, 3.5) }, 5), "it comes to look");
+        }
+
         // A corridor with a dead end going up in the middle: the dead end (6,1) gets a wardrobe
         private static readonly string[] CorridorWithNook =
         {
