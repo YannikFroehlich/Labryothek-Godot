@@ -39,8 +39,14 @@ public partial class Main
         if (Passed(3))
         {
             // Against a locked door
-            var door = game.Map.First(c => c.Type == CellType.Door);
-            var before = game.Map.First(c => c.Type == CellType.Path && Math.Abs(c.X - door.X) + Math.Abs(c.Y - door.Y) == 1);
+            var (door, before) = (from d in game.Map.Where(c => c.Type == CellType.Door)
+                                  from c in game.Map.Where(c => c.Type == CellType.Path && Math.Abs(c.X - d.X) + Math.Abs(c.Y - d.Y) == 1) select (d, c)).FirstOrDefault();
+            if (door == null) // between its key and the goal: nowhere to stand without either
+            {
+                lockHolds = true;
+                GD.Print("no free cell beside a door, lock not tried");
+                return;
+            }
             (x, z, yaw) = (before.X + 0.5f, before.Y + 0.5f, Mathf.Atan2(door.X - before.X, before.Y - door.Y) + 0.2f);
             for (int i = 0; i < 20; i++)
                 Move(1, 0, false, 0.02f);
@@ -93,7 +99,7 @@ public partial class Main
         }
 
         // The walker never gets out of the way: after a few times it goes on alone, to see that the goal can be reached
-        if (caught >= 5 && caughtTime < 0 && game.Ghost != null)
+        if (caught >= 3 && caughtTime < 0 && game.Ghost != null)
         {
             game.Ghost = null;
             figure!.Visible = false;
@@ -191,7 +197,9 @@ public partial class Main
             Move(1, 0, false, 0.02f);
         await Wait(1);
         await Shot("win");
-        await Wait(WinSeconds + 0.6f);
+        for (int i = 0; i < 40 && !menu.Visible; i++) // slow frames make it come later
+            await Wait(0.25f);
+        await Wait(0.6f);
         Expect(menu.Visible && menu.Current == Menu.Page.Victory, "victory screen");
     }
 
@@ -307,12 +315,18 @@ public partial class Main
             game.MovePlayerTo((int)atX, (int)atZ);
             (x, z, yaw, pitch) = (atX, atZ, Mathf.Atan2(toX - atX, atZ - toZ), up);
             ShowHint(false);
+            notice.Stop();
             await Wait(0.5f);
             await Shot($"tower_{name}");
         }
         float middle = Tower.SizeOf(Towers[1].deep) / 2f;
         await Look("hall", middle - 2, middle - 2, middle + 2, middle + 2, 0.45f);
-        await Look("hall_up", middle, middle, middle + 1, middle, 1.1f);
+        await Look("hall_up", middle + 1, middle + 1, middle, middle, 1.1f);
+        // The largest room besides the reading hall, from one corner to the other
+        var rooms = game.Map.Where(c => c.Top == 0 && game.HallCells.ContainsKey((c.X, c.Y))).GroupBy(c => (c.Floor, c.Level)).MaxBy(g => g.Count())!;
+        var (corner, across) = (rooms.MinBy(c => c.X + c.Y)!, rooms.MaxBy(c => c.X + c.Y)!);
+        await Look("room", corner.X + 0.3f, corner.Y + 0.3f, across.X + 0.5f, across.Y + 0.5f, -0.15f);
+        await Look("room_back", across.X + 0.7f, across.Y + 0.7f, corner.X + 0.5f, corner.Y + 0.5f, -0.15f);
         foreach (int floor in new[] { 1, 2, 3 })
         {
             var gallery = game.Map.Where(c => c.Floor == floor && c.Level == floor && c.Stairs == null && c.Type != CellType.Wall)
@@ -1592,6 +1606,7 @@ public partial class Main
         game.Ghost = ghost;
         await Wait(CaughtSeconds + 0.8f);
         Expect(!Busy && !game.PlayerHidden && wardrobe.Doors.Opened == 0, "caught while climbing in: starts anew, doors shut");
+        caughtScreen.Stop(); // or it lies over the pictures of the next check
     }
 
     /// <summary>

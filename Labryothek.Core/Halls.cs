@@ -39,7 +39,8 @@ namespace Labryothek.Core
         private static readonly Furniture[] Order = { Furniture.Table, Furniture.Altar, Furniture.Books, Furniture.Table };
 
         /// <summary>
-        /// The furniture, one piece per 3 x 3 cells, and all cells of the halls with the kind of furniture in them.
+        /// The furniture and all cells of the halls with the kind of furniture in them. A hall has one piece in its middle and is free
+        /// otherwise; only a long one has two different ones, as far apart as it goes.
         /// </summary>
         /// <remarks>A piece has open cells all around it that it shares with no wall and no other piece, so it never cuts off a way.</remarks>
         public static (Dictionary<(int x, int y), Furniture> pieces, Dictionary<(int x, int y), Furniture> cells) Find(List<Cell> map)
@@ -51,23 +52,39 @@ namespace Labryothek.Core
             var pieces = new Dictionary<(int x, int y), Furniture>();
             var cells = new Dictionary<(int x, int y), Furniture>();
             int halls = 0;
-            foreach (var cell in map.OrderBy(c => c.Y).ThenBy(c => c.X))
+            // Free all around, on one level: no room goes over a railing
+            var left = map.OrderBy(c => c.Y).ThenBy(c => c.X).Where(c => Around((c.X, c.Y)).All(at => levels.TryGetValue(at, out int level) && level == c.Level)).ToList();
+            while (left.Count > 0)
             {
-                var around = Around((cell.X, cell.Y)).ToList();
-                if (!around.All(at => levels.TryGetValue(at, out int level) && level == cell.Level)) // no room goes over a railing
-                    continue;
-
-                // Pieces close to each other stand in the same hall and are alike
-                var near = pieces.Where(p => Apart(p.Key, (cell.X, cell.Y)) <= 2).ToList();
-                var kind = near.Count > 0 ? near[0].Value : cell.Top > 0 ? Furniture.Table : Order[halls % Order.Length];
-                if (cell.Type == CellType.Path && near.All(p => Apart(p.Key, (cell.X, cell.Y)) == 2))
+                var hall = new List<Cell> { left[0] };
+                left.RemoveAt(0);
+                for (int i = 0; i < hall.Count; i++) // what is this close to each other is one hall
                 {
-                    if (near.Count == 0 && cell.Top == 0) // the reading hall of a tower always has tables
-                        halls++;
-                    pieces[(cell.X, cell.Y)] = kind;
+                    var near = left.Where(c => c.Level == hall[i].Level && Apart((c.X, c.Y), (hall[i].X, hall[i].Y)) <= 2).ToList();
+                    hall.AddRange(near);
+                    left.RemoveAll(near.Contains);
                 }
-                foreach (var one in around)
-                    cells.TryAdd(one, kind);
+                var free = hall.Where(c => c.Type == CellType.Path).ToList();
+                var kind = hall[0].Top > 0 ? Furniture.Table : Order[halls % Order.Length]; // the reading hall of a tower always has a table
+                if (free.Count > 0 && hall[0].Top == 0)
+                    halls++;
+                foreach (var cell in hall.SelectMany(c => Around((c.X, c.Y))))
+                    cells.TryAdd(cell, kind);
+
+                int wide = hall.Max(c => c.X) - hall.Min(c => c.X), high = hall.Max(c => c.Y) - hall.Min(c => c.Y);
+                if (Math.Max(wide, high) >= 4 && Math.Min(wide, high) <= 2 && free.Count > 1) // 7 cells long
+                {
+                    var (one, other) = (free.MinBy(c => c.X + c.Y)!, free.MaxBy(c => c.X + c.Y)!);
+                    pieces[(one.X, one.Y)] = kind;
+                    if (Apart((one.X, one.Y), (other.X, other.Y)) >= 2)
+                        pieces[(other.X, other.Y)] = kind == Furniture.Books ? Furniture.Table : Furniture.Books;
+                }
+                else if (free.Count > 0)
+                {
+                    double x = hall.Average(c => c.X), y = hall.Average(c => c.Y);
+                    var middle = free.MinBy(c => Math.Abs(c.X - x) + Math.Abs(c.Y - y))!;
+                    pieces[(middle.X, middle.Y)] = kind;
+                }
             }
             return (pieces, cells);
         }

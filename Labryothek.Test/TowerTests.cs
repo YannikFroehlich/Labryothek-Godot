@@ -41,6 +41,7 @@ namespace Labryothek.Test
                     }
                 Assert.AreEqual(map.Count(c => c.Type != CellType.Wall), seen.Count);
                 Assert.IsTrue(game.HallCells.Keys.All(c => cells[c].Stairs == null));
+                Assert.IsTrue(game.Furniture.Keys.Count(c => cells[c].Top > 0) == 1 && game.Furniture.ContainsKey((map.Max(c => c.X) / 2, map.Max(c => c.Y) / 2)), "one table in the middle of the reading hall");
             }
         }
 
