@@ -14,8 +14,8 @@ public class Options
     public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
 
     // What low, medium and high mean
-    private static readonly string[] Parts = { "scale", "aa", "shadows", "fog", "ssao", "glow" };
-    private static readonly float[][] Presets = { new[] { 0.65f, 0, 0, 0, 0, 0 }, new[] { 1f, 2, 1, 1, 0, 1 }, new[] { 1f, 3, 2, 1, 1, 1 } };
+    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "glow" };
+    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 1 } };
 
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
@@ -29,8 +29,8 @@ public class Options
         // Video: fullscreen 0 = window, 1 = borderless, 2 = exclusive; screen -1 = the main one; vsync 2 = adaptive
         ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, 0),
         ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
-        // Graphics: the preset, then its parts
-        ["graphics"] = (0, 2, 1, 2), ["scale"] = (0.5f, 1, 0.05f, 1), ["aa"] = (0, 4, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 1, 1, 1), ["ssao"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1),
+        // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2
+        ["graphics"] = (0, 2, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["aa"] = (0, 4, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 1, 1, 1), ["ssao"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1),
         // Audio
         ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };

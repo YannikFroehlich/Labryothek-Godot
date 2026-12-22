@@ -250,8 +250,36 @@ public partial class Main
         await Wait(0.2f);
     }
 
+    /// <summary>
+    /// The same view with each kind of upscaling, still and while it turns, and how fast it is. On its own: "--only=fsr".
+    /// </summary>
+    private async Task CheckUpscaling()
+    {
+        game.Ghost = null;
+        float to = yaw;
+        foreach (var (name, fsr, scale) in new[] { ("off", 0, 1f), ("fsr1", 1, 0.65f), ("fsr2", 2, 0.65f), ("fsr2_half", 2, 0.5f), ("fsr2_full", 2, 1f) })
+        {
+            (options["fsr"], options["scale"], yaw) = (fsr, scale, to);
+            await Wait(1.2f);
+            await Shot($"{name}_still");
+            ulong from = Time.GetTicksUsec();
+            int frames = 0;
+            for (; Time.GetTicksUsec() < from + 2_500_000; frames++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            GD.Print($"{name} at {scale * 100:0} %: {frames / 2.5f:0} FPS at {DisplayServer.WindowGetSize()}");
+            for (int i = 0; i < 40; i++)
+            {
+                yaw += 0.012f;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            await Shot($"{name}_turning");
+        }
+        options.Preset = 2;
+        yaw = to;
+    }
+
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["fsr"] = CheckUpscaling };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -335,7 +363,7 @@ public partial class Main
         Expect((game.Player.X, game.Player.Y) == start && hintWay!.SequenceEqual(game.GetPathToGoal()!), "hint after being caught");
 
         if (Argument("menu") != "2") // "--menu=2": without the parts that "--only=" can run beside it
-            foreach (var part in Parts)
+            foreach (var part in Parts.Where(p => p.Key != "fsr")) // that one measures and has to run alone
                 await part.Value();
 
         // Leaning: beside an opening, the head looks round the corner while the body stays behind it
@@ -492,6 +520,13 @@ public partial class Main
         await Shot("settings_custom");
         await Click("High");
         Expect(options.Preset == 2 && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X && GetViewport().Scaling3DScale == 1, "preset high");
+        await Click("FSR 2");
+        Expect(options.Preset == -1 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "FSR 2");
+        await Shot("settings_fsr");
+        await Click("FSR 1");
+        Expect(GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "FSR 1");
+        await Click("High");
+        Expect(options.Preset == 2 && GetViewport().Scaling3DScale == 1, "without FSR again");
         options["contrast"] = 1.2f;
         options["fpslimit"] = 2;
         Expect(environment.AdjustmentEnabled && environment.AdjustmentContrast > 1.1f && Engine.MaxFps == 60, "contrast and frame limit");

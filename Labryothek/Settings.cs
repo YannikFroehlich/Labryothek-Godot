@@ -147,9 +147,20 @@ public partial class Menu
                 presets = row.GetChildren().OfType<Button>().ToArray();
                 row.AddChild(own = new Label());
                 Compare();
-                Slider("Render scale", "scale", Percent, Compare);
+                int fsr = (int)options["fsr"];
+                Choice("Upscaling", new[] { "Off", "FSR 1", "FSR 2" }, fsr, value =>
+                {
+                    if (value > 0 && options["scale"] == 1)
+                        options["scale"] = 0.65f; // or nothing would happen
+                    options["fsr"] = value;
+                    Open(Page.Settings); // there are other parts now
+                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == $"FSR {Math.Max(1, value)}").GrabFocus();
+                });
+                if (fsr > 0)
+                    Slider("Render scale", "scale", Percent, Compare);
                 var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x" };
-                Cycle("Anti-aliasing", smooth, (int)options["aa"], value =>
+                if (fsr < 2) // that one smooths the edges itself
+                    Cycle("Anti-aliasing", smooth, (int)options["aa"], value =>
                 {
                     options["aa"] = value;
                     Compare();
@@ -162,7 +173,7 @@ public partial class Menu
                 Choice("Fog", "fog", OffOn, Compare);
                 Choice("Ambient occlusion", "ssao", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
-                Defaults("graphics", "scale", "aa", "shadows", "fog", "ssao", "glow");
+                Defaults("graphics", "fsr", "scale", "aa", "shadows", "fog", "ssao", "glow");
                 break;
             case "Audio":
                 Slider("Everything", "volume", Percent);

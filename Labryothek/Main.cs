@@ -357,7 +357,7 @@ public partial class Main : Node3D
         environment.VolumetricFogEnabled = options["fog"] > 0;
         environment.SsaoEnabled = options["ssao"] > 0;
         environment.GlowEnabled = options["glow"] > 0;
-        int shadows = (int)options["shadows"], smooth = (int)options["aa"];
+        int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
         {
@@ -367,8 +367,8 @@ public partial class Main : Node3D
         var view = GetViewport();
         view.ScreenSpaceAA = smooth == 1 ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
         view.Msaa3D = smooth switch { 2 => Viewport.Msaa.Msaa2X, 3 => Viewport.Msaa.Msaa4X, 4 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
-        view.Scaling3DMode = options["scale"] < 1 ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
-        view.Scaling3DScale = options["scale"];
+        view.Scaling3DMode = fsr switch { 1 => Viewport.Scaling3DModeEnum.Fsr, 2 => Viewport.Scaling3DModeEnum.Fsr2, _ => Viewport.Scaling3DModeEnum.Bilinear };
+        view.Scaling3DScale = fsr == 0 ? 1 : options["scale"];
 
         foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface") })
             AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
