@@ -94,6 +94,11 @@ public partial class Locks : Node3D
         }
     }
 
+    /// <summary>
+    /// Which way the bits of the key point, for the check: to the right, then down.
+    /// </summary>
+    public Vector3 Bits => (busy!.Key!.GlobalBasis * Vector3.Right).Normalized();
+
     public Vector3 Keyhole => busy!.Place.Transform * new Vector3(KeyholeX, KeyholeHeight, 0);
 
     /// <summary>
@@ -129,7 +134,7 @@ public partial class Locks : Node3D
         var hand = new Vector3(-0.16f * door.Side, -0.34f, 0.46f * door.Side);
         var place = hand.Lerp(new Vector3(0, 0, 0.17f * door.Side), bring) with { Z = door.Side * Mathf.Lerp(Mathf.Lerp(0.46f, 0.17f, bring), 0.085f, push) };
         door.Key!.Position = new Vector3(KeyholeX + Hinge, KeyholeHeight, 0) + place;
-        var pointing = new Basis(Vector3.Right, door.Side * Mathf.Pi / 2); // its tip towards the door
+        var pointing = new Basis(Vector3.Right, door.Side * Mathf.Pi / 2) * new Basis(Vector3.Up, door.Side > 0 ? 0 : Mathf.Pi); // its tip towards the door, its bits to the right of who stands there
         door.Key.Basis = (new Basis(Vector3.Back, -door.Side * Mathf.Pi / 2 * turn) * new Basis(Vector3.Right, 0.5f * door.Side * (1 - bring)) * pointing).Scaled(Vector3.One * KeyScale);
     }
 
