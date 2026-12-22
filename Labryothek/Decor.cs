@@ -1,0 +1,264 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// What makes the library look abandoned, or rather not quite: candles somebody must have lit, cobwebs, and books that fall
+/// out of the shelves by themselves. <see cref="MazeMesh"/> says where; this class keeps it alive.
+/// </summary>
+public partial class Decor : Node3D
+{
+    private const float CandleSpace = 3.2f; // cells between two places with candles
+    private const float LightReach = 1.3f, Seen = 11, Gravity = 5.4f; // cells; the light ends before the next corridor: it throws no shadows
+    private const int MostFallen = 60;
+
+    private static readonly StandardMaterial3D Wax = new()
+    {
+        AlbedoColor = new Color("b7a37a"), Roughness = 0.5f, EmissionEnabled = true, Emission = new Color(0.5f, 0.2f, 0.05f), EmissionEnergyMultiplier = 0.15f
+    };
+    private static readonly StandardMaterial3D Wick = new() { AlbedoColor = new Color("15100c") };
+    private readonly CylinderMesh wax = new() { TopRadius = 0.017f, BottomRadius = 0.019f, Height = 1, RadialSegments = 12, Rings = 1, Material = Wax };
+    private readonly CylinderMesh puddle = new() { TopRadius = 0.022f, BottomRadius = 0.034f, Height = 0.008f, RadialSegments = 14, Rings = 1, Material = Wax };
+    private readonly CylinderMesh wick = new() { TopRadius = 0.0015f, BottomRadius = 0.0015f, Height = 0.02f, RadialSegments = 5, Rings = 1, Material = Wick };
+    private readonly QuadMesh flame = new() { Size = new Vector2(0.036f, 0.078f), CenterOffset = new Vector3(0, 0.039f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
+
+    private readonly List<(OmniLight3D light, List<MeshInstance3D> flames, float own)> candles = new();
+    private readonly List<(Transform3D place, float own)> webs = new();
+    private readonly FastNoiseLite unrest = new() { Frequency = 1 };
+    private float time;
+
+    // ---- Candles ----
+
+    /// <summary>
+    /// For the level builder: candles are seen from any distance.
+    /// </summary>
+    public bool FromAfar { get; init; }
+
+    public bool HasCandles => candles.Count > 0;
+
+    public bool RoomForCandles(Vector3 at) => candles.All(c => c.light.Position.DistanceTo(at) > CandleSpace);
+
+    /// <param name="spots">Foot of each candle and its height.</param>
+    /// <param name="light">Where their common light hangs: a little out in the corridor.</param>
+    /// <param name="reach">How far it shines, in cells. It goes through walls.</param>
+    public void Candles(IEnumerable<(Vector3 Foot, float Height)> spots, Vector3 light, float reach = LightReach)
+    {
+        var flames = new List<MeshInstance3D>();
+        MeshInstance3D Put(Mesh mesh, Vector3 at, float high = 1)
+        {
+            var part = new MeshInstance3D { Mesh = mesh, Position = at, Scale = new Vector3(1, high, 1), VisibilityRangeEnd = FromAfar ? 0 : Seen + 4 };
+            AddChild(part);
+            return part;
+        }
+        foreach (var (foot, height) in spots)
+        {
+            Put(wax, foot + Vector3.Up * height / 2, height);
+            Put(puddle, foot + Vector3.Up * 0.004f);
+            Put(wick, foot + Vector3.Up * (height + 0.008f)).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            flames.Add(Put(flame, foot + Vector3.Up * (height + 0.006f)));
+            flames[^1].CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+        var lamp = new OmniLight3D
+        {
+            Position = light, LightColor = new Color(1, 0.7f, 0.4f), OmniRange = reach, OmniAttenuation = 1.1f,
+            DistanceFadeEnabled = !FromAfar, DistanceFadeBegin = Seen, DistanceFadeLength = 3
+        };
+        AddChild(lamp);
+        candles.Add((lamp, flames, candles.Count * 17.3f));
+    }
+
+    // ---- Cobwebs ----
+
+    /// <param name="corner">Where the threads meet.</param>
+    /// <param name="one">From there along one edge, <paramref name="other"/> along the other.</param>
+    /// <param name="sag">How far and which way the middle hangs.</param>
+    public void Web(Vector3 corner, Vector3 one, Vector3 other, Vector3 sag, float own) =>
+        webs.Add((new Transform3D(new Basis(one, other, sag), corner), own));
+
+    // ---- Books ----
+
+    private readonly List<(MultiMesh Shelf, int Index)> loose = new(); // could fall, in the order they stand
+    private readonly List<Vector3> places = new(); // of the loose ones, in front of the shelf
+    private readonly List<Fall> falls = new();
+    private MultiMesh fallen = null!;
+    private int dropped;
+    private float nextFall = 12;
+    private AudioStreamPlayer3D[] thuds = null!;
+    private static AudioStreamPlayer3D[] Thuds() => Enumerable.Range(0, 3).Select(_ => new AudioStreamPlayer3D { Bus = Sounds.Effects, MaxDistance = 12, UnitSize = 2.5f }).ToArray();
+
+    /// <summary>
+    /// A book on its way down. Everything is about its middle.
+    /// </summary>
+    private sealed class Fall
+    {
+        public int Slot;
+        public Vector3 Size, From, Out, Land;
+        public Quaternion Stood, Lies;
+        public float Age, Drop;
+        public bool Hit;
+    }
+
+    // For the checks
+    public int Fallen => dropped - falls.Count;
+    public bool Falling => falls.Count > 0;
+    public Transform3D LastFallen => fallen.GetInstanceTransform((dropped - 1) % MostFallen);
+    public (Vector3 Low, Vector3 High, Vector3 Web) Sights(Vector3 near) =>
+        (candles.Select(c => c.light.Position).Where(c => c.Y < 0.5f).MinBy(c => c.DistanceTo(near)), candles.Select(c => c.light.Position).Where(c => c.Y > 0.5f).MinBy(c => c.DistanceTo(near)), webs.Select(w => w.place * new Vector3(0.4f, 0.4f, 0)).MinBy(w => w.DistanceTo(near + Vector3.Up * 2)));
+
+    /// <summary>
+    /// The books of one chunk that may fall: index in its MultiMesh, and a point in front of them.
+    /// </summary>
+    public void Loose(MultiMesh shelf, IEnumerable<(int Index, Vector3 At)> books)
+    {
+        foreach (var (index, at) in books)
+        {
+            loose.Add((shelf, index));
+            places.Add(at);
+        }
+    }
+
+    public override void _Ready()
+    {
+        fallen = Books.Create(MostFallen, lying: true);
+        fallen.VisibleInstanceCount = 0;
+        AddChild(new MultiMeshInstance3D { Multimesh = fallen });
+        thuds = Thuds();
+        foreach (var thud in thuds)
+            AddChild(thud);
+
+        var many = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, InstanceCount = webs.Count,
+            Mesh = new PlaneMesh
+            {
+                Size = Vector2.One, Orientation = PlaneMesh.OrientationEnum.Z, CenterOffset = new Vector3(0.5f, 0.5f, 0), SubdivideWidth = 6, SubdivideDepth = 6,
+                Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://cobweb.gdshader") }
+            }
+        };
+        for (int i = 0; i < webs.Count; i++)
+        {
+            many.SetInstanceTransform(i, webs[i].place);
+            many.SetInstanceCustomData(i, new Color(webs[i].own, 0, 0));
+        }
+        AddChild(new MultiMeshInstance3D { Multimesh = many, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
+
+    /// <summary>
+    /// Lets one to three neighbours fall that stand near the player, if there are any in sight.
+    /// </summary>
+    /// <param name="ahead">Where the player looks.</param>
+    public bool DropBooks(Vector3 player, Vector3 ahead, Func<float, float, bool> inSight)
+    {
+        var near = Enumerable.Range(0, places.Count).Where(i =>
+        {
+            var way = places[i] - player with { Y = places[i].Y };
+            return way.Length() is > 0.9f and < 3.6f && way.Normalized().Dot(ahead) > 0.4f && inSight(places[i].X, places[i].Z);
+        }).ToList();
+        if (near.Count == 0)
+            return false;
+        int first = near[GD.RandRange(0, near.Count - 1)];
+        for (int n = GD.RandRange(1, 3); n > 0 && first < places.Count; n--)
+        {
+            Drop(first, falls.Count == 0 ? 0 : falls[^1].Age - (float)GD.RandRange(0.1, 0.35));
+            var last = places[first];
+            loose.RemoveAt(first);
+            places.RemoveAt(first);
+            if (first < places.Count && places[first].DistanceTo(last) > 0.12f) // the next one stands somewhere else
+                break;
+        }
+        return true;
+    }
+
+    private void Drop(int index, float age)
+    {
+        var (shelf, book) = loose[index];
+        var place = shelf.GetInstanceTransform(book);
+        var size = place.Basis.Scale;
+        var stood = place.Basis.Orthonormalized();
+        int slot = dropped++ % MostFallen; // the oldest one is tidied away
+        falls.RemoveAll(f => f.Slot == slot);
+        fallen.SetInstanceColor(slot, shelf.GetInstanceColor(book));
+        fallen.SetInstanceCustomData(slot, shelf.GetInstanceCustomData(book));
+        shelf.SetInstanceTransform(book, new Transform3D(Basis.FromScale(Vector3.One * 0.0001f), place.Origin));
+
+        // It tips over its spine and ends up on one of its covers
+        var from = place * new Vector3(0.5f, 0.5f, -0.5f);
+        var flat = new Basis(Vector3.Up, (float)GD.RandRange(-1.2, 1.2)) * stood * new Basis(Vector3.Right, Mathf.Pi / 2) * new Basis(Vector3.Up, GD.Randf() < 0.5f ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+        // whichever way it turned: its thickness has to point upwards
+        var up = flat.X;
+        flat = new Basis(new Quaternion(up.Normalized(), up.Y >= 0 ? Vector3.Up : Vector3.Down)) * flat;
+        var fall = new Fall
+        {
+            Slot = slot, Size = size, From = from, Out = stood.Z, Stood = stood.GetRotationQuaternion(), Lies = flat.GetRotationQuaternion(), Age = age,
+            Land = (from + stood.Z * (float)GD.RandRange(0.28, 0.4)) with { Y = size.X / 2 + 0.003f }
+        };
+        fall.Drop = Mathf.Sqrt(2 * Math.Max(0.05f, from.Y - fall.Land.Y) / Gravity);
+        falls.Add(fall);
+        Show(fall);
+        fallen.VisibleInstanceCount = Math.Min(dropped, MostFallen);
+        if (age >= 0)
+            Sound(from, "book_slide");
+    }
+
+    private void Sound(Vector3 at, string name)
+    {
+        var free = thuds.FirstOrDefault(t => !t.Playing) ?? thuds[0];
+        free.Position = at;
+        free.Play(name, (float)GD.RandRange(0.88, 1.1));
+    }
+
+    private const float SlideSeconds = 0.7f, SlideFar = 0.15f, HopSeconds = 0.16f;
+
+    private void Show(Fall fall)
+    {
+        float slid = Mathf.Clamp(fall.Age / SlideSeconds, 0, 1), down = Mathf.Clamp((fall.Age - SlideSeconds) / fall.Drop, 0, 1);
+        float hop = Mathf.Clamp((fall.Age - SlideSeconds - fall.Drop) / HopSeconds, 0, 1);
+        // Pushed out from behind, in jerks; then it tips and drops
+        var edge = fall.From + fall.Out * SlideFar * (slid * slid + 0.06f * Mathf.Sin(slid * 26) * slid * (1 - slid));
+        var at = edge.Lerp(fall.Land, down) with { Y = Mathf.Lerp(edge.Y, fall.Land.Y, down * down) + 0.03f * Mathf.Sin(Mathf.Pi * hop) };
+        var turn = fall.Stood.Slerp(fall.Lies, Mathf.SmoothStep(0, 1, down));
+        var basis = new Basis(turn) * new Basis(Vector3.Back, 0.12f * Mathf.Sin(Mathf.Pi * hop));
+        fallen.SetInstanceTransform(fall.Slot, new Transform3D(basis, at - basis * (fall.Size * new Vector3(0.5f, 0.5f, -0.5f))).ScaledLocal(fall.Size));
+    }
+
+    // ---- Every frame ----
+
+    /// <param name="ghost">Where the ghost is, if there is one: candles nearly go out beside it, and books fall more often.</param>
+    public void Animate(float dt, Vector3 player, Vector3 ahead, Vector3? ghost, Func<float, float, bool> inSight)
+    {
+        time += dt;
+        foreach (var (light, flames, own) in candles)
+        {
+            if (light.Position.DistanceTo(player) > Seen + 3)
+                continue;
+            float power = Math.Max(0.35f, 1 + 0.55f * unrest.GetNoise1D(time * 2.2f + own) + 0.45f * unrest.GetNoise1D(time * 7 + own));
+            power *= 1 - 0.6f * Mathf.SmoothStep(0.3f, 0.6f, unrest.GetNoise1D(time * 0.6f + own + 500)); // a draught
+            if (ghost is { } it)
+                power *= Mathf.Lerp(0.12f, 1, Mathf.SmoothStep(0.6f, 2.6f, new Vector2(light.Position.X - it.X, light.Position.Z - it.Z).Length()));
+            light.LightEnergy = 1.3f * power;
+            foreach (var one in flames)
+                one.SetInstanceShaderParameter("power", Mathf.Clamp(power, 0.2f, 1.2f));
+        }
+
+        nextFall -= dt * (ghost is { } close && close.DistanceTo(player) < 5 ? 3 : 1);
+        if (nextFall <= 0)
+            nextFall = DropBooks(player, ahead, inSight) ? (float)GD.RandRange(18.0, 45.0) : 1.5f;
+
+        for (int i = falls.Count - 1; i >= 0; i--)
+        {
+            var fall = falls[i];
+            bool waited = fall.Age < 0;
+            fall.Age += dt;
+            if (waited && fall.Age >= 0)
+                Sound(fall.From, "book_slide");
+            if (!fall.Hit && fall.Age > SlideSeconds + fall.Drop - 0.02f)
+            {
+                fall.Hit = true;
+                Sound(fall.Land, $"book_fall{GD.RandRange(1, 3)}");
+            }
+            Show(fall);
+            if (fall.Age > SlideSeconds + fall.Drop + HopSeconds)
+                falls.RemoveAt(i);
+        }
+    }
+}

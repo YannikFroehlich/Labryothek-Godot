@@ -1,0 +1,80 @@
+# Labryothek
+
+A first-person maze game in a haunted library, made with **Godot 4.7 (.NET)** and C#. Find the golden book, find the keys to its
+doors, keep your torch burning, and hide from the archivist who has been reading here for far too long.
+
+## Play
+
+Download `Labryothek.exe` from the latest release and start it. Nothing has to be installed.
+
+| Key | |
+|---|---|
+| W A S D, mouse | walk, look around |
+| Shift / Ctrl | sprint / sneak |
+| Q / E | lean round a corner |
+| F | open doors, climb into wardrobes, hide under tables, light the torch |
+| H | show the way to the next key or the goal |
+| Esc | pause and settings |
+
+Every key and controller button can be changed in the settings.
+
+## Folders
+
+- `Labryothek/`: the game (Godot project)
+- `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
+- `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
+- `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`
+- `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
+
+## How it works
+
+- The library is real geometry, built in code (`MazeMesh.cs`): bookcases with depth and single books, panelling, stone slabs,
+  a plank ceiling on beams, wardrobes with louvred doors. Wood and stone are noise textures, so there are no picture files for them.
+- `Decor.cs`: flickering candles on shelves and in corners (they nearly go out beside the ghost), cobwebs (`cobweb.gdshader`) under the ceiling,
+  across corridors and in shelves, and books that fall out of the shelves by themselves, more often when the ghost is near. The ghost does not hear them.
+- `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then only candles and a faint glow are left. In the dark the ghost sees the player
+  from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
+  (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F lights the torch again, the used one turns up elsewhere. Can be switched off in the settings,
+  where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
+- Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
+  and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells becomes one (`Halls.cs` in the core), so the level builder makes them too.
+  The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
+  F hides under a table like in a wardrobe; crouching behind furniture keeps you out of the ghost's sight.
+- The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
+  until it sees you. It strides, listens, searches close to the floor, tears its hands away and screams, hunts, and grabs you. The picture
+  follows the core's path softly, its legs go as far as it does.
+- The player is a hooded keeper of the library with a mended porcelain mask and a great book on the back (`PlayerFigure.cs`). It stands in the main
+  menu; looking down you see its body and legs, which walk, run, sneak and lean along. Model and moves are sculpted in code:
+  `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
+  `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
+- The picture looks filmed (`lens.gdshader`): grain, darker corners, calmer colours and a smear while the view turns; standing still, the head
+  still moves a little. Settings: Video > Film look and Motion blur, Game > Head movement.
+  Its sounds are made by `python tools/make_ghost_sounds.py Labryothek/Sounds`.
+- (G) or the settings switch the graphics between low, medium and high; the settings also change each part alone. Low is meant for laptops without a graphics card of their own.
+- What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
+- Main menu (`Menu.cs`: under Play a card per difficulty, or with Custom one per maze in `Documents/Labryothek`, where the level builder saves; ghost on/off, settings) in front of a live corridor; Esc pauses. A clock, a victory screen and best times per difficulty, with
+  and without the ghost apart. Settings and best times are saved in `user://settings.cfg` (`Options.cs`).
+- The goal (`Goal.cs`): the golden book lies open above a pedestal, leafs through itself and lets letters rise, between candles
+  and a magic circle; it bursts into light when found.
+- Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
+  controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
+  RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, Start menu; in menus A picks, B goes back, LB/RB change the page.
+- All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer.
+  They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
+- Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
+  only the chunks around a change are built anew): draw with the left button, right button = wall, wheel = zoom, middle button = turn, WASD = move, R = whole maze, keys 1-9 pick
+  tool and colour, Ctrl+Z/Ctrl+Y. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
+- There is no 2D view, on purpose.
+- Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with
+  `importer="keep"` beside each of them says so. A new file needs one, too.
+
+## Develop
+
+- Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
+- Unit tests: `dotnet test`.
+- Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
+  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `2`: graphics; `--difficulty=0` to `2`: maze;
+  `--menu=1`: clicks through the menus instead; `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
+- Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
+  `[minor]` or `[major]` in the commit message or pull request title bumps more.

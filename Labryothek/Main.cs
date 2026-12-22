@@ -1,0 +1,1173 @@
+using Godot;
+using Labryothek.Core;
+
+namespace Labryothek;
+
+/// <summary>
+/// The game: a random maze from Labryothek.Core, a player with a lantern, the library ghost and a goal.
+/// All rules (maze, ghost, goal) live in the core; this class only shows them and feeds in the player's movement.
+/// </summary>
+/// <remarks>Started with "-- --check=folder" it walks to the goal by itself, saves screenshots to the folder, prints the
+/// frame rate and exits with 1 if it did not arrive. "--seed=5" picks another maze for it, "--poses=1" stops after
+/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 2 sets the graphics, "--difficulty=0" to 2 the maze.</remarks>
+public partial class Main : Node3D
+{
+    // Movement
+    private const float WalkSpeed = 2.2f, SprintFactor = 1.8f, SneakFactor = 0.5f, PlayerRadius = 0.3f;
+    private const float EyeHeight = 0.9f, CrouchDrop = 0.4f, MouseSensitivity = 0.0025f, MaxPitch = 1.3f, PadSpeed = 3;
+    private const float WardrobeLook = 10 * Mathf.Pi / 180; // to each side, up and down: there is no room to turn in there
+    public static readonly (int size, int keys)[] Difficulties = { (11, 1), (21, 2), (31, 3) }; // easy, medium, hard
+
+    private GameLogic game = null!;
+    private Dictionary<(int, int), Cell> cells = null!;
+    private float x, z, yaw, pitch; // yaw 0 looks north (-Z), positive turns clockwise (as in the core)
+    private float crouch, stepPhase, bob, time;
+    private bool sneaking, sprinting, wasBlocked, wasLocked;
+    private float lean; // sideways shift of the head in cells, - = left; the body (what the ghost sees) stays
+    public const float LeanRoll = 0.14f;
+    private const float LeanDistance = 0.4f, LeanDrop = 0.06f, HeadRadius = 0.25f; // room for the lantern, too
+    private Vector2 Head => new Vector2(x, z) + new Vector2(Mathf.Cos(yaw), Mathf.Sin(yaw)) * lean;
+
+    private readonly Camera3D camera = new() { Fov = 75, Near = 0.05f, Far = 40 };
+    private readonly OmniLight3D lantern = new()
+    {
+        LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 9, OmniAttenuation = 0.8f, ShadowEnabled = true, LightSize = 0.04f,
+        LightCullMask = ~PlayerFigure.Layer
+    };
+    private readonly PlayerFigure hero = new();
+    private readonly OmniLight3D heroLight = new() { LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 5, OmniAttenuation = 0.4f, LightCullMask = PlayerFigure.Layer }; // the lantern again, for what is right beside it
+    private float heroYaw;    // the body follows the view
+    private float torchIn, torchLean; // 0..1: drawn in because there is no room ahead; how the flame is blown aside
+    private Vector3 torchWas;
+    private readonly FastNoiseLite unrest = new() { Frequency = 1 };
+    private (Vector3 At, float Much) grab; // what the left hand holds on to
+    private Vector2 walkWay;  // x = right, y = forward
+    private Godot.Environment environment = null!;
+    private float statusIn;   // seconds until the text at the top is written again
+    private Node3D level = new(); // everything that belongs to the current maze
+    private MazeMesh maze = null!;
+    private Locks locks = null!;
+    private readonly HBoxContainer keyIcons = new() { Position = new Vector2(20, 76) }; // one per colour, dim until found
+    private Goal goal = null!;
+    private float wonTime = -1; // seconds since the player reached the goal; -1 = not yet
+    private const float WinSeconds = 1.9f;
+    private readonly Minimap minimap = new();
+    private HintPath hint = null!;
+    private List<Cell>? hintWay; // null = the hint is off
+
+    private GhostFigure? figure;      // null = no ghost in this maze
+    private GhostFigure? ghostFigure; // the same one for all mazes: it takes a moment to load
+    private float caughtTime = -1; // seconds since the ghost caught the player; -1 = not caught
+    private float caughtYaw;
+    private Vector3 caughtFrom;    // where the ghost stood
+    private const float LungeSeconds = 0.22f, CaughtSeconds = 1.4f;
+
+    // It sees you: for a moment it only stands there and screams (your chance to run), then it comes
+    private float spotted;         // seconds left of that moment
+    private float calmFor;         // seconds until it does that again
+    private const float SpottedSeconds = 0.9f, CalmSeconds = 8;
+    private float shake;           // of the camera; fades
+    private readonly ShaderMaterial lens = new() { Shader = GD.Load<Shader>("res://lens.gdshader") };
+    private Vector2 lastLook, sweep; // yaw and pitch of the last frame; how fast the view turns, in radians per second
+    private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
+    private readonly ColorRect lensScreen = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
+    private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
+    private readonly Label status = new() { Position = new Vector2(20, 16) }, message = new();
+    private readonly KeyCaps help = new(20), prompt = new(26); // all keys (an option); what the key for doors and wardrobes does here
+    private float hideTime = -1, dip, dim; // climbing in or out of a wardrobe; the head ducks; the lantern is turned down inside
+    private bool climbingIn;
+    private float pace = 1;    // how hard the steps shake the torch: 1 = walking
+    private Vector2 torchTilt; // to the right and forward
+    private (Vector3 Inside, Vector3 Front, float Yaw, MazeMesh.WardrobeDoors? Doors) hideout; // the wardrobe, or the place under a table (no doors)
+    private const float UnderTable = 0.26f, TableLook = 1.3f; // the eyes there; how far the view turns
+    private (Vector2 at, float yaw, float pitch) hideFrom;
+
+    /// <summary>
+    /// The player's hands are full: a key turns or they climb into a wardrobe.
+    /// </summary>
+    private bool Busy => locks.Busy || hideTime >= 0;
+    private float peer; // the head comes closer to the lock while the key turns
+    private readonly ColorRect black = new() { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private Options options = null!;
+    private Menu menu = null!;
+    private readonly CanvasLayer hud = new();
+    private readonly Label clock = new() { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -240, OffsetRight = -20, OffsetTop = 252, HorizontalAlignment = HorizontalAlignment.Center };
+    private double played; // seconds in this maze, without the pauses
+    private bool backdrop;     // behind the main menu: nobody plays, the view just hangs in a corridor
+    private float backdropYaw;
+
+    private string? mapFile;   // the own maze being played; null = a generated one or a test run
+    private List<Cell>? testMaze; // tried out from the level builder
+    private Editor editor = null!;
+    private bool InMenu => menu.Visible || editor.Visible;
+    private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
+    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{options["difficulty"]:0}";
+
+    private string? checkFolder;
+    private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
+    private int caught, shotAgo;
+    private int lastStep; // which of the step sounds
+    private float doorAt = -1;    // when the last door began to open
+    private bool keyShot, lockHolds, hintFollows = true;
+    private int hintsShown, goalShot, doorsOpened;
+    private readonly List<double> checkTimes = new(); // of every frame while walking, in ms
+    private bool ghostShot;
+
+    public override void _Ready()
+    {
+        checkFolder = Argument("check");
+        autopilot = checkFolder != null && Argument("menu") == null && new[] { "menu", "maps", "editor", "settings" }.All(c => Argument(c) == null);
+        Sounds.CreateBuses();
+
+        AddChild(new WorldEnvironment
+        {
+            Environment = environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = Colors.Black,
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.45f, 0.5f, 0.65f),
+                AmbientLightEnergy = Ambient,
+                TonemapMode = Godot.Environment.ToneMapper.Agx,
+                GlowEnabled = true,
+                SsaoEnabled = true,
+                VolumetricFogEnabled = true,
+                VolumetricFogDensity = 0.04f,
+                VolumetricFogLength = 14
+            }
+        });
+
+        AddChild(lantern);
+        AddChild(hero);
+        lantern.AddChild(heroLight);
+        AddChild(camera);
+        foreach (var player in new[] { steps, effects, ambience, heart, scare })
+            AddChild(player);
+        ambience.Stream = Sounds.Loop("room");
+        ambience.VolumeDb = -8;
+        ambience.Play();
+        heart.Stream = Sounds.Loop("heartbeat");
+        heart.VolumeDb = -80;
+        heart.Play();
+        AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { CeilingDb = -1 }); // loud, but never painful
+
+        lensScreen.Material = lens;
+        lensScreen.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var lensLayer = new CanvasLayer { Layer = 0 }; // below everything that is written on the screen
+        AddChild(lensLayer);
+        lensLayer.AddChild(lensScreen);
+        AddChild(hud);
+        black.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        message.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        message.HorizontalAlignment = HorizontalAlignment.Center;
+        message.VerticalAlignment = VerticalAlignment.Center;
+        message.AddThemeFontSizeOverride("font_size", 44);
+        foreach (var control in new Control[] { black, status, keyIcons, minimap, clock, message })
+            hud.AddChild(control);
+        foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter) })
+        {
+            var place = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; // keeps them in place whatever they say
+            place.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            place.AddThemeConstantOverride("margin_left", 20);
+            place.AddThemeConstantOverride("margin_right", 20);
+            place.AddThemeConstantOverride("margin_bottom", above);
+            (caps.SizeFlagsHorizontal, caps.SizeFlagsVertical) = (side, Control.SizeFlags.ShrinkEnd);
+            place.AddChild(caps);
+            hud.AddChild(place);
+        }
+
+        options = new Options(checkFolder == null ? Options.SettingsFile : null);
+        if (checkFolder != null)
+            options["vsync"] = 0; // measure what the PC can do
+        if (Argument("quality") is { } asked)
+            options["graphics"] = int.Parse(asked);
+        if (Argument("difficulty") is { } level)
+            options["difficulty"] = int.Parse(level);
+        ApplyOptions();
+        ApplyWindow();
+        options.Changed += changed =>
+        {
+            ApplyOptions();
+            if (changed is "fullscreen" or "size" or "screen")
+                ApplyWindow();
+        };
+
+        Editor.Folder = Path.Combine(checkFolder ?? OS.GetSystemDir(OS.SystemDir.Documents), checkFolder != null ? "maps" : "Labryothek");
+        try
+        {
+            Directory.CreateDirectory(Editor.Folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"No folder for own mazes: {e.Message}"); // the list stays empty
+        }
+        menu = new Menu(options);
+        menu.Start += () =>
+        {
+            NewMaze(test: testMaze);
+            Play();
+        };
+        menu.Again += () =>
+        {
+            NewMaze(mapFile, testMaze);
+            Play();
+        };
+        menu.Continue += Play;
+        menu.ToMain += () =>
+        {
+            bool tested = testMaze != null;
+            ShowMainMenu();
+            if (tested)
+                menu.Visible = !(editor.Visible = true);
+        };
+        menu.Build += () => menu.Visible = !(editor.Visible = true);
+        menu.Quit += () => GetTree().Quit();
+        foreach (var control in hud.GetChildren().OfType<Control>())
+            control.Theme = menu.Theme;
+        var menuLayer = new CanvasLayer();
+        AddChild(menuLayer);
+        menuLayer.AddChild(menu);
+        editor = new Editor(checkFolder == null ? ProjectSettings.GlobalizePath("user://draft.json") : null, menu.Theme);
+        editor.Leave += () =>
+        {
+            editor.Visible = false;
+            menu.Open(Menu.Page.Main);
+        };
+        editor.Play += maze =>
+        {
+            NewMaze(test: maze);
+            Play();
+        };
+        menuLayer.AddChild(editor);
+        editor.VisibilityChanged += () =>
+        {
+            if (editor.Visible)
+                editor.View.Enter(environment);
+            else
+            {
+                editor.View.Visible = false;
+                camera.MakeCurrent();
+            }
+        };
+
+        Input.JoyConnectionChanged += (_, connected) =>
+        {
+            if (!connected && Controls.UsingPad && !InMenu && wonTime < 0)
+                Pause();
+        };
+
+        if (autopilot)
+        {
+            NewMaze();
+            Play();
+            return;
+        }
+        ShowMainMenu();
+        if (Argument("maps") != null)
+            CheckMaps();
+        else if (Argument("editor") != null)
+            CheckEditor();
+        else if (Argument("settings") != null)
+            CheckSettings();
+        else if (checkFolder != null)
+            CheckMenu();
+    }
+
+    private void Play()
+    {
+        menu.Visible = editor.Visible = false;
+        hud.Visible = true;
+        if (checkFolder == null) // the check never takes the mouse
+            Input.MouseMode = Input.MouseModeEnum.Captured;
+    }
+
+    private void Pause() => OpenMenu(Menu.Page.Pause);
+
+    private void OpenMenu(Menu.Page page)
+    {
+        hud.Visible = false;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        menu.Open(page);
+    }
+
+    /// <summary>
+    /// The main menu, in front of the longest corridor of a new maze.
+    /// </summary>
+    private void ShowMainMenu()
+    {
+        NewMaze();
+        backdrop = true;
+        int longest = 0;
+        foreach (var cell in game.Map.Where(game.IsPassable))
+            foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+            {
+                int length = 0;
+                while (cells.TryGetValue((cell.X + (length + 1) * dx, cell.Y + (length + 1) * dy), out var next) && game.IsPassable(next))
+                    length++;
+                if (length > longest)
+                    (longest, x, z, backdropYaw) = (length, cell.X + 0.5f, cell.Y + 0.5f, Mathf.Atan2(dx, -dy));
+            }
+        OpenMenu(Menu.Page.Main);
+    }
+
+    /// <summary>
+    /// The view sways a little, and far down the corridor something listens.
+    /// </summary>
+    private void AnimateBackdrop(float dt)
+    {
+        yaw = backdropYaw - 0.22f + 0.05f * Mathf.Sin(time * 0.3f); // the corridor lies beside the menu
+        // The player's figure stands to the right, half turned to the viewer
+        var turn = new Basis(Vector3.Up, -backdropYaw);
+        hero.Visible = true;
+        hero.FirstPerson = false;
+        (hero.Position, hero.Rotation) = (new Vector3(x, 0, z) + turn * new Vector3(0.24f, 0, -1.25f), new Vector3(0, -backdropYaw + Mathf.Pi - 0.45f, 0));
+        hero.Animate(dt, null, 0, 0, 0, 0, false, Vector2.Zero);
+        if (figure == null)
+            return;
+        figure.Visible = true;
+        figure.Animate(dt, new Vector3(x, 0, z) + turn * new Vector3(-0.2f, 0, -2.1f), backdropYaw + Mathf.Pi, GhostMood.Listening);
+    }
+
+    /// <summary>
+    /// Everything but the window: that one only when it was asked for, so a window the player dragged stays as it is.
+    /// </summary>
+    private void ApplyOptions()
+    {
+        Controls.Apply(options);
+
+        environment.AdjustmentEnabled = options["brightness"] != 1 || options["contrast"] != 1 || options["saturation"] != 1;
+        environment.AdjustmentBrightness = options["brightness"];
+        environment.AdjustmentContrast = options["contrast"];
+        environment.AdjustmentSaturation = options["saturation"];
+        var vsync = options["vsync"] switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
+        if (DisplayServer.WindowGetVsyncMode() != vsync)
+            DisplayServer.WindowSetVsyncMode(vsync);
+        Engine.MaxFps = Options.FpsLimits[(int)options["fpslimit"]];
+
+        lens.SetShaderParameter("film", options["film"]);
+        lens.SetShaderParameter("gamma", options["gamma"]);
+        environment.VolumetricFogEnabled = options["fog"] > 0;
+        environment.SsaoEnabled = options["ssao"] > 0;
+        environment.GlowEnabled = options["glow"] > 0;
+        int shadows = (int)options["shadows"], smooth = (int)options["aa"];
+        lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
+        RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
+        {
+            0 => RenderingServer.ShadowQuality.Hard, 1 => RenderingServer.ShadowQuality.SoftLow,
+            2 => RenderingServer.ShadowQuality.SoftMedium, _ => RenderingServer.ShadowQuality.SoftHigh
+        });
+        var view = GetViewport();
+        view.ScreenSpaceAA = smooth == 1 ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
+        view.Msaa3D = smooth switch { 2 => Viewport.Msaa.Msaa2X, 3 => Viewport.Msaa.Msaa4X, 4 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+        view.Scaling3DMode = options["scale"] < 1 ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
+        view.Scaling3DScale = options["scale"];
+
+        foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface") })
+            AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
+        string device = options.Text("audio", "device") ?? "Default";
+        if (!AudioServer.GetOutputDeviceList().Contains(device)) // unplugged
+            device = "Default";
+        if (AudioServer.OutputDevice != device)
+            AudioServer.OutputDevice = device;
+
+        minimap.Visible = options["minimap"] > 0;
+        clock.Visible = options["clock"] > 0;
+        foreach (var lighter in lighters)
+            lighter.Visible = BurnsDown;
+        statusIn = 0;
+    }
+
+    private void ApplyWindow()
+    {
+        int screen = (int)options["screen"];
+        if (screen < 0 || screen >= DisplayServer.GetScreenCount())
+            screen = DisplayServer.GetPrimaryScreen();
+        if (DisplayServer.WindowGetCurrentScreen() != screen)
+            DisplayServer.WindowSetCurrentScreen(screen);
+
+        var mode = options["fullscreen"] switch { 0 => DisplayServer.WindowMode.Windowed, 1 => DisplayServer.WindowMode.Fullscreen, _ => DisplayServer.WindowMode.ExclusiveFullscreen };
+        if (DisplayServer.WindowGetMode() != mode)
+            DisplayServer.WindowSetMode(mode);
+        if (mode != DisplayServer.WindowMode.Windowed)
+            return;
+        var room = DisplayServer.ScreenGetUsableRect(screen);
+        var size = Options.Sizes[(int)options["size"]].Min(room.Size);
+        if (DisplayServer.WindowGetSize() == size)
+            return;
+        DisplayServer.WindowSetSize(size);
+        DisplayServer.WindowSetPosition(room.Position + (room.Size - size) / 2);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut || what == NotificationApplicationFocusIn)
+            AudioServer.SetBusMute(0, what == NotificationApplicationFocusOut && options?["mute"] > 0);
+    }
+
+    /// <param name="strength">0 to 1.</param>
+    private void Rumble(float strength, float seconds)
+    {
+        if (Controls.UsingPad && options["vibration"] > 0)
+            foreach (int pad in Input.GetConnectedJoypads())
+                Input.StartJoyVibration(pad, strength * options["vibration"], strength * strength * options["vibration"], seconds);
+    }
+
+    private static string? Argument(string name) =>
+        OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith($"--{name}="))?[(name.Length + 3)..];
+
+    /// <param name="map">The file of a maze; null = whatever is chosen in the menu.</param>
+    /// <param name="test">A maze from the level builder to try out instead.</param>
+    private void NewMaze(string? map = null, List<Cell>? test = null)
+    {
+        var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
+        int difficulty = (int)options["difficulty"];
+        var (size, keys) = Difficulties[difficulty];
+        testMaze = test;
+        menu.Testing = test != null;
+        mapFile = test != null ? null : map ?? (options["own"] > 0 ? menu.OwnFile : null);
+        // A file that got lost or damaged since it was chosen: a generated maze instead
+        var chosen = test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
+        if (chosen == null)
+            mapFile = null;
+        game = new GameLogic(chosen ?? MazeGenerator.Generate(size, random, locks: keys, halls: MazeGenerator.HallsFor(size)), furnished: true) { UnlockByHand = true };
+        cells = game.Map.ToDictionary(c => (c.X, c.Y));
+        game.Ghost = options["ghost"] > 0 ? Ghost.Create(game, random) : null;
+        backdrop = sneaking = sprinting = false;
+        played = 0;
+
+        level.QueueFree();
+        level = new Node3D();
+        AddChild(level);
+        maze = new MazeMesh(game, cells, level);
+        locks = new Locks(game);
+        level.AddChild(locks);
+        locks.DoorOpens += place =>
+        {
+            effects.Play("door_open");
+            Rumble(0.3f, 0.2f);
+            ShowHint(hintWay != null); // the map shows the open door
+            game.Ghost?.Hear(place.X, place.Z, Ghost.DoorNoise);
+        };
+        locks.KeyTurns += () => effects.Play("door_unlock");
+        game.KeyCollected += color =>
+        {
+            locks.Take(color);
+            keyIcons.GetNode<Control>(color.ToString()).Modulate = Colors.White;
+            effects.Play("key_found");
+            game.Ghost?.Hear(x, z, Ghost.KeyNoise);
+            Say($"You found the {ColorName(color)} key");
+            ShowHint(false); // it led here and is used up; H shows the next part
+        };
+        foreach (var icon in keyIcons.GetChildren())
+        {
+            keyIcons.RemoveChild(icon);
+            icon.QueueFree();
+        }
+        foreach (var color in game.Map.Where(c => c.Type == CellType.Key).Select(c => c.KeyColor).Distinct().Order())
+            keyIcons.AddChild(new TextureRect
+            {
+                Name = color.ToString(), Texture = Picture($"key_{ColorName(color)}"), CustomMinimumSize = new Vector2(76, 76),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Modulate = new Color(1, 1, 1, 0.2f)
+            });
+
+        var end = game.Map.First(c => c.Type == CellType.End);
+        goal = new Goal { Position = new Vector3(end.X + 0.5f, 0, end.Y + 0.5f) };
+        level.AddChild(goal);
+        wonTime = -1;
+
+        hint = new HintPath();
+        level.AddChild(hint);
+        ShowHint(false);
+
+        CreateGhost();
+        PutPlayerAtStart();
+        LayLighters();
+        Say(game.Map.Any(c => c.Type == CellType.Door) ? "Find the golden book. Its doors need a key." : "Find the golden book.");
+    }
+
+    /// <summary>
+    /// Shows the way from the player to the next key or the goal, on the floor and on the minimap, or hides it.
+    /// </summary>
+    private void ShowHint(bool on)
+    {
+        hintWay = on ? game.GetPathToGoal() : null;
+        hint.Lay(game.Player, hintWay);
+        minimap.Paint(game, hintWay);
+    }
+
+    private static string ColorName(KeyColor color) => color.ToString().ToLowerInvariant();
+
+    private static Texture2D Picture(string name) => ImageTexture.CreateFromImage(Sounds.Picture(name));
+
+    private void PutPlayerAtStart()
+    {
+        (x, z) = (game.Player.X + 0.5f, game.Player.Y + 0.5f);
+        pitch = lean = dip = 0;
+        hideTime = -1;
+        foreach (var wardrobe in maze.Wardrobes.Values)
+            wardrobe.Doors.Open = false;
+        // Look down an open corridor, not at a wall
+        yaw = new[] { 0, 1, 2, 3 }.FirstOrDefault(d => Walkable(x + new[] { 0, 1, 0, -1 }[d], z + new[] { -1, 0, 1, 0 }[d])) * Mathf.Pi / 2;
+    }
+
+    public override void _ExitTree()
+    {
+        if (ghostFigure?.GetParent() == null)
+            ghostFigure?.Free();
+    }
+
+    private void CreateGhost()
+    {
+        figure = null;
+        caughtTime = -1;
+        if (ghostFigure?.GetParent() != null)
+            RemoveChild(ghostFigure); // silent, too
+        if (game.Ghost is not { } ghost)
+            return;
+
+        if (ghostFigure == null)
+        {
+            ghostFigure = new GhostFigure();
+            ghostFigure.Stepped += strength =>
+            {
+                strength *= Mathf.Clamp(1 - Distance(ghostFigure) / 6, 0, 1);
+                shake = Math.Max(shake, strength);
+                if (strength > 0.05f)
+                    Rumble(strength * 0.5f, 0.1f);
+            };
+        }
+        figure = ghostFigure;
+        figure.Forget();
+        spotted = calmFor = 0;
+        AddChild(figure);
+
+        ghost.MoodChanged += mood =>
+        {
+            if (mood != GhostMood.Hunting || calmFor > 0)
+                return;
+            spotted = SpottedSeconds;
+            calmFor = SpottedSeconds + CalmSeconds;
+            figure.Scream(SpottedSeconds);
+            Rumble(0.6f, 0.4f);
+            shake = 1;
+        };
+    }
+
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (wonTime >= 0)
+            return; // nothing interrupts that
+        if (input is InputEventMouseMotion motion && !InMenu && !Busy && Input.MouseMode == Input.MouseModeEnum.Captured)
+        {
+            Look(motion.Relative * MouseSensitivity * options["mouse"], options["invertmouse"] > 0);
+            return;
+        }
+        if (!Controls.Fresh)
+            return;
+        bool escape = input is InputEventKey { PhysicalKeycode: Key.Escape }; // always works, whatever the other keys are
+        if (input.IsActionPressed("fullscreen"))
+        {
+            options["fullscreen"] = options["fullscreen"] > 0 ? 0 : 1;
+            menu.Refresh();
+        }
+        else if (InMenu)
+        {
+            bool back = escape || input is InputEventJoypadButton { ButtonIndex: JoyButton.B };
+            if (editor.Visible && back)
+                editor.EmitLeave();
+            else if (menu.Visible && (back || input.IsActionPressed("pause")))
+                menu.Back();
+        }
+        else if (escape || input.IsActionPressed("pause"))
+            Pause();
+        else if (input.IsActionPressed("new_maze"))
+            NewMaze(test: testMaze);
+        else if (input.IsActionPressed("hide"))
+            Interact();
+        else if (input.IsActionPressed("hint"))
+            ShowHint(hintWay == null);
+        else if (input.IsActionPressed("graphics"))
+        {
+            options.Preset = (options.Preset + 1) % 3;
+            Say($"Graphics: {Menu.Presets[options.Preset]}");
+        }
+    }
+
+    private void Look(Vector2 turn, bool inverted)
+    {
+        yaw += turn.X;
+        float most = MaxPitch;
+        if (game.PlayerHidden)
+        {
+            float aside = hideout.Doors == null ? TableLook : WardrobeLook;
+            yaw = hideout.Yaw + Mathf.Clamp(Mathf.AngleDifference(hideout.Yaw, yaw), -aside, aside);
+            most = hideout.Doors == null ? 0.3f : WardrobeLook;
+        }
+        pitch = Mathf.Clamp(pitch - (inverted ? -turn.Y : turn.Y), -most, most);
+    }
+
+    public override void _Process(double delta)
+    {
+        bool playing = !InMenu; // the world stands still in the pause menu
+        float dt = (float)Math.Min(delta, 0.1);
+        if (backdrop)
+        {
+            time += dt;
+            AnimateBackdrop(dt);
+        }
+        else if (playing)
+        {
+            time += dt;
+            if (wonTime < 0)
+                played += delta;
+            locks.Animate(dt);
+            maze.SwingDoors(dt);
+            UpdateLean(caughtTime >= 0 || wonTime >= 0 || Busy || game.PlayerHidden ? 0 : Input.GetAxis("lean_left", "lean_right"), dt);
+            if (caughtTime < 0 && wonTime < 0 && !autopilot && !Busy)
+            {
+                var stick = Input.GetVector("look_left", "look_right", "look_up", "look_down");
+                Look(stick * stick.Length() * PadSpeed * options["padlook"] * dt, options["invertpad"] > 0); // finer near the middle
+            }
+            if (wonTime >= 0)
+                AnimateWin(dt);
+            else if (caughtTime >= 0)
+                AnimateCaught(dt);
+            else if (locks.Busy)
+                FaceLock(dt);
+            else if (hideTime >= 0)
+                AnimateHide(dt);
+            else if (autopilot)
+                MoveByItself(dt, delta);
+            else if (!game.PlayerHidden)
+                MoveByKeys(dt);
+            if (caughtTime < 0 && wonTime < 0 && (!autopilot || time > PoseSeconds))
+                UpdateGhost(dt);
+            if (caughtTime < 0 && wonTime < 0)
+                BurnTorch(dt);
+        }
+
+        crouch = Mathf.Lerp(crouch, sneaking ? 1 : 0, Math.Min(1, 8 * dt));
+        float lift = options["headbob"] * bob * 0.04f * Mathf.Abs(Mathf.Sin(stepPhase));
+        float leaning = lean / LeanDistance; // -1..1
+        camera.Position = new Vector3(Head.X, EyeHeight - CrouchDrop * crouch - LeanDrop * Mathf.Abs(leaning) + lift - dip, Head.Y);
+        peer = Mathf.Lerp(peer, locks.Busy ? 0.24f : 0, Math.Min(1, 6 * dt));
+        camera.Position += new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * peer;
+        // In its grip the view shakes and narrows
+        float grip = Mathf.Clamp(caughtTime / LungeSeconds, 0, 1);
+        // Nobody stands like a statue: the head drifts and breathes, less while it bobs anyway
+        float alive = options["headbob"] * (1 - 0.6f * bob) * (1 - grip);
+        float Drift(float pace) => 0.6f * Mathf.Sin(time * pace) + 0.4f * Mathf.Sin(time * pace * 1.73f + 1);
+        camera.Position += alive * new Vector3(0.007f * Drift(0.61f) * Mathf.Cos(yaw), 0.006f * Mathf.Sin(time * 1.5f), 0.007f * Drift(0.61f) * Mathf.Sin(yaw));
+        var sway = alive * new Vector3(0.011f * Drift(0.83f), 0.015f * Drift(0.52f), 0.006f * Drift(0.43f));
+        shake = Mathf.MoveToward(shake, 0, dt * 1.6f);
+        float jolt = Math.Max(grip, shake * 0.45f) * options["shake"];
+        camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway;
+        FilmTurning((float)delta);
+        // Held to the right, so corners throw visible shadows, and ahead of the body
+        if (backdrop)
+            lantern.Position = hero.Transform * hero.Torch.Fire;
+        else
+        {
+            lantern.Position = TorchPlace(dt);
+            MoveHero(dt);
+        }
+        camera.Fov = options["view"] - 17 * grip;
+        dim = Mathf.Lerp(dim, game.PlayerHidden || climbingIn && hideTime > 1.3f ? 0.75f : 0, Math.Min(1, 6 * dt));
+        lantern.LightEnergy = (1 - dim) * 1.5f * TorchLight();
+        lantern.LightEnergy *= 1 - 0.75f * grip;
+        heroLight.LightEnergy = lantern.LightEnergy * 0.45f;
+        SeeInTheDark(dt);
+        // The flame fears the ghost: the closer it is, the more often it almost goes out
+        float dread = 0;
+        if (figure != null)
+        {
+            float near = Mathf.Clamp(1 - Distance(figure) / 5, 0, 1);
+            bool hunted = game.Ghost?.Mood == GhostMood.Hunting;
+            dread = Math.Max(grip, Math.Max(spotted > 0 ? 0.7f : 0, near * (hunted ? 0.8f : 0.25f)));
+            heart.VolumeDb = Mathf.LinearToDb(Math.Max(0.0001f, playing && grip == 0 ? Mathf.Clamp(1.4f * near + (hunted ? 0.3f : 0), 0, 1) : 0));
+            heart.PitchScale = 1 + 0.6f * dread;
+            lantern.LightEnergy *= 1 - 0.75f * Math.Max(near, spotted > 0 ? 1 : 0) * Mathf.SmoothStep(0.3f, 0.9f, Mathf.Sin(time * 13) * Mathf.Sin(time * 5.1f) + 0.4f * Mathf.Sin(time * 31));
+        }
+
+        var blown = (lantern.Position - torchWas) / Math.Max(dt, 0.0001f);
+        torchWas = lantern.Position;
+        torchLean = Mathf.Lerp(torchLean, Mathf.Clamp(-0.3f * blown.Dot(camera.Basis.X), -0.8f, 0.8f), 1 - Mathf.Exp(-9 * dt));
+        hero.Burn(lantern.LightEnergy / 1.6f, torchLean);
+        lantern.LightEnergy += Ember * eyes; // glows on without a flame
+        lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
+
+        if (playing)
+            maze.Decor.Animate(dt, new Vector3(x, 0, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), figure?.Position, InSight);
+
+        dread *= options["fear"];
+        lens.SetShaderParameter("amount", hud.Visible ? dread : 0);
+        lensScreen.Visible = dread > 0.02f || options["film"] > 0 || options["blur"] > 0 || options["gamma"] != 1;
+
+        goal.Animate(dt, new Vector3(x, 0, z));
+        maze.UpdateShadows(x, z);
+        minimap.Follow(x, z, yaw);
+
+        statusIn -= dt;
+        if (statusIn <= 0)
+        {
+            statusIn = 0.25f;
+            clock.Text = Menu.Time(played)[..^3]; // whole seconds
+            status.Text = options["fps"] > 0 ? $"{Engine.GetFramesPerSecond()} FPS" : "";
+            help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
+        }
+        ShowPrompt();
+        black.Color = black.Color with { A = Mathf.MoveToward(black.Color.A, 0, dt) };
+        message.Modulate = message.Modulate with { A = Mathf.MoveToward(message.Modulate.A, 0, dt * 0.5f) };
+    }
+
+    /// <summary>
+    /// The body below the eyes: turns along when the view goes far to the side or the player walks.
+    /// </summary>
+    private void MoveHero(float dt)
+    {
+        if (hideTime < 0 && relight < 0)
+            grab.Much = Mathf.MoveToward(grab.Much, 0, 5 * dt);
+        float down = Mathf.Clamp(-pitch / MaxPitch, 0, 1);
+        float off = Mathf.AngleDifference(heroYaw, yaw), most = 0.45f * (1 - Math.Max(bob, down));
+        if (Mathf.Abs(off) > most)
+            heroYaw = Mathf.LerpAngle(heroYaw, yaw - Mathf.Sign(off) * most, Mathf.Abs(off) > 1.6f ? 1 : 1 - Mathf.Exp(-12 * dt));
+        hero.Visible = !game.PlayerHidden && dip < 0.2f; // on all fours there is nothing to see of it
+        hero.FirstPerson = true;
+        // Looking down the head comes forward over the chest: otherwise there would be nothing but chest
+        (hero.Position, hero.Rotation) = (new Vector3(x, 0, z), new Vector3(0, -heroYaw, 0));
+        var inside = hero.Transform.AffineInverse();
+        hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y));
+        hero.Reach = (inside * grab.At, grab.Much);
+        var eyes = inside * camera.Position + new Vector3(0, 0, 0.03f + 0.12f * down + 0.03f * crouch);
+        hero.Animate(dt, eyes, crouch, lean / LeanDistance, stepPhase, bob, sprinting, walkWay);
+    }
+
+    /// <summary>
+    /// How bright the fire of the torch is, around 1: never still, and now and then a draught gets it.
+    /// </summary>
+    private float Flicker(float time) => Math.Max(0.4f, 1 + 0.5f * unrest.GetNoise1D(time * 2.4f) + 0.42f * unrest.GetNoise1D(time * 8 + 300))
+                             * (1 - 0.45f * Mathf.SmoothStep(0.35f, 0.65f, unrest.GetNoise1D(time * 0.8f + 700)));
+
+    /// <summary>
+    /// The torch is held out to the right, so corners throw visible shadows. Where there is no room it is drawn in at once,
+    /// at most to within HeadRadius, and held out again softly.
+    /// </summary>
+    private Vector3 TorchPlace(float dt)
+    {
+        var turn = new Basis(Vector3.Up, -yaw) * LeanTilt; // the arm bends over with the body
+        Vector3 At(float drawn) => camera.Position + turn * new Vector3(0.21f, -0.1f, -0.31f).Lerp(new Vector3(0.22f, -0.18f, -0.11f), drawn);
+        float need = 0, was = torchIn;
+        while (need < 1 && !Free(At(need).X, At(need).Z, 0.07f))
+            need = Math.Min(1, need + 0.1f);
+        torchIn = Math.Max(need, Mathf.Lerp(torchIn, need, Math.Min(1, 6 * dt)));
+        if (game.PlayerHidden || hideTime >= 0 && (climbingIn ? hideTime > 0.6f : hideTime < 0.7f)) // no room in the wardrobe
+            torchIn = Mathf.MoveToward(was, 1, 5 * dt);
+        // The arm swings with the steps: once to and fro for two of them, and down with each
+        pace = Mathf.Lerp(pace, sprinting ? 2.6f : sneaking ? 0.4f : 1, 1 - Mathf.Exp(-7 * dt));
+        float much = pace * bob * (1 - torchIn), swing = Mathf.Sin(stepPhase + 0.5f);
+        torchTilt = much * new Vector2(0.1f * Mathf.Sin(stepPhase), 0.13f * swing);
+        return At(torchIn) + turn * (much * new Vector3(0.012f * Mathf.Sin(stepPhase), 0.013f * Mathf.Cos(2 * stepPhase), -0.02f * swing));
+    }
+
+    private Basis LeanTilt => new(Vector3.Back, -LeanRoll * lean / LeanDistance);
+
+    /// <summary>
+    /// Turning the view smears the picture, as much at 60 frames per second as at 500.
+    /// </summary>
+    private void FilmTurning(float dt)
+    {
+        var turned = new Vector2(Mathf.AngleDifference(lastLook.X, yaw), pitch - lastLook.Y);
+        lastLook = new Vector2(yaw, pitch);
+        if (dt <= 0 || turned.Length() > 0.6f) // put somewhere else, not turned
+            turned = Vector2.Zero;
+        sweep = sweep.Lerp(turned / Math.Max(dt, 0.0001f), 1 - Mathf.Exp(-30 * dt)); // the mouse reports less often than there are frames
+        float high = Mathf.DegToRad(camera.Fov), wide = high * GetViewport().GetVisibleRect().Size.Aspect();
+        lens.SetShaderParameter("sweep", (new Vector2(sweep.X / wide, sweep.Y / high) * Shutter * options["blur"]).LimitLength(0.05f));
+    }
+
+    /// <summary>
+    /// Leaning: the head eases sideways, as far as it can without going into a wall.
+    /// </summary>
+    private void UpdateLean(float direction, float dt)
+    {
+        bool HeadFree(float offset) => Free(x + Mathf.Cos(yaw) * offset, z + Mathf.Sin(yaw) * offset, HeadRadius);
+
+        float target = direction * LeanDistance;
+        while (target != 0 && !HeadFree(target))
+            target = Mathf.MoveToward(target, 0, 0.02f);
+        lean = Mathf.Lerp(lean, target, Math.Min(1, 10 * dt));
+        if (!HeadFree(lean))
+            lean = target; // walked up to a wall while leaning: the head stays out of it
+    }
+
+    private void MoveByKeys(float dt)
+    {
+        var walk = Input.GetVector("left", "right", "back", "forward"); // a stick also in between
+        // Held down, or switched on and off
+        bool Held(string action, string toggle, bool now) => options[toggle] > 0 ? now != Input.IsActionJustPressed(action) : Input.IsActionPressed(action);
+        sneaking = Held("sneak", "sneaktoggle", sneaking);
+        sprinting = Held("sprint", "sprinttoggle", sprinting) && walk.Y > 0.3f && !sneaking;
+        Move(walk.Y, walk.X, sprinting, dt);
+    }
+
+    private void Move(float forward, float strafe, bool sprinting, float dt)
+    {
+        bob = Mathf.Lerp(bob, forward == 0 && strafe == 0 ? 0 : 1, Math.Min(1, 6 * dt));
+        walkWay = new Vector2(strafe, forward);
+        if (forward == 0 && strafe == 0)
+        {
+            wasBlocked = false;
+            return;
+        }
+
+        float speed = WalkSpeed * (sprinting ? SprintFactor : sneaking ? SneakFactor : 1);
+        var walk = new Vector2(strafe, -forward).LimitLength();
+        var step = walk.Rotated(yaw) * speed * dt; // x, z
+
+        // Each axis on its own, so the player slides along walls
+        float oldX = x, oldZ = z;
+        if (Free(x + step.X, z)) x += step.X;
+        if (Free(x, z + step.Y)) z += step.Y;
+        bool blocked = x == oldX && z == oldZ;
+        if (blocked && !wasBlocked)
+        {
+            effects.Play("bump");
+            game.Ghost?.Hear(x, z, Ghost.BumpNoise);
+        }
+        wasBlocked = blocked;
+
+        // Against a locked door, also when sliding along it: say which key it needs, once per try
+        var ahead = new Vector2(x, z) + step.Normalized() * 0.6f;
+        bool locked = cells.TryGetValue(((int)ahead.X, (int)ahead.Y), out var door) && door.Type == CellType.Door && !game.IsPassable(door);
+        if (locked && !wasLocked && !game.HasKey(door!.KeyColor))
+            SayLocked(door);
+        wasLocked = locked;
+        if (blocked)
+            return;
+
+        int before = (int)(stepPhase / Mathf.Pi);
+        stepPhase += Mathf.Pi * (sprinting ? 3 : sneaking ? 1.4f : 2) * walk.Length() * dt;
+        if ((int)(stepPhase / Mathf.Pi) != before)
+        {
+            lastStep = (lastStep + GD.RandRange(1, 4)) % 5; // never the same twice in a row
+            steps.PitchScale = (float)GD.RandRange(0.95, 1.05);
+            steps.Play($"step_{(sprinting ? "run" : sneaking ? "sneak" : "walk")}{lastStep + 1}");
+            game.Ghost?.Hear(x, z, sprinting ? Ghost.SprintNoise : sneaking ? Ghost.SneakNoise : Ghost.WalkNoise);
+        }
+
+        var cell = (x: (int)x, y: (int)z);
+        if (cell == (game.Player.X, game.Player.Y))
+            return;
+        bool goalReached = game.MovePlayerTo(cell.x, cell.y); // picks up a key lying there
+        if (hintWay != null)
+            ShowHint(true); // the hint follows the player
+        if (!goalReached)
+            return;
+
+        // The goal
+        if (autopilot)
+        {
+            FinishCheck(true);
+            return;
+        }
+        wonTime = 0;
+        goal.Found();
+        Rumble(0.4f, 0.8f);
+    }
+
+    /// <summary>
+    /// The player looks at the book while it bursts into light; behind the flash the victory screen appears.
+    /// </summary>
+    private void AnimateWin(float dt)
+    {
+        wonTime += dt;
+        var way = goal.Eye - camera.Position;
+        float follow = Math.Min(1, 6 * dt);
+        yaw = Mathf.LerpAngle(yaw, Mathf.Atan2(way.X, -way.Z), follow);
+        pitch = Mathf.Lerp(pitch, Mathf.Atan2(way.Y, new Vector2(way.X, way.Z).Length()), follow);
+        bob = Mathf.Lerp(bob, 0, follow);
+        float progress = wonTime / WinSeconds;
+        black.Color = new Color(1, 0.86f, 0.55f, 0.95f * Mathf.SmoothStep(0.6f, 0.95f, progress));
+        if (progress < 1)
+            return;
+
+        wonTime = -1;
+        effects.Play("victory");
+        hud.Visible = false;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        menu.OpenVictory(MapName, played, testMaze == null ? options.RecordTime(RecordName, played) : null);
+    }
+
+    private bool Walkable(float atX, float atZ) =>
+        cells.TryGetValue(((int)atX, (int)atZ), out var cell) && game.IsPassable(cell)
+        && !(maze.Wardrobes.TryGetValue(((int)atX, (int)atZ), out var wardrobe) && wardrobe.Area.HasPoint(new Vector2(atX, atZ)));
+
+    /// <summary>
+    /// The closed door the player stands at and looks at, or null.
+    /// </summary>
+    private Cell? DoorAhead()
+    {
+        if (game.PlayerHidden)
+            return null;
+        foreach (float far in new[] { 0.5f, 0.8f, 1.1f, 1.3f })
+            if (!cells.TryGetValue(((int)(x + Mathf.Sin(yaw) * far), (int)(z - Mathf.Cos(yaw) * far)), out var cell) || !game.IsPassable(cell))
+                return cell?.Type == CellType.Door ? cell : null; // the first thing in the way
+        return null;
+    }
+
+    /// <summary>
+    /// Says what the key for doors and wardrobes would do here.
+    /// </summary>
+    private void ShowPrompt()
+    {
+        var keys = new[] { Controls.Name(options, "hide", Controls.UsingPad) };
+        if (caughtTime >= 0 || wonTime >= 0 || Busy || relight >= 0)
+            prompt.Show();
+        else if (game.PlayerHidden)
+            prompt.Show((keys, hideout.Doors == null ? "Crawl out" : "Leave the wardrobe"));
+        else if (DoorAhead() is { } door)
+            prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
+        else if (maze.Wardrobes.ContainsKey((game.Player.X, game.Player.Y)))
+            prompt.Show((keys, "Hide in the wardrobe"));
+        else if (TableAhead() != null)
+            prompt.Show((keys, "Hide under the table"));
+        else if (LighterNear() != null)
+            prompt.Show((keys, "Light the torch"));
+        else
+            prompt.Show();
+    }
+
+    private void Interact()
+    {
+        if (caughtTime >= 0 || Busy || relight >= 0)
+            return;
+        if (DoorAhead() is not { } door)
+            ToggleHide();
+        else if (game.HasKey(door.KeyColor))
+        {
+            message.Text = ""; // it would cover the lock
+            locks.Unlock(door, new Vector3(x, 0, z));
+        }
+        else
+            SayLocked(door);
+    }
+
+    private void SayLocked(Cell door)
+    {
+        effects.Play("door_locked");
+        Say($"Locked. It needs the {ColorName(door.KeyColor)} key.");
+    }
+
+    /// <summary>
+    /// While the key turns, the player stands in front of the lock and looks at it. The ghost does not wait.
+    /// </summary>
+    private void FaceLock(float dt)
+    {
+        float follow = Math.Min(1, 7 * dt);
+        var (spot, way) = (locks.Spot, locks.Keyhole - camera.Position);
+        (x, z) = (Mathf.Lerp(x, spot.X, follow), Mathf.Lerp(z, spot.Z, follow));
+        yaw = Mathf.LerpAngle(yaw, Mathf.Atan2(way.X, -way.Z), follow);
+        pitch = Mathf.Lerp(pitch, Mathf.Atan2(way.Y, new Vector2(way.X, way.Z).Length()), follow);
+        bob = Mathf.Lerp(bob, 0, follow);
+    }
+
+    /// <summary>
+    /// The table the player stands at and looks at.
+    /// </summary>
+    private (Vector3 Inside, Vector3 Front, float Yaw, MazeMesh.WardrobeDoors? Doors)? TableAhead()
+    {
+        foreach (var way in new[] { Vector2I.Up, Vector2I.Right, Vector2I.Down, Vector2I.Left })
+            if (game.Furniture.TryGetValue((game.Player.X + way.X, game.Player.Y + way.Y), out var piece) && piece == Furniture.Table
+                && new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw)).Dot(way) > 0.6f)
+            {
+                var back = new Vector3(-way.X, 0, -way.Y);
+                var middle = new Vector3(game.Player.X + way.X + 0.5f, 0, game.Player.Y + way.Y + 0.5f);
+                return (middle - back * 0.08f, middle + back * 0.8f, Mathf.Atan2(back.X, -back.Z), null);
+            }
+        return null;
+    }
+
+    /// <summary>
+    /// F at a wardrobe or a table: starts to climb in or out.
+    /// </summary>
+    private void ToggleHide()
+    {
+        if (!game.PlayerHidden)
+        {
+            if (maze.Wardrobes.TryGetValue((game.Player.X, game.Player.Y), out var wardrobe))
+                hideout = (wardrobe.Inside, wardrobe.Front, wardrobe.Yaw, wardrobe.Doors);
+            else if (TableAhead() is { } table)
+                hideout = table;
+            else
+            {
+                if (LighterNear() is { } lighter)
+                    TakeLighter(lighter);
+                return;
+            }
+        }
+        hideTime = 0;
+        hideFrom = (new Vector2(x, z), yaw, pitch);
+        climbingIn = !game.PlayerHidden;
+        game.LeaveHiding(); // seen until the doors are shut
+    }
+
+    private void SwingWardrobe(MazeMesh.WardrobeDoors doors, bool open)
+    {
+        if (doors.Open == open)
+            return;
+        doors.Open = open;
+        effects.Play(open ? "wardrobe_open" : "wardrobe_close");
+    }
+
+    /// <summary>
+    /// In: the hand takes the knob and pulls the doors open, the player steps in, turns round and pulls them shut; only then
+    /// the core hides them from a ghost that is not hunting. Out: the hand pushes them open, a step forward, and they fall shut.
+    /// </summary>
+    private void AnimateHide(float dt)
+    {
+        float before = hideTime;
+        hideTime += dt;
+        float Part(float from, float to) => Mathf.SmoothStep(from, to, hideTime);
+        var wardrobe = hideout;
+        if (wardrobe.Doors == null)
+        {
+            Crawl(before, Part);
+            return;
+        }
+        Vector2 inside = new(wardrobe.Inside.X, wardrobe.Inside.Z), front = new(wardrobe.Front.X, wardrobe.Front.Z);
+        float step = climbingIn ? Part(0.85f, 1.3f) : Part(0.45f, 0.95f);
+        if (climbingIn)
+        {
+            float there = Part(0, 0.35f);
+            var at = hideFrom.at.Lerp(front + (front - inside).Normalized() * 0.12f * Part(0.35f, 0.75f), there).Lerp(inside, step);
+            (x, z) = (at.X, at.Y);
+            yaw = Mathf.LerpAngle(hideFrom.yaw, wardrobe.Yaw + Mathf.Pi, there) + Mathf.Pi * Part(1.15f, 1.6f);
+            grab = (wardrobe.Doors.Handle(left: hideTime < 1, inside: hideTime > 1), Part(0.05f, 0.33f) * (1 - Part(0.62f, 0.82f)) + Part(1.35f, 1.62f) * (1 - Part(2.02f, 2.15f)));
+        }
+        else
+        {
+            var at = inside.Lerp(front, step);
+            (x, z) = (at.X, at.Y);
+            yaw = Mathf.LerpAngle(hideFrom.yaw, wardrobe.Yaw, Part(0, 0.25f));
+            grab = (wardrobe.Doors.Handle(left: false, inside: true), Part(0, 0.22f) * (1 - Part(0.5f, 0.72f)));
+        }
+        pitch = Mathf.Lerp(hideFrom.pitch, 0, Part(0, 0.3f)) - 0.12f * grab.Much; // looks at what the hand does
+        (sneaking, bob) = (false, 0);
+        dip = 0.07f * Mathf.Sin(Mathf.Pi * step); // the head ducks under the frame
+
+        SwingWardrobe(wardrobe.Doors, open: climbingIn ? hideTime is >= 0.35f and < 1.62f : hideTime >= 0.22f);
+        if (hideTime < (climbingIn ? 2.15f : 0.95f))
+            return;
+        SwingWardrobe(wardrobe.Doors, open: false);
+        hideTime = -1;
+        dip = 0;
+        if (climbingIn)
+            game.TryHide();
+    }
+
+    /// <summary>
+    /// Down on hands and knees, under the table and round to look out; or the other way.
+    /// </summary>
+    private void Crawl(float before, Func<float, float, float> part)
+    {
+        Vector2 inside = new(hideout.Inside.X, hideout.Inside.Z), front = new(hideout.Front.X, hideout.Front.Z);
+        var at = climbingIn ? hideFrom.at.Lerp(front, part(0, 0.4f)).Lerp(inside, part(0.5f, 1.15f)) : inside.Lerp(front, part(0.1f, 0.75f));
+        (x, z) = (at.X, at.Y);
+        yaw = climbingIn ? Mathf.LerpAngle(hideFrom.yaw, hideout.Yaw + Mathf.Pi, part(0, 0.35f)) + Mathf.Pi * part(0.95f, 1.6f)
+                         : Mathf.LerpAngle(hideFrom.yaw, hideout.Yaw, part(0, 0.3f));
+        pitch = Mathf.Lerp(hideFrom.pitch, 0, part(0, 0.3f)) - (climbingIn ? 0.25f * part(0, 0.3f) * (1 - part(0.4f, 0.8f)) : 0);
+        dip = (EyeHeight - UnderTable) * (climbingIn ? part(0.1f, 0.6f) : 1 - part(0.7f, 1.2f));
+        (sneaking, bob) = (false, 0);
+        foreach (float hand in new[] { 0.3f, 0.65f, 1 })
+            if (before < hand && hideTime >= hand)
+                steps.Play($"step_sneak{GD.RandRange(1, 5)}");
+        if (hideTime < (climbingIn ? 1.65f : 1.25f))
+            return;
+        hideTime = -1;
+        if (climbingIn)
+            game.TryHide();
+        else
+            dip = 0;
+    }
+
+    private bool Free(float atX, float atZ, float radius = PlayerRadius) =>
+        Walkable(atX - radius, atZ - radius) && Walkable(atX + radius, atZ - radius)
+        && Walkable(atX - radius, atZ + radius) && Walkable(atX + radius, atZ + radius);
+
+    private void UpdateGhost(float dt)
+    {
+        if (game.Ghost is not { } ghost || figure == null)
+            return;
+
+        calmFor -= dt;
+        spotted -= dt;
+        if (spotted <= 0 && ghost.Update(dt, x, z, sneaking, dark: fuel <= 0))
+        {
+            caught++;
+            caughtTime = 0;
+            locks.Stop();
+            DropLighter();
+            if ((game.PlayerHidden || hideTime >= 0) && hideout.Doors is { } doors)
+                doors.Open = true; // torn open
+            (hideTime, dip) = (-1, 0);
+            caughtYaw = yaw;
+            caughtFrom = new Vector3((float)ghost.X, 0, (float)ghost.Z);
+            scare.Play("ghost_jumpscare");
+            Rumble(1, 0.7f);
+            return;
+        }
+        figure.Animate(dt, new Vector3((float)ghost.X, 0, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
+        // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
+        figure.Visible = Distance(figure) < 8 || InSight(figure.Position.X, figure.Position.Z);
+    }
+
+    private bool InSight(float toX, float toZ)
+    {
+        var way = new Vector2(toX, toZ) - Head;
+        int samples = (int)(way.Length() * 8);
+        for (int i = 1; i < samples; i++)
+        {
+            var at = Head + way * i / samples;
+            if (cells[((int)at.X, (int)at.Y)].Type == CellType.Wall)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The ghost has the player: the view is torn round to it, it lunges into the face, then everything goes black and
+    /// the player is back at the start.
+    /// </summary>
+    private void AnimateCaught(float dt)
+    {
+        caughtTime += dt;
+        float progress = Math.Min(1, caughtTime / LungeSeconds);
+        float target = Mathf.Atan2(caughtFrom.X - x, z - caughtFrom.Z);
+        yaw = Mathf.LerpAngle(caughtYaw, target, Math.Min(1, progress * 1.6f));
+        pitch = Mathf.Lerp(pitch, 0, progress);
+        figure!.Lunge(dt, caughtFrom, new Vector3(x, camera.Position.Y, z), progress);
+        if (caughtTime < CaughtSeconds)
+            return;
+
+        caughtTime = -1;
+        game.Respawn();
+        game.Ghost!.Reset();
+        PutPlayerAtStart();
+        fuel = Math.Max(fuel, BurnSeconds / 2); // not back at the start in the dark
+        if (hintWay != null)
+            ShowHint(true);
+        black.Color = Colors.Black; // fades out again
+        Say("The ghost caught you");
+    }
+
+    private float Distance(Node3D thing) => new Vector2(thing.Position.X - x, thing.Position.Z - z).Length();
+
+    private void Say(string text)
+    {
+        message.Text = text;
+        message.Modulate = Colors.White with { A = 1.5f }; // stays a moment before it fades
+    }
+}

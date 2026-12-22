@@ -1,0 +1,205 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// The player: a hooded keeper of the library with a mended porcelain mask and a great book on the back. Model and moves come from
+/// Figures/spielfigur.glb, sculpted by Sculpting/build.mjs. Seen in the main menu, and from the inside when looking down.
+/// </summary>
+public partial class PlayerFigure : Figure
+{
+    /// <summary>
+    /// Everything of the figure is on this layer: the lantern in its hand is far too close for it, it gets a softer light.
+    /// </summary>
+    public const uint Layer = 2;
+
+    private const float Size = 0.545f; // the model is 1.8 m tall, its eyes have to be at 0.9
+    private static readonly Vector3 NeckToEyes = new(0, 0.17f * Size, -0.06f * Size);
+
+    private readonly MeshInstance3D head;
+    private readonly int spine, neck;
+    private float time, turned, going, running;
+
+    /// <summary>
+    /// The bones of an arm; a hand at rest points Along, its thumb is at Thumb.
+    /// </summary>
+    private sealed record Arm(int Upper, int Fore, int Hand, int Fingers, Vector3 ToElbow, Vector3 ToWrist, float Side)
+    {
+        public Vector3 Along => ToWrist.Normalized();
+        public Vector3 Thumb => (Vector3.Back - Along * Along.Z).Normalized();
+        public Vector3 Grip => Along * 0.06f + Along.Cross(Thumb) * Side * 0.036f; // the middle of the fist, from the wrist
+    }
+
+    private readonly Arm left, right;
+    private const float TorchGrip = 0.165f, TorchFire = 0.57f; // on the stick, from its lower end
+    private readonly Node3D torch;
+    private readonly ShaderMaterial fire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
+    private readonly CpuParticles3D sparks = new()
+    {
+        Amount = 9, Lifetime = 0.9, LocalCoords = false, Position = new Vector3(0, TorchFire, 0), Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.03f, Direction = Vector3.Up, Spread = 25,
+        Gravity = new Vector3(0, 0.35f, 0), InitialVelocityMin = 0.08f, InitialVelocityMax = 0.3f, ScaleAmountMin = 0.4f,
+        Mesh = new SphereMesh
+        {
+            Radius = 0.0016f, Height = 0.0032f, RadialSegments = 6, Rings = 3,
+            Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(2, 0.7f, 0.15f) }
+        }
+    };
+
+    /// <summary>
+    /// Where the fire of the torch burns and which way the stick points, relative to the figure; the right hand holds it there.
+    /// </summary>
+    public (Vector3 Fire, Vector3 Way) Torch { get; set; } = (new Vector3(0.23f, 0.86f, -0.22f), new Vector3(0.15f, 0.95f, -0.25f));
+
+    /// <summary>
+    /// What the left hand grips, relative to the figure, and how much it does so (0..1).
+    /// </summary>
+    public (Vector3 At, float Much) Reach { get; set; }
+
+    /// <param name="power">0..1, goes with its light.</param>
+    /// <param name="lean">Blown to the left (-) or right (+).</param>
+    public void Burn(float power, float lean)
+    {
+        fire.SetShaderParameter("power", Mathf.Clamp(power, 0, 1));
+        fire.SetShaderParameter("lean", lean);
+        sparks.Emitting = power > 0.5f;
+    }
+
+    /// <summary>
+    /// Without the head: seen through its own eyes.
+    /// </summary>
+    public bool FirstPerson { set => head.Visible = !value; }
+
+    public PlayerFigure()
+    {
+        var model = Load("spielfigur", Layer, Paint);
+        model.Scale = Vector3.One * Size;
+        model.RotateY(Mathf.Pi); // it looks along +z, the game along -z
+        head = (MeshInstance3D)model.FindChild("Kopf", true, false);
+        Rig(model);
+        (spine, neck) = (skeleton.FindBone("spine"), skeleton.FindBone("neck"));
+
+        Arm Find(string side)
+        {
+            int Bone(string name) => skeleton.FindBone(name + side);
+            return new Arm(Bone("arm"), Bone("fore"), Bone("hand"), Bone("fingers"), skeleton.GetBoneRest(Bone("fore")).Origin, skeleton.GetBoneRest(Bone("hand")).Origin, side == "L" ? 1 : -1);
+        }
+        (left, right) = (Find("L"), Find("R"));
+
+        torch = Load("fackel", Layer, Paint);
+        foreach (var part in torch.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
+            part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // its own light is far too close
+        torch.AddChild(new MeshInstance3D
+        {
+            Mesh = new QuadMesh { Size = new Vector2(0.13f, 0.2f), CenterOffset = new Vector3(0, 0.082f, 0), Material = fire }, Position = new Vector3(0, TorchFire - 0.03f, 0),
+            Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        torch.AddChild(sparks);
+    }
+
+    private static void Paint(BaseMaterial3D paint)
+    {
+        if (paint.ResourceName != "ceramic") // the maze is darker than the studio it was made in, and has no sky for brass to mirror
+            (paint.AlbedoColor, paint.Metallic) = (paint.AlbedoColor * 1.2f, paint.Metallic * 0.7f);
+    }
+
+    /// <param name="eyes">Where the eyes are, relative to the figure's place on the floor; null = just stands there.</param>
+    /// <param name="lean">-1 = left round the corner, 1 = right.</param>
+    /// <param name="stride">One step per PI.</param>
+    /// <param name="walk">0 = stands, 1 = walks.</param>
+    /// <param name="way">Where it goes, relative to where it looks: x = right, y = forward.</param>
+    public void Animate(float dt, Vector3? eyes, float crouch, float lean, float stride, float walk, bool sprinting, Vector2 way)
+    {
+        time += dt;
+        // Backwards the legs run the other way round, sideways the hips turn
+        bool back = way.Y < -0.01f;
+        float aside = way == Vector2.Zero ? 0 : Mathf.Clamp(Mathf.Atan2(back ? -way.X : way.X, Mathf.Abs(way.Y)), -0.9f, 0.9f);
+        float soft = 1 - Mathf.Exp(-10 * dt);
+        going = Mathf.Lerp(going, walk, soft);
+        running = Mathf.Lerp(running, sprinting ? 1 : 0, soft);
+        turned = Mathf.Lerp(turned, aside * going, soft);
+
+        Array.Clear(pose);
+        var place = Vector3.Zero;
+        float cycle = (back ? -stride : stride) / Mathf.Tau, stand = (1 - going) * (1 - crouch);
+        Mix("Stehen", time / moves["Stehen"].Length, stand, ref place);
+        Mix("Ducken", 1.15f / moves["Ducken"].Length, (1 - going) * crouch, ref place);
+        Mix("Schleichen", cycle, going * crouch, ref place);
+        Mix("Gehen", cycle, going * (1 - crouch) * (1 - running), ref place);
+        Mix("Rennen", cycle, going * (1 - crouch) * running, ref place);
+        var hip = pose[hips].Normalized();
+        var twist = new Quaternion(Vector3.Up, -turned);
+        pose[spine] = hip.Inverse() * twist.Inverse() * hip * pose[spine].Normalized(); // the chest stays where it looks
+        pose[hips] = twist * hip;
+        Pose(place);
+
+        // The head has to be where the player looks from: the body tilts just as much as the view, or a shoulder gets into it; the rest is a step
+        var model = GetChild<Node3D>(0);
+        (model.Position, model.Rotation) = (Vector3.Zero, new Vector3(0, Mathf.Pi, 0));
+        model.Scale = Vector3.One * Size;
+        if (eyes is { } goal)
+        {
+            Vector3 Neck() => model.Transform * skeleton.GetBoneGlobalPose(neck).Origin;
+            goal -= NeckToEyes;
+            var at = Neck();
+            model.Transform = new Transform3D(new Basis(Vector3.Back, -Main.LeanRoll * lean), Vector3.Zero) * model.Transform;
+            at = Neck();
+            model.Position += new Vector3(goal.X - at.X, 0, goal.Z - at.Z);
+        }
+
+        var stick = Torch.Way.Normalized();
+        torch.Transform = new Transform3D((Frame(stick, Vector3.Forward) * TorchUpright).Scaled(Vector3.One * Size), Torch.Fire - stick * TorchFire * Size);
+        Grip(right, torch.Transform * new Vector3(0, TorchGrip, 0), new Vector3(-0.35f, 0, -1), stick, 1.25f, 1);
+        Grip(left, Reach.At, new Vector3(0.15f, 0, -1), Vector3.Up, 0.95f, Reach.Much);
+    }
+
+    private static readonly Basis TorchUpright = Frame(Vector3.Up, Vector3.Forward).Transposed();
+
+    /// <summary>
+    /// A turned frame: its first axis is a, its second as close to b as possible.
+    /// </summary>
+    private static Basis Frame(Vector3 a, Vector3 b)
+    {
+        a = a.Normalized();
+        b = (b - a * a.Dot(b)).Normalized();
+        return new Basis(a, b, a.Cross(b));
+    }
+
+    /// <summary>
+    /// Puts the fist of an arm around a point: shoulder and elbow follow. All of it relative to the figure.
+    /// </summary>
+    private void Grip(Arm arm, Vector3 point, Vector3 along, Vector3 thumb, float curl, float much)
+    {
+        float stretch = 1;
+        if (much > 0.001f)
+        {
+            var inside = GetChild<Node3D>(0).Transform.AffineInverse();
+            var turned = inside.Basis.Orthonormalized();
+            var hand = Frame(turned * along, turned * thumb) * Frame(arm.Along, arm.Thumb).Transposed();
+            Vector3 shoulder = skeleton.GetBoneGlobalPose(arm.Upper).Origin, way = inside * point - hand * arm.Grip - shoulder;
+            float upper = arm.ToElbow.Length(), fore = arm.ToWrist.Length(), far = Mathf.Max(way.Length(), 0.1f);
+            stretch = Mathf.Clamp(far / (upper + fore) * 1.002f, 1, 1.25f); // cheats a little where the arm is too short
+            (upper, fore) = (upper * stretch, fore * stretch);
+            far = Math.Min(far, (upper + fore) * 0.999f);
+            var straight = way.Normalized();
+            var elbow = new Vector3(arm.Side * 0.55f, -1, -0.35f);
+            elbow = (elbow - straight * straight.Dot(elbow)).Normalized();
+            float near = Mathf.Clamp((upper * upper + far * far - fore * fore) / (2 * upper * far), -1, 1);
+            Vector3 one = straight * near + elbow * Mathf.Sqrt(1 - near * near), two = straight * far - one * upper;
+            Turn(arm.Upper, Frame(one, -elbow) * Frame(arm.ToElbow, Vector3.Back).Transposed());
+            Turn(arm.Fore, Frame(two, -elbow) * Frame(arm.ToWrist, Vector3.Back).Transposed());
+            Turn(arm.Hand, hand);
+            var fist = new Quaternion(arm.Thumb, -arm.Side * curl * 1.1f);
+            skeleton.SetBonePoseRotation(arm.Fingers, skeleton.GetBonePoseRotation(arm.Fingers).Slerp(fist, much));
+        }
+        stretch = Mathf.Lerp(1, stretch, much);
+        skeleton.SetBonePosePosition(arm.Fore, arm.ToElbow * stretch);
+        skeleton.SetBonePosePosition(arm.Hand, arm.ToWrist * stretch);
+
+        void Turn(int bone, Basis goal)
+        {
+            var parent = skeleton.GetBoneGlobalPose(skeleton.GetBoneParent(bone)).Basis.GetRotationQuaternion();
+            skeleton.SetBonePoseRotation(bone, skeleton.GetBonePoseRotation(bone).Slerp(parent.Inverse() * goal.GetRotationQuaternion(), much));
+        }
+    }
+}

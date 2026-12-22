@@ -1,0 +1,1303 @@
+using Godot;
+using Labryothek.Core;
+
+namespace Labryothek;
+
+/// <summary>
+/// The checks behind "--check=folder": the game plays itself, saves screenshots and says what went wrong.
+/// </summary>
+public partial class Main
+{
+    // ---- The way through a maze ----
+
+    private const float PoseSeconds = 9; // the first part of the check only takes pictures
+
+    private void MoveByItself(float dt, double delta)
+    {
+        shotAgo++;
+        bool Passed(float moment) => time > moment && time - dt <= moment;
+
+        // First a look at a wardrobe, from outside and from inside
+        if (time < 3 && maze.Wardrobes.Count > 0)
+        {
+            var (spot, wardrobe) = maze.Wardrobes.First();
+            if (Passed(0))
+            {
+                game.MovePlayerTo(spot.Item1, spot.Item2);
+                var back = wardrobe.Front + (wardrobe.Front - wardrobe.Inside).Normalized() * 0.7f;
+                (x, z, yaw, black.Visible, message.Visible) = (back.X, back.Z, wardrobe.Yaw + Mathf.Pi, false, false);
+            }
+            if (Passed(0.5f))
+                _ = Shot("wardrobe");
+            if (Passed(0.6f))
+                ToggleHide();
+            if (Passed(2.9f))
+                _ = Shot("inside");
+            return;
+        }
+        if (Passed(3))
+        {
+            // Against a locked door
+            var door = game.Map.First(c => c.Type == CellType.Door);
+            var before = game.Map.First(c => c.Type == CellType.Path && Math.Abs(c.X - door.X) + Math.Abs(c.Y - door.Y) == 1);
+            (x, z, yaw) = (before.X + 0.5f, before.Y + 0.5f, Mathf.Atan2(door.X - before.X, before.Y - door.Y) + 0.2f);
+            for (int i = 0; i < 20; i++)
+                Move(1, 0, false, 0.02f);
+            lockHolds = wasLocked && message.Text.StartsWith("Locked") && !game.Map.Any(c => c.Type == CellType.Door && c.X == (int)x && c.Y == (int)z);
+            game.Respawn();
+            PutPlayerAtStart();
+        }
+        // Then the ghost in front of the player: coming closer, listening, searching, hunting, catching
+        if (time < PoseSeconds && figure != null)
+        {
+            var ahead = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
+            var place = new Vector3(x, 0, z) + ahead * (1.15f + Math.Max(0, 4.5f - time)); // comes closer first
+            var (turn, mood) = time < 4.5f ? (yaw + Mathf.Pi, GhostMood.Wandering)
+                             : time < 5.2f ? (yaw + Mathf.Pi, GhostMood.Listening) : time < 6 ? (yaw + Mathf.Pi * 0.8f, GhostMood.Searching) : (yaw + Mathf.Pi, GhostMood.Hunting);
+            if (Passed(6))
+                figure.Scream(SpottedSeconds);
+            if (time < 7.5f)
+                figure.Animate(dt, place, turn, mood);
+            else
+            {
+                caughtFrom = place;
+                figure.Lunge(dt, place, new Vector3(x, EyeHeight, z), Math.Min(1, (time - 7.5f) / LungeSeconds));
+            }
+            foreach (var (moment, name) in new[] { (4.2f, "ghost_drift"), (5.15f, "ghost_listen"), (5.9f, "ghost_search"), (6.3f, "ghost_scream"), (7.4f, "ghost_hunt"), (8.3f, "ghost_caught") })
+                if (Passed(moment))
+                    _ = Shot(name);
+            return;
+        }
+        if (Passed(PoseSeconds) && Argument("poses") != null)
+            FinishCheck(true);
+        if (Passed(PoseSeconds))
+        {
+            Engine.TimeScale = Argument("difficulty") == "2" ? 5 : 3; // the way with all its detours is long
+            locks.DoorOpens += _ =>
+            {
+                doorAt = time;
+                doorsOpened++;
+            };
+        }
+        if (Passed(doorAt))
+            _ = Shot("door");
+        if (Passed(doorAt + 0.55f))
+            _ = Shot("door_open");
+        if (Passed(PoseSeconds + 2))
+            _ = Shot("walk");
+        if (time > 250)
+        {
+            FinishCheck(false);
+            return;
+        }
+
+        if (game.Ghost is { } ghost && !ghostShot && ghost.Sees(x, z, false)
+            && new Vector2((float)ghost.X - x, (float)ghost.Z - z).Length() is > 1 and < 3)
+        {
+            ghostShot = true;
+            yaw = Mathf.Atan2((float)ghost.X - x, z - (float)ghost.Z);
+            _ = Shot("ghost");
+            return;
+        }
+
+        if (shotAgo > 3)
+            checkTimes.Add(delta * 1000 / Engine.TimeScale);
+        // Turn towards the middle of the next cell on the way, then walk
+        if (game.GetPathToGoal() is not { Count: > 0 } way)
+            return;
+        if (hintWay == null) // at the start and after each key
+        {
+            ShowHint(true);
+            hintsShown++;
+        }
+        hintFollows &= hintWay!.SequenceEqual(way);
+        foreach (int cellsAway in new[] { 3, 1 })
+            if (way.Count == cellsAway && way[^1].Type == CellType.End && goalShot != cellsAway)
+            {
+                goalShot = cellsAway;
+                _ = Shot($"goal{cellsAway}");
+            }
+        if (!keyShot && way.Count == 1 && way[0].Type == CellType.Key)
+        {
+            keyShot = true;
+            _ = Shot("key");
+        }
+        yaw = Mathf.Atan2(way[0].X + 0.5f - x, z - way[0].Y - 0.5f);
+        if (way.Take(2).Any(c => c.Type == CellType.Door && c == DoorAhead()))
+        {
+            Interact();
+            return;
+        }
+        Move(1, 0, game.Ghost?.Mood == GhostMood.Hunting, dt); // walking, it would be caught
+    }
+
+    private async Task Shot(string name)
+    {
+        shotAgo = 0; // saving the picture takes a while: does not count
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(checkFolder!, name + ".png"));
+    }
+
+    // ---- Menus, maps and level builder ----
+
+    private readonly List<string> failed = new();
+
+    private void Expect(bool good, string what)
+    {
+        if (!good)
+            failed.Add(what);
+    }
+
+    private async Task Wait(float seconds) => await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
+
+    private async Task Click(string text)
+    {
+        var button = menu.GetParent().FindChildren("*", "Button", true, false).Cast<Button>().FirstOrDefault(b => (b.Text == text || b.Name == text) && b.IsVisibleInTree());
+        Expect(button != null, $"button {text}");
+        if (button == null)
+            return;
+        button.GrabFocus(); // scrolls it into view
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ClickAt(button.GetGlobalRect().GetCenter());
+    }
+
+    private HSlider Slider(string option) => menu.FindChildren("*", "HSlider", true, false).Cast<HSlider>().First(s => s.Name == option);
+
+    private async Task ClickAt(Vector2 place)
+    {
+        foreach (bool down in new[] { true, false })
+            GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = place, GlobalPosition = place }, true);
+        await Wait(0.15f);
+    }
+
+    private async Task Win() // hops along the way and walks the last step
+    {
+        List<Cell> way;
+        while ((way = game.GetPathToGoal()!).Count > 1 || way[0].Type != CellType.End)
+            game.MovePlayerTo(way[0].X, way[0].Y);
+        foreach (var door in game.Map.Where(c => c.Type == CellType.Door))
+            game.Unlock(door);
+        (x, z, caughtTime) = (game.Player.X + 0.5f, game.Player.Y + 0.5f, -1);
+        yaw = Mathf.Atan2(way[0].X + 0.5f - x, z - way[0].Y - 0.5f);
+        for (int i = 0; i < 100 && wonTime < 0; i++)
+            Move(1, 0, false, 0.02f);
+        await Wait(1);
+        await Shot("win");
+        await Wait(WinSeconds + 0.6f);
+        Expect(menu.Visible && menu.Current == Menu.Page.Victory, "victory screen");
+    }
+
+    private async Task Press(Key key, bool ctrl = false)
+    {
+        foreach (bool down in new[] { true, false })
+            GetViewport().PushInput(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down, CtrlPressed = ctrl });
+        await Wait(0.15f);
+    }
+
+    /// <summary>
+    /// Clicks through all menus with real mouse and key events, then plays far enough to see that the choices count.
+    /// </summary>
+    private async void CheckMenu()
+    {
+        await Wait(1);
+        await Shot("menu_main");
+        await Click("Settings");
+        await Shot("menu_settings");
+        await Click("Video");
+        var slider = Slider("brightness").GetGlobalRect();
+        await ClickAt(slider.Position + slider.Size * new Vector2(0.9f, 0.5f));
+        Expect(options["brightness"] > 1.4f && environment.AdjustmentBrightness > 1.4f, "brightness slider");
+        options["brightness"] = 1;
+        await Click("Graphics");
+        await Click("Low");
+        Expect(options.Preset == 0 && !environment.VolumetricFogEnabled, "graphics low");
+        await Click("High");
+        await Press(Key.Escape);
+        Expect(menu.Current == Menu.Page.Main, "escape goes back");
+
+        await Click("Play");
+        await Click("Hard");
+        await Shot("menu_new");
+        await Click("Asleep");
+        await Click("Start game");
+        Expect(!menu.Visible && !backdrop, "game runs");
+        Expect(game.Map.Max(c => c.X) == 30 && game.Map.Where(c => c.Type == CellType.Key).Select(c => c.KeyColor).Distinct().Count() == 3, "hard: size 31, three keys");
+        Expect(game.Ghost == null, "no ghost");
+
+        await Press(Key.Escape);
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause, "escape pauses");
+        float before = time;
+        await Shot("menu_pause");
+        Expect(time == before, "the world stands still");
+        await Press(Key.Escape);
+        Expect(!menu.Visible, "escape continues");
+
+        await Press(Key.Escape);
+        await Click("Main menu");
+        Expect(menu.Current == Menu.Page.Main && backdrop, "back to the main menu");
+        await Click("Play");
+        await Click("Easy");
+        await Click("Awake");
+        await Click("Start game");
+        Expect(game.Map.Max(c => c.X) == 10 && game.Ghost != null, "easy: size 11, with ghost");
+
+        // The hint (H) still fits after the ghost caught the player
+        await Press(Key.H);
+        Expect(hintWay != null, "H shows the hint");
+        var start = (game.Player.X, game.Player.Y); // the player object itself moves
+        var to = hintWay![Math.Min(1, hintWay.Count - 1)];
+        game.MovePlayerTo(to.X, to.Y);
+        ShowHint(true);
+        (x, z) = (to.X + 0.5f, to.Y + 0.5f);
+        (caughtTime, caughtYaw, caughtFrom) = (0, yaw, new Vector3(x, 0, z - 0.5f));
+        await Wait(CaughtSeconds + 0.3f);
+        Expect((game.Player.X, game.Player.Y) == start && hintWay!.SequenceEqual(game.GetPathToGoal()!), "hint after being caught");
+
+        await CheckWardrobe();
+        await CheckHalls();
+        await CheckLens();
+        await CheckHero();
+        await CheckDecor();
+        await CheckTorch();
+
+        // Leaning: beside an opening, the head looks round the corner while the body stays behind it
+        bool Open(int cx, int cy) => cells.TryGetValue((cx, cy), out var c) && game.IsPassable(c);
+        var steps = new[] { (0, -1), (1, 0), (0, 1), (-1, 0) };
+        var (at, d, right) = (from c in game.Map.Where(c => c.Type == CellType.Path)
+                              from i in Enumerable.Range(0, 4)
+                              from side in new[] { true, false }
+                              let f = steps[i]
+                              let n = steps[(i + (side ? 1 : 3)) % 4]
+                              where !game.HallCells.ContainsKey((c.X, c.Y)) && Open(c.X, c.Y) && Open(c.X + n.Item1, c.Y + n.Item2) && !Open(c.X + f.Item1, c.Y + f.Item2)
+                                    && Open(c.X + n.Item1 + f.Item1, c.Y + n.Item2 + f.Item2) && Open(c.X + n.Item1 + 2 * f.Item1, c.Y + n.Item2 + 2 * f.Item2)
+                              select (c, i, side)).First();
+        var (look, next) = (steps[d], steps[(d + (right ? 1 : 3)) % 4]);
+        game.MovePlayerTo(at.X, at.Y);
+        (x, z, yaw) = (at.X + 0.5f + 0.2f * next.Item1, at.Y + 0.5f + 0.2f * next.Item2, d * Mathf.Pi / 2);
+        var (farX, farZ) = (at.X + next.Item1 + 2 * look.Item1 + 0.5f, at.Y + next.Item2 + 2 * look.Item2 + 0.5f);
+        void Hold(Key key, bool down) => Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down });
+        var (toOpening, toWall) = right ? (Key.E, Key.Q) : (Key.Q, Key.E);
+        var body = (x, z);
+        Expect(!InSight(farX, farZ), "standing behind the corner");
+        await Shot("lean_before");
+        Hold(toOpening, true);
+        await Wait(0.8f);
+        Expect(InSight(farX, farZ) && Mathf.Abs(lean) > 0.35f && (x, z) == body, "leaning looks round the corner");
+        await Shot("lean");
+        var (awake, seenGhost) = (game.Ghost, figure);
+        (game.Ghost, figure) = (null, null);
+        if (seenGhost != null)
+            seenGhost.Visible = false;
+        foreach (int way in new[] { -1, 1 }) // and in the open, if there is room
+        {
+            var stood = (x, z, yaw);
+            var (cross, turned) = (from c in cells.Values where Open(c.X, c.Y) from i in Enumerable.Range(0, 4)
+                                   let r = steps[(i + 1) % 4] let f = steps[i]
+                                   where Open(c.X + r.Item1, c.Y + r.Item2) && Open(c.X - r.Item1, c.Y - r.Item2) && Open(c.X + f.Item1, c.Y + f.Item2)
+                                   select (c, i)).First();
+            Hold(toOpening, false);
+            (x, z, yaw) = (cross.X + 0.5f, cross.Y + 0.5f, turned * Mathf.Pi / 2);
+            Hold(way > 0 ? Key.E : Key.Q, true);
+            await Wait(0.9f);
+            Expect(lean * way > 0.35f, $"leans {way}");
+            await Shot(way > 0 ? "lean_right" : "lean_left");
+            pitch = -0.95f;
+            await Wait(0.3f);
+            await Shot(way > 0 ? "lean_right_down" : "lean_left_down");
+            pitch = 0;
+            Hold(way > 0 ? Key.E : Key.Q, false);
+            (x, z, yaw) = stood;
+        }
+        (game.Ghost, figure) = (awake, seenGhost);
+        Hold(toOpening, false);
+        (x, z) = (at.X + 0.5f - 0.2f * next.Item1, at.Y + 0.5f - 0.2f * next.Item2);
+        if (!Open(at.X - next.Item1, at.Y - next.Item2))
+        {
+            Hold(toWall, true);
+            await Wait(0.8f);
+            Expect(Mathf.Abs(lean) < 0.06f, "the head stays out of the wall");
+            Hold(toWall, false);
+        }
+        await Wait(0.8f);
+        Expect(Mathf.Abs(lean) < 0.01f, "upright again");
+
+        CheckGhostMoves();
+
+        // Winning: first time, slower, faster
+        Expect(options.Best(RecordName) == null, "no record at first");
+        await Win();
+        double first = options.Best(RecordName) ?? 0;
+        Expect(first > 1 && first == played, "first record");
+        await Shot("menu_victory");
+        await Click("Next maze");
+        Expect(!menu.Visible && played < 1, "the clock starts again");
+        played = first + 60;
+        await Win();
+        Expect(options.Best(RecordName) == first, "slower: the record stays");
+        await Shot("menu_slower");
+        await Click("Next maze");
+        played = 0.5;
+        await Win();
+        Expect(options.Best(RecordName) < first, "faster: new record");
+        await Press(Key.Escape);
+        Expect(menu.Current == Menu.Page.Main && backdrop, "escape leads to the main menu");
+        await Click("Play");
+        await Shot("menu_record");
+        options["ghost"] = 0;
+        Expect(options.Best(RecordName) == null, "without the ghost: a record of its own");
+
+        // Options and records survive a restart
+        string file = Path.Combine(checkFolder!, "settings.cfg");
+        File.Delete(file);
+        string ownFile = Menu.FileRecord(@"C:\Meine Labyrinthe\Größe [1] = gut.json");
+        var written = new Options(file) { ["volume"] = 0.4f };
+        written.RecordTime(ownFile, 83.21);
+        var read = new Options(file);
+        Expect(Mathf.IsEqualApprox(read["volume"], 0.4f) && read.Best(ownFile) == 83.21 && Menu.Time(83.21) == "01:23.21", "saved and read again");
+
+        GD.Print($"MENU CHECK {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
+        GetTree().Quit(failed.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// The settings, page by page, other keys, and a game played with a controller (its events only, no real one needed).
+    /// </summary>
+    private async void CheckSettings()
+    {
+        async Task Send(params InputEvent[] events)
+        {
+            foreach (var input in events)
+                Input.ParseInputEvent(input);
+            await Wait(0.15f);
+        }
+        InputEventJoypadMotion Axis(JoyAxis axis, float value) => new() { Axis = axis, AxisValue = value };
+        InputEventJoypadButton Pad(JoyButton button, bool pressed) => new() { ButtonIndex = button, Pressed = pressed };
+        InputEventKey Hold(Key key, bool pressed) => new() { PhysicalKeycode = key, Keycode = key, Pressed = pressed };
+        async Task Tap(JoyButton button)
+        {
+            await Send(Pad(button, true));
+            await Send(Pad(button, false));
+        }
+        Button Of(string action) => (Button)menu.FindChild(action, true, false);
+        string Key(string action) => Controls.Name(options, action, false);
+        async Task Rebind(string action)
+        {
+            Of(action).GrabFocus();
+            await Wait(0.1f);
+            await ClickAt(Of(action).GetGlobalRect().GetCenter());
+            Expect(Of(action).Text.StartsWith("Press"), $"waits for a key: {action}");
+        }
+        float Bus(string name) => Mathf.DbToLinear(AudioServer.GetBusVolumeDb(AudioServer.GetBusIndex(name)));
+
+        Expect(options["help"] == 0, "the help is off at first");
+        options["help"] = 1;
+        options["ghost"] = 0;
+        await Wait(0.5f);
+        await Click("Settings");
+        foreach (string page in new[] { "Game", "Controls", "Controller", "Video", "Graphics", "Audio" })
+        {
+            await Click(page);
+            await Shot($"settings_{page.ToLowerInvariant()}");
+        }
+
+        // Audio, video and graphics count
+        await ClickAt(Slider("voices").GetGlobalRect().GetCenter());
+        Expect(Mathf.Abs(Bus(Sounds.Ghost) - 0.5f) < 0.06f && Bus(Sounds.Effects) > 0.99f, "volume of the ghost alone");
+        await Click("Back to defaults");
+        Expect(Bus(Sounds.Ghost) > 0.99f, "audio defaults");
+        await Click("Graphics");
+        await Click("Low");
+        Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f, "preset low");
+        await Click("On"); // the fog
+        Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
+        await Shot("settings_custom");
+        await Click("High");
+        Expect(options.Preset == 2 && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X && GetViewport().Scaling3DScale == 1, "preset high");
+        options["contrast"] = 1.2f;
+        options["fpslimit"] = 2;
+        Expect(environment.AdjustmentEnabled && environment.AdjustmentContrast > 1.1f && Engine.MaxFps == 60, "contrast and frame limit");
+        options.Reset("contrast", "fpslimit");
+        Expect(!environment.AdjustmentEnabled && Engine.MaxFps == 0, "video defaults");
+        await Click("Video");
+        options["size"] = 0;
+        await Wait(0.3f);
+        Expect(DisplayServer.WindowGetSize() == Options.Sizes[0], "window size");
+        foreach (var (choice, mode) in new[] { ("Borderless", DisplayServer.WindowMode.Fullscreen), ("Fullscreen", DisplayServer.WindowMode.ExclusiveFullscreen), ("Window", DisplayServer.WindowMode.Windowed) })
+        {
+            options["fullscreen"] = Array.IndexOf(new[] { "Window", "Borderless", "Fullscreen" }, choice);
+            await Wait(0.6f);
+            Expect(DisplayServer.WindowGetMode() == mode, $"{choice}, not {DisplayServer.WindowGetMode()}");
+        }
+        options["size"] = 1;
+        await Wait(0.5f);
+        Expect(DisplayServer.WindowGetSize() == Options.Sizes[1], $"window size again, not {DisplayServer.WindowGetSize()}");
+
+        // Other keys: a free one, a taken one (they swap), none
+        await Click("Controls");
+        await Rebind("forward");
+        await Press(Godot.Key.I);
+        Expect(Of("forward").Text == "I" && Key("forward") == "I", "forward on I");
+        await Rebind("back");
+        await Press(Godot.Key.I);
+        Expect(Of("back").Text == "I" && Of("forward").Text == "S", "swapped");
+        await Rebind("hint");
+        await Press(Godot.Key.Escape);
+        Expect(Key("hint") == "H" && menu.Current == Menu.Page.Settings, "escape changes nothing");
+        await Rebind("hide");
+        await Send(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true }, new InputEventMouseButton { ButtonIndex = MouseButton.Right });
+        Expect(Key("hide") == "Right mouse", "a mouse button");
+        await Shot("settings_rebound");
+
+        // Controller: change the page, put the hint on a trigger
+        await Tap(JoyButton.RightShoulder);
+        await Rebind("hint");
+        await Send(Axis(JoyAxis.TriggerRight, 0.7f), Axis(JoyAxis.TriggerRight, 1), Axis(JoyAxis.TriggerRight, 0));
+        Expect(Of("hint").Text == "RT" && Of("sprint").Text == "Y", "hint on the trigger");
+        await Tap(JoyButton.B);
+        Expect(menu.Current == Menu.Page.Main, "B goes back");
+        await Tap(JoyButton.A);
+        Expect(menu.Current == Menu.Page.NewGame, "A picks");
+        await Click("Start game");
+
+        float Walked(Vector2 from) => new Vector2(x, z).DistanceTo(from);
+        async Task<float> Walk(InputEvent on, InputEvent off) // from the start, down the corridor
+        {
+            PutPlayerAtStart();
+            game.MovePlayerTo((int)x, (int)z);
+            var from = new Vector2(x, z);
+            await Send(on);
+            await Wait(0.15f);
+            await Send(off);
+            return Walked(from);
+        }
+        float byKey = await Walk(Hold(Godot.Key.S, true), Hold(Godot.Key.S, false));
+        Expect(byKey > 0.3f, "walks with the new key");
+        Expect(help.Shown.StartsWith("S+A+I+D Walk"), "help shows the new keys");
+        float full = await Walk(Axis(JoyAxis.LeftY, -1), Axis(JoyAxis.LeftY, 0)), half = await Walk(Axis(JoyAxis.LeftY, -0.55f), Axis(JoyAxis.LeftY, 0));
+        Expect(full > 0.3f && half > 0.05f && half < 0.75f * full, $"walks with the stick, slower with half of it ({full:0.00}, {half:0.00})");
+        Expect(await Walk(Axis(JoyAxis.LeftY, -0.1f), Axis(JoyAxis.LeftY, 0)) == 0, "dead zone");
+        var (turned, up) = (yaw, pitch);
+        await Send(Axis(JoyAxis.RightX, 1), Axis(JoyAxis.RightY, -1));
+        Expect(yaw > turned + 0.2f && pitch > up + 0.2f, "looks with the stick");
+        await Send(Axis(JoyAxis.RightX, 0), Axis(JoyAxis.RightY, 0));
+        await Wait(0.3f);
+        await Shot("settings_pad");
+        Expect(help.Shown.StartsWith("Left stick Walk") && GetViewport().GetVisibleRect().Encloses(help.GetGlobalRect()), "help shows the controller");
+        await Send(Axis(JoyAxis.TriggerRight, 0.3f), Axis(JoyAxis.TriggerRight, 0.6f), Axis(JoyAxis.TriggerRight, 0.8f), Axis(JoyAxis.TriggerRight, 1), Axis(JoyAxis.TriggerRight, 0));
+        Expect(hintWay != null, "one pull of the trigger, one press");
+        await Send(Pad(JoyButton.RightShoulder, true));
+        await Wait(0.3f);
+        Expect(Input.GetAxis("lean_left", "lean_right") > 0.9f, "leans with the controller");
+        await Send(Pad(JoyButton.RightShoulder, false));
+        await Tap(JoyButton.Start);
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause, "start pauses");
+        await Tap(JoyButton.Start);
+        Expect(!menu.Visible, "start continues");
+        options["sneaktoggle"] = 1;
+        await Send(Hold(Godot.Key.Ctrl, true));
+        await Send(Hold(Godot.Key.Ctrl, false));
+        Expect(sneaking, "sneak stays on");
+        await Send(Hold(Godot.Key.Ctrl, true));
+        await Send(Hold(Godot.Key.Ctrl, false));
+        Expect(!sneaking, "sneak off again");
+        foreach (string part in new[] { "minimap", "clock", "help" })
+            options[part] = 0;
+        await Wait(0.1f);
+        Expect(!minimap.Visible && !clock.Visible && !help.Visible && status.Text == "", "nothing on the screen");
+
+        // Defaults again, and kept over a restart
+        await Press(Godot.Key.Escape);
+        await Click("Settings");
+        await Click("Controls");
+        await Click("Back to defaults");
+        Expect(Key("forward") == "W" && Key("back") == "S" && Key("hide") == "F" && options["sneaktoggle"] == 0 && Controls.Name(options, "hint", true) == "RT", "key defaults, controller untouched");
+        string file = Path.Combine(checkFolder!, "controls.cfg");
+        File.Delete(file);
+        var written = new Options(file);
+        Controls.Bind(written, "sprint", false, new InputEventMouseButton { ButtonIndex = MouseButton.Xbutton1 });
+        written.Preset = 1;
+        written["fog"] = 0;
+        var read = new Options(file);
+        Expect(Controls.Name(read, "sprint", false) == "Mouse 4" && read["aa"] == 2 && read["fog"] == 0 && read.Preset == -1, "saved and read again");
+        File.WriteAllText(file, "[keys]\nforward=\"key Nonsense\"\nback=5\n[options]\naa=99\ngraphics=\"x\"\n");
+        read = new Options(file);
+        Controls.Apply(read);
+        Expect(Controls.Name(read, "forward", false) == "-" && read["aa"] == 4, "a damaged file does no harm");
+
+        GD.Print($"SETTINGS CHECK {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
+        GetTree().Quit(failed.Count == 0 ? 0 : 1);
+    }
+
+    private static string TestMap(string path) => Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "Labryothek.Test", "Maps", path);
+
+    /// <summary>
+    /// Walks every hand-made maze from start to goal, with the real movement but without waiting for the frames.
+    /// </summary>
+    private async void CheckMaps()
+    {
+        // Not in the menu, but mazes of all shapes to walk through
+        var files = new[] { "Easy", "Medium", "Hard" }.SelectMany(level => Directory.GetFiles(TestMap(level), "*.json")).ToList();
+        foreach (string file in files)
+        {
+            NewMaze(file);
+            Play();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (MapName is "Easy1" or "Medium1" or "Hard1" or "Hard5")
+                await Shot(MapName);
+
+            const float step = 0.02f;
+            for (int i = 0; i < 300 / step && wonTime < 0; i++)
+            {
+                if (hintWay == null)
+                    ShowHint(true); // from then on it follows the player
+                yaw = Mathf.Atan2(hintWay![0].X + 0.5f - x, z - hintWay[0].Y - 0.5f);
+                Move(1, 0, false, step);
+            }
+            if (wonTime < 0)
+                failed.Add($"{MapName} at ({x:0.0}, {z:0.0})");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        GD.Print($"MAPS CHECK {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}, {files.Count} maps");
+        GetTree().Quit(failed.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Builds a maze with the mouse, plays it, saves it and plays the file.
+    /// </summary>
+    private async void CheckEditor()
+    {
+        async Task Drag((int x, int y) from, (int x, int y) to, MouseButton with = MouseButton.Left)
+        {
+            Vector2 a = editor.Middle(from.x, from.y), b = editor.Middle(to.x, to.y);
+            var view = GetViewport();
+            view.PushInput(new InputEventMouseButton { ButtonIndex = with, Pressed = true, Position = a, GlobalPosition = a }, true);
+            view.PushInput(new InputEventMouseMotion { Position = b, GlobalPosition = b, Relative = b - a, ButtonMask = with == MouseButton.Left ? MouseButtonMask.Left : MouseButtonMask.Right }, true);
+            view.PushInput(new InputEventMouseButton { ButtonIndex = with, Pressed = false, Position = b, GlobalPosition = b }, true);
+            await Wait(0.1f);
+        }
+        Button Named(string text) => editor.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == text);
+        void SetSize(int inner) => ((HSlider)editor.FindChildren("*", "HSlider", true, false)[0]).Value = inner;
+        bool Ready() => !Named("Save").Disabled && !Named("Play this maze").Disabled;
+
+        await Wait(0.5f);
+        await Click("Level Builder");
+        Expect(editor.Visible && !Ready(), "empty maze: not playable");
+        SetSize(5);
+        await Click("Empty");
+        await Press(Key.Key2);
+        await Drag((1, 1), (5, 1));
+        await Drag((1, 1), (1, 4));
+        await Press(Key.Key3);
+        await Drag((1, 1), (1, 1));
+        Expect(!Ready(), "no target yet");
+        await Press(Key.Key4);
+        await Drag((5, 1), (5, 1));
+        Expect(Ready(), "start, way and target: playable");
+        await Press(Key.Key6);
+        await Press(Key.Key8);
+        await Drag((4, 1), (4, 1));
+        Expect(!Ready(), "a door without a key");
+        await Press(Key.Key5);
+        await Drag((1, 4), (1, 4));
+        Expect(Ready(), "a door with its key");
+        await Drag((3, 1), (3, 1), MouseButton.Right);
+        Expect(!Ready(), "right button: wall");
+        await Press(Key.Z, ctrl: true);
+        Expect(Ready(), "undo");
+        await Press(Key.Y, ctrl: true);
+        Expect(!Ready(), "redo");
+        await Press(Key.Z, ctrl: true);
+        await Shot("editor_small");
+
+        // The real mouse and keys move the view
+        async Task<bool> Moves(params InputEvent[] inputs)
+        {
+            var was = editor.Middle(5, 5);
+            foreach (var input in inputs)
+                if (input is InputEventKey)
+                    Input.ParseInputEvent(input);
+                else
+                    GetViewport().PushInput(input, true);
+            await Wait(0.3f);
+            return editor.Middle(5, 5).DistanceTo(was) > 5;
+        }
+        var spot = editor.Middle(2, 3);
+        InputEventMouseButton Wheel(bool down) => new() { ButtonIndex = MouseButton.WheelUp, Pressed = down, Position = spot, GlobalPosition = spot };
+        Expect(await Moves(Wheel(true), Wheel(false)), "the wheel zooms");
+        Expect(await Moves(new InputEventMouseMotion { Position = spot, GlobalPosition = spot, Relative = new Vector2(80, 0), ButtonMask = MouseButtonMask.Middle }), "the middle button turns");
+        Expect(await Moves(new InputEventKey { PhysicalKeycode = Key.D, Keycode = Key.D, Pressed = true }), "D moves");
+        await Moves(new InputEventKey { PhysicalKeycode = Key.D, Keycode = Key.D, Pressed = false });
+        await Press(Key.R);
+        Expect(editor.Middle(2, 3).DistanceTo(spot) < 1, "R shows the whole maze again");
+
+        // Turned, closer and flatter the mouse still finds every cell, and a stroke along a wall digs only this wall
+        editor.View.Turn(2.2f, -0.35f);
+        editor.View.Zoom(0.8f, GetViewport().GetVisibleRect().GetCenter());
+        await Wait(0.2f);
+        editor.View.Point((3, 3), CellType.Door, KeyColor.Purple);
+        await Shot("editor_turned");
+        var wrong = from cy in Enumerable.Range(1, 5) from cx in Enumerable.Range(1, 5) where editor.View.Walls.Contains((cx, cy)) && editor.View.Pick(editor.Middle(cx, cy), editor.View.Walls) != (cx, cy) select (cx, cy);
+        Expect(!wrong.Any(), "the mouse finds the walls");
+        var stood = new HashSet<(int x, int y)>(editor.View.Walls);
+        await Press(Key.Key2);
+        await Drag((3, 3), (5, 3));
+        Expect(stood.Except(editor.View.Walls).Order().SequenceEqual(new[] { (3, 3), (4, 3), (5, 3) }), "a stroke digs what it passes");
+        await Press(Key.Z, ctrl: true);
+        Expect(stood.SetEquals(editor.View.Walls), "undone in the model, too");
+        await Press(Key.R);
+
+        await Click("Play this maze");
+        Expect(!InMenu && game.Map.Count == 49 && game.Map.Single(c => c.Type == CellType.Door).KeyColor == KeyColor.Blue, "the drawn maze runs");
+        await CheckDoor();
+        await Win();
+        Expect(options.Best(RecordName) == null, "a test run is no record");
+        await Shot("editor_victory");
+        await Click("Same maze again");
+        Expect(!InMenu && testMaze != null, "test run again");
+        await Press(Key.Escape);
+        await Click("Back to editor");
+        Expect(editor.Visible && !menu.Visible && Ready(), "back in the editor");
+
+        // The folder of the check itself: empty at first
+        foreach (string old in Directory.GetFiles(Editor.Folder, "*.json"))
+            File.Delete(old);
+        string own = Path.Combine(Editor.Folder, "Mein Labyrinth.json"), broken = Path.Combine(Editor.Folder, "broken.json");
+        await Press(Key.Escape);
+        await Click("Play");
+        await Click("Custom");
+        await Shot("own_empty");
+        Button Start() => menu.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == "Start game");
+        Expect(options["own"] == 1 && menu.OwnFile == null && Start().Disabled, "no maze of one's own yet");
+        await Click("Level Builder");
+        Expect(editor.Visible, "from the empty list to the level builder");
+        editor.SaveTo(own);
+        SetSize(29);
+        await Click("Generate");
+        Expect(Ready(), "generated maze");
+        await Wait(1);
+        double whole = Engine.GetFramesPerSecond();
+        await Shot("editor_generated");
+        editor.View.Zoom(0.3f, editor.Middle(15, 15));
+        await Wait(1.2f);
+        GD.Print($"editor: {whole} FPS with the whole maze, {Engine.GetFramesPerSecond()} near, model built in {editor.View.LastBuild} ms");
+        await Shot("editor_near");
+        await Press(Key.R);
+        await Click("Play this maze");
+        Expect(game.Map.Max(c => c.X) == 30, "size 29 plus walls");
+        await Press(Key.Escape);
+        await Click("Back to editor");
+
+        // A hall without corridors, with pillars and a door in the open: nothing the generator would make
+        SetSize(8);
+        await Click("Empty");
+        await Press(Key.Key2);
+        for (int y = 1; y <= 8; y++)
+            await Drag((1, y), (8, y));
+        await Press(Key.Key1);
+        await Drag((3, 3), (3, 3));
+        await Drag((6, 5), (6, 6));
+        await Press(Key.Key6);
+        await Drag((4, 4), (4, 4));
+        await Press(Key.Key3);
+        await Drag((1, 8), (1, 8));
+        await Press(Key.Key4);
+        await Drag((8, 1), (8, 1));
+        await Wait(0.2f);
+        await Shot("editor_rooms");
+        await Click("Play this maze");
+        await Wait(0.3f);
+        Expect(!editor.View.Visible && GetViewport().GetCamera3D() == camera, "the game has its camera back");
+        await Shot("editor_hall");
+        await Win();
+        await Click("Back to editor");
+
+        editor.LoadFrom(own);
+        Expect(Ready(), "loaded again");
+        File.WriteAllText(broken, "[{\"Type\":1,\"X\":0");
+        editor.LoadFrom(broken);
+        await Press(Key.Escape);
+        Expect(menu.Visible && !editor.Visible && menu.Current == Menu.Page.Main, "escape leaves the editor");
+
+        await Click("Play");
+        Button Of(string name) => menu.FindChildren(name, "Button", true, false).Cast<Button>().First();
+        Expect(menu.OwnFile == null && Start().Disabled && Of("broken").Disabled && !Of("Mein Labyrinth").Disabled, "the new maze is listed, the broken one locked");
+        foreach (var (name, text) in new[] { ("null", "[null]"), ("nothing", "[]"), ("unfinished", File.ReadAllText(own).Replace("\"Type\": 3", "\"Type\": 1")) })
+            File.WriteAllText(Path.Combine(Editor.Folder, name + ".json"), text);
+        foreach (string map in new[] { "Easy/Easy1", "Medium/Medium1", "Hard/Hard1", "Hard/Hard5" })
+            File.Copy(TestMap(map + ".json"), Path.Combine(Editor.Folder, Path.GetFileName(map) + ".json"));
+        menu.Notification((int)NotificationApplicationFocusIn);
+        await Wait(0.1f);
+        Expect(Of("null").Disabled && Of("nothing").Disabled && !Of("Hard5").Disabled, "new files appear by themselves");
+        await Shot("own_list");
+        await Click("unfinished");
+        Expect(menu.OwnFile == null, "a locked maze cannot be chosen");
+        await Click("Mein Labyrinth");
+        Expect(menu.OwnFile == own && !Start().Disabled, "chosen");
+        await Shot("own_chosen");
+        await Click("Normal");
+        await Shot("own_normal");
+        await Click("Custom");
+        await Wait(0.1f);
+        Expect(menu.OwnFile == own && Of("Mein Labyrinth").ButtonPressed, "still chosen");
+        await Click("Start game");
+        Expect(!InMenu && MapName == "Mein Labyrinth" && game.Map.Count == 49, "own file runs");
+        await Win();
+        Expect(options.Best(Menu.FileRecord(own)) == played, "a record for the file");
+        await Shot("own_victory");
+
+        // The draft: what one editor leaves behind, the next one shows
+        string draft = Path.Combine(checkFolder!, "draft.json"), copy = Path.Combine(checkFolder!, "copy.json");
+        File.Delete(draft);
+        var first = new Editor(draft, menu.Theme);
+        first.LoadFrom(own);
+        var second = new Editor(draft, menu.Theme);
+        second.SaveTo(copy);
+        Expect(File.ReadAllText(copy) == File.ReadAllText(own), "the draft is kept");
+        first.Free();
+        second.Free();
+
+        GD.Print($"EDITOR CHECK {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
+        GetTree().Quit(failed.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// In the drawn maze (start and key at the left, a door before the goal): locked, still shut with the key, unlocked by hand.
+    /// </summary>
+    private async Task CheckDoor()
+    {
+        game.Ghost = null;
+        var door = game.Map.Single(c => c.Type == CellType.Door);
+        void StandBefore()
+        {
+            game.MovePlayerTo(3, 1);
+            (x, z, yaw) = (3.5f, 1.6f, Mathf.Pi / 2 + 0.2f);
+        }
+        StandBefore();
+        await Wait(0.1f);
+        Expect(prompt.Shown.Contains("You need the blue key"), $"says which key, not {prompt.Shown}");
+        await Shot("door_locked");
+        await Press(Key.F);
+        Expect(!locks.Busy, "nothing to unlock without the key");
+        game.MovePlayerTo(1, 4);
+        StandBefore();
+        await Wait(0.4f);
+        Expect(!game.IsPassable(door) && prompt.Shown == "F Unlock the door", $"shut although the key is there, {prompt.Shown}");
+        Vector2 middle = prompt.GetGlobalRect().GetCenter(), screen = GetViewport().GetVisibleRect().Size;
+        Expect(Math.Abs(middle.X - screen.X / 2) < 2 && middle.Y < screen.Y, $"the prompt is in the middle, not at {middle}");
+        await Shot("door_prompt");
+        await Press(Key.F);
+        Expect(locks.Busy && prompt.Shown == "", "the key goes in");
+        locks.Stop();
+        await Wait(0.2f);
+        Expect(!game.IsPassable(door), "interrupted: still shut");
+        await Press(Key.F);
+        foreach (var (wait, name) in new[] { (0.2f, "unlock_bring"), (0.4f, "unlock_in"), (0.3f, "unlock_turned"), (0.7f, "unlock_opening") })
+        {
+            await Wait(wait);
+            await Shot(name);
+        }
+        await Wait(1);
+        Expect(game.IsPassable(door) && !locks.Busy, "the door is open");
+        for (int i = 0; i < 40 && game.Player.X < 4; i++)
+        {
+            yaw = Mathf.Atan2(1, z - 1.5f);
+            Move(1, 0, false, 0.02f);
+        }
+        Expect(game.Player.X == 4, "through the door");
+    }
+
+    /// <summary>
+    /// The player's own body: from outside, and looking down while standing, walking, running, sneaking.
+    /// </summary>
+    private async Task CheckHero()
+    {
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        PutPlayerAtStart();
+        await Wait(0.5f);
+        Expect(hero.Visible, "the player has a body");
+        (x, z) = (game.Player.X + 0.5f, game.Player.Y + 0.5f);
+        var before = (x, z, yaw);
+        async Task See(string name, float down, bool sneak, bool sprint, float seconds)
+        {
+            (x, z, yaw) = before;
+            (sneaking, sprinting) = (sneak, sprint);
+            for (float end = time + 1.2f, last = time; time < end; last = time)
+            {
+                pitch = down;
+                sneaking = sneak;
+                if (seconds > 0)
+                {
+                    Move(1, 0, sprint, 0); // walks on the spot
+                    sprinting = sprint;
+                    bob = 1;
+                    stepPhase = Mathf.Pi * seconds;
+                }
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            await Shot("hero_" + name);
+        }
+        // The torch goes along with the steps, more so when running
+        async Task<float> Swings(bool sneak, bool sprint)
+        {
+            (x, z, yaw) = before;
+            Vector3 low = Vector3.One * 9, high = -low;
+            pitch = 0;
+            bool shot = false;
+            foreach (var (action, held) in new[] { ("forward", true), ("sneak", sneak), ("sprint", sprint) })
+                if (held)
+                    Input.ActionPress(action);
+            for (float from = time; time < from + 2;)
+            {
+                (x, z, yaw) = before; // walks on the spot
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (time < from + 0.9f)
+                    continue;
+                var fire = new Basis(Vector3.Up, yaw) * (lantern.Position - new Vector3(x, 0, z));
+                (low, high) = (low.Min(fire), high.Max(fire));
+                if (sprint && !shot && time > from + 1.3f)
+                {
+                    shot = true;
+                    await Shot("hero_run_a");
+                }
+            }
+            if (sprint)
+                await Shot("hero_run_b");
+            foreach (string action in new[] { "forward", "sneak", "sprint" })
+                Input.ActionRelease(action);
+            return (high - low).Length();
+        }
+        float strolls = await Swings(false, false), sneaks = await Swings(true, false), runs = await Swings(false, true);
+        (sneaking, sprinting) = (false, false);
+        Expect(strolls is > 0.03f and < 0.12f && runs > 1.5f * strolls && runs < 0.25f && sneaks < strolls, $"the torch swings: sneaking {sneaks:0.000}, walking {strolls:0.000}, running {runs:0.000}");
+
+        // Its light changes, for the eye as well: how bright the picture is, over some seconds
+        float Swing(Func<float, float> power) => Enumerable.Range(0, 60).Select(n => Enumerable.Range(0, 60).Select(i => power(n * 3 + i * 0.05f)).ToList()).Average(p => (p.Max() - p.Min()) / p.Average());
+        await Wait(0.5f);
+        var seen = new List<float>();
+        for (int i = 0; i < 25; i++)
+        {
+            await Wait(0.1f);
+            var small = GetViewport().GetTexture().GetImage();
+            small.Resize(16, 9, Image.Interpolation.Trilinear);
+            seen.Add(Enumerable.Range(0, 144).Average(n => small.GetPixel(n % 16, n / 16).Luminance));
+        }
+        GD.Print($"flicker: light {Swing(Flicker):0.00}, picture {(seen.Max() - seen.Min()) / seen.Average():0.00}; torch swings {sneaks:0.000} / {strolls:0.000} / {runs:0.000}");
+        Expect(Swing(Flicker) is > 0.4f and < 1.1f && (seen.Max() - seen.Min()) / seen.Average() > 0.12f, "the torch flickers visibly");
+
+        await See("ahead", 0, false, false, 0);
+        await See("down", -1.3f, false, false, 0);
+        await See("half", -0.75f, false, false, 0);
+        await See("walk", -1.2f, false, false, 0.4f);
+        await See("run", -1.2f, false, true, 0.6f);
+        await See("sneak", -1.2f, true, false, 0);
+        await See("sneakwalk", -1.2f, true, false, 0.5f);
+        Input.ActionPress("lean_right");
+        await See("lean", -1.2f, false, false, 0);
+        Input.ActionRelease("lean_right");
+        (sneaking, sprinting, pitch) = (false, false, 0);
+        // From outside, turning before a camera that stands in the open corridor
+        var eye = new Camera3D { Fov = 42, Near = 0.05f };
+        AddChild(eye);
+        eye.Position = hero.Position + new Basis(Vector3.Up, -yaw) * new Vector3(0, 0.72f, -1.4f);
+        eye.LookAt(hero.Position + new Vector3(0, 0.52f, 0));
+        eye.MakeCurrent();
+        eye.AddChild(new OmniLight3D { LightEnergy = 0.7f, OmniRange = 3, OmniAttenuation = 0.5f, Position = new Vector3(-0.3f, 0.3f, 0) });
+        void Turn() => hero.FirstPerson = false;
+        RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePreDraw, Callable.From(Turn));
+        foreach (var (name, turn) in new[] { ("front", 0.4f), ("side", 1.6f), ("back", 2.7f) })
+        {
+            yaw = before.yaw + turn; // the body follows
+            await Wait(0.6f);
+            await Shot("hero_" + name);
+        }
+        RenderingServer.Singleton.Disconnect(RenderingServer.SignalName.FramePreDraw, Callable.From(Turn));
+        eye.Free();
+        yaw = before.yaw;
+        camera.MakeCurrent();
+        game.Ghost = ghost;
+        await Wait(0.3f);
+    }
+
+    /// <summary>
+    /// Candles, cobwebs and a book that falls: it leaves the shelf, tumbles and lies flat on the floor of the corridor.
+    /// </summary>
+    private async Task CheckDecor()
+    {
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        var before = (x, z, yaw, pitch);
+        var (low, high, web) = maze.Decor.Sights(new Vector3(x, 0, z));
+        async Task See(string name, Vector3 at, float far)
+        {
+            // From the middle of the cell it is in, or the next one that is open
+            var stand = new[] { (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1) }.Select(d => new Vector2((int)at.X + d.Item1 + 0.5f, (int)at.Z + d.Item2 + 0.5f))
+                .Where(p => Walkable(p.X, p.Y)).MinBy(p => Math.Abs(p.DistanceTo(new Vector2(at.X, at.Z)) - far));
+            (x, z) = (stand.X, stand.Y);
+            var off = new Vector2(at.X - x, at.Z - z).Normalized() * 0.15f; // a step back
+            if (Free(x - off.X, z - off.Y))
+                (x, z) = (x - off.X, z - off.Y);
+            (yaw, pitch) = (Mathf.Atan2(at.X - x, z - at.Z), Mathf.Atan2(at.Y - EyeHeight, stand.DistanceTo(new Vector2(at.X, at.Z))));
+            await Wait(0.6f);
+            await Shot(name);
+        }
+        await See("decor_candle_floor", low, 1.1f);
+        await See("decor_candle_shelf", high, 1.1f);
+        await See("decor_web", web, 0.8f);
+        (x, z, yaw, pitch) = before;
+        pitch = -0.35f;
+        await Wait(0.3f);
+        Expect(maze.Decor.DropBooks(new Vector3(x, 0, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), InSight), "a book falls near the player");
+        foreach (float wait in new[] { 0.6f, 0.4f, 0.25f, 1.6f })
+        {
+            await Wait(wait);
+            await Shot($"decor_book{time:0.0}");
+        }
+        for (float until = time + 4; maze.Decor.Falling && time < until;) // another one may just have started by itself
+            await Wait(0.05f);
+        var lies = maze.Decor.LastFallen;
+        var middle = lies * new Vector3(0.5f, 0.5f, -0.5f);
+        Expect(maze.Decor.Fallen > 0 && middle.Y is > 0 and < 0.05f && Math.Abs(lies.Basis.X.Normalized().Y) > 0.99f && Walkable(middle.X, middle.Z),
+               $"it lies flat on the floor, at {middle}, thickness up {lies.Basis.X.Normalized().Y:0.00}");
+        (x, z, yaw, pitch) = before;
+        game.Ghost = ghost;
+    }
+
+    /// <summary>
+    /// The torch burns down and goes out, it stays possible to see, and a lighter helps.
+    /// </summary>
+    private async Task CheckTorch()
+    {
+        var ghost = game.Ghost;
+        var before = (x, z, yaw, pitch);
+        game.Ghost = null;
+        async Task<float> Bright(string name)
+        {
+            await Shot(name);
+            var image = GetViewport().GetTexture().GetImage();
+            image.Resize(64, 36);
+            float sum = 0;
+            for (int i = 0; i < 64 * 36; i++)
+                sum += image.GetPixel(i % 64, i / 64).Luminance;
+            return sum / (64 * 36);
+        }
+        bool Reachable(Node3D l) => Walkable(l.Position.X, l.Position.Z) && cells[((int)l.Position.X, (int)l.Position.Z)].Type == CellType.Path;
+        Expect(lighters.Count >= 2 && lighters.All(Reachable), "lighters lie in the maze");
+        options["torch"] = 0;
+        fuel = 1;
+        await Wait(0.2f);
+        Expect(fuel == BurnSeconds && !lighters[0].Visible, "a torch that never burns down");
+        options.Reset("torch");
+        Expect(lighters[0].Visible, "and burns down again");
+
+        // In front of one, as far as there is room
+        var lighter = lighters[0];
+        var cell = new Vector2((int)lighter.Position.X + 0.5f, (int)lighter.Position.Z + 0.5f);
+        game.MovePlayerTo((int)cell.X, (int)cell.Y);
+        (x, z) = (cell.X, cell.Y);
+        yaw = Mathf.Atan2(lighter.Position.X - x, z - lighter.Position.Z);
+        pitch = -0.9f;
+        fuel = BurnSeconds;
+        await Wait(0.3f);
+        Expect(LighterNear() == null, "a full torch needs no lighter");
+        await Shot("torch_lighter");
+        int open = Enumerable.Range(0, 4).First(d => Walkable(x + new[] { 0, 1, 0, -1 }[d], z + new[] { -1, 0, 1, 0 }[d]));
+        (yaw, pitch) = (open * Mathf.Pi / 2, -0.1f);
+        await Wait(0.3f);
+        float full = await Bright("torch_full");
+        fuel = 6;
+        await Wait(0.3f);
+        float weak = await Bright("torch_weak");
+        fuel = 0.1f;
+        await Wait(3.2f);
+        Expect(fuel == 0 && Strength == 0 && lantern.LightEnergy < 0.15f, "the torch goes out");
+        float dark = await Bright("torch_out");
+        options["gamma"] = 1.6f;
+        await Wait(0.2f);
+        float lifted = await Bright("torch_out_gamma");
+        options.Reset("gamma");
+        GD.Print($"torch: full {full:0.000}, weak {weak:0.000}, out {dark:0.000}, with gamma {lifted:0.000}");
+        Expect(dark < 0.6f * full && dark > 0.012f && lifted > 1.3f * dark, "dark, but not black");
+
+        var here = (x, z, yaw, pitch); // how it looks from the next cell
+        (x, z) = (x + new[] { 0, 1, 0, -1 }[open], z + new[] { -1, 0, 1, 0 }[open]);
+        (yaw, pitch) = (Mathf.Atan2(lighter.Position.X - x, z - lighter.Position.Z), -0.35f);
+        await Wait(0.4f);
+        foreach (int i in new[] { 0, 1, 2, 3 })
+        {
+            await Shot($"torch_glint{i}");
+            await Wait(0.6f);
+        }
+        (x, z, yaw, pitch) = here;
+        await Wait(0.2f);
+
+        var place = lighter.Position;
+        await Press(Key.F);
+        Expect(relight >= 0, "F takes the lighter");
+        for (int i = 0; i < 6; i++)
+        {
+            await Shot($"torch_light{i}");
+            await Wait(0.2f);
+        }
+        await Wait(1);
+        Expect(relight < 0 && fuel > BurnSeconds - 3 && lantern.LightEnergy > 0.3f, "burns like new");
+        Expect(lighter.Position != place && Reachable(lighter), "the lighter turns up elsewhere");
+        (x, z, yaw, pitch) = before;
+        game.MovePlayerTo((int)x, (int)z);
+        game.Ghost = ghost;
+    }
+
+    /// <summary>
+    /// The camera lives while the player stands still, the picture smears only while the view turns, and both can be switched off.
+    /// </summary>
+    private async Task CheckLens()
+    {
+        async Task<float> Moves(float seconds)
+        {
+            var (from, most) = (camera.Transform, 0f);
+            for (float end = time + seconds; time < end;)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                most = Math.Max(most, camera.Position.DistanceTo(from.Origin) + camera.Basis.Z.AngleTo(from.Basis.Z));
+            }
+            return most;
+        }
+        float Smear() => lens.GetShaderParameter("sweep").AsVector2().Length();
+
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        await Wait(1);
+        var body = (x, z, yaw, pitch);
+        float alive = await Moves(1.5f);
+        Expect(alive is > 0.004f and < 0.08f && body == (x, z, yaw, pitch), $"standing, only the head moves a little: {alive:0.0000}");
+        options["headbob"] = 0;
+        await Wait(0.1f);
+        float still = await Moves(0.5f);
+        Expect(still < 0.0005f, $"head movement off: {still:0.0000}");
+        Expect(Smear() < 0.0004f, "nothing smears while the view rests");
+
+        await Shot("lens_on");
+        options["film"] = 0;
+        await Wait(0.05f);
+        await Shot("lens_off");
+        options["film"] = 1;
+        async Task<float> Turn()
+        {
+            float most = 0;
+            for (float end = time + 0.4f, last = time; time < end; last = time)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Look(new Vector2(4 * (time - last), 0), false);
+                most = Math.Max(most, Smear());
+            }
+            return most;
+        }
+        float smeared = await Turn();
+        await Shot("lens_turning");
+        Expect(smeared is > 0.01f and <= 0.05f, $"turning smears the picture: {smeared:0.0000}");
+        options["blur"] = 0;
+        await Wait(0.1f);
+        Expect(await Turn() == 0, "motion blur off");
+        options.Reset("headbob", "film", "blur");
+        yaw = body.yaw;
+        game.Ghost = ghost;
+    }
+
+    /// <summary>
+    /// Climbing into a wardrobe and out again: the doors open and shut, hidden only once they are shut, the view never jumps.
+    /// </summary>
+    private async Task CheckWardrobe()
+    {
+        var (spot, wardrobe) = maze.Wardrobes.First();
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        game.MovePlayerTo(spot.Item1, spot.Item2);
+        (x, z, yaw) = (wardrobe.Front.X, wardrobe.Front.Z, wardrobe.Yaw + 2.6f);
+        await Wait(0.8f);
+        async Task Climb(string name, float[] shots)
+        {
+            float from = time, jump = 0, opened = 0;
+            int shot = 0;
+            var before = (x, z, yaw);
+            await Press(Key.F);
+            Expect(Busy && prompt.Shown == "", "climbs");
+            while (Busy)
+            {
+                Expect(!game.PlayerHidden, "not hidden while the doors are open");
+                jump = Math.Max(jump, new Vector2(x - before.x, z - before.z).Length());
+                before = (x, z, yaw);
+                opened = Math.Max(opened, wardrobe.Doors.Opened);
+                if (shot < shots.Length && time - from > shots[shot])
+                    await Shot($"{name}{++shot}");
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            Expect(opened == 1 && jump < 0.2f, $"{name}: doors open {opened}, moves at most {jump:0.00}");
+        }
+        await Climb("climb_in", new[] { 0.33f, 0.55f, 0.75f, 1.2f, 1.62f, 1.85f });
+        await Wait(0.1f);
+        Expect(game.PlayerHidden && wardrobe.Doors.Opened == 0 && prompt.Shown == "F Leave the wardrobe", $"hidden, doors shut, {prompt.Shown}");
+        foreach (int way in new[] { 1, -1 })
+        {
+            for (int i = 0; i < 40; i++)
+                Look(new Vector2(way, way) * 0.1f, false); // far more than a full turn in all
+            float aside = Mathf.RadToDeg(Mathf.AngleDifference(wardrobe.Yaw, yaw)), up = Mathf.RadToDeg(pitch);
+            Expect(Math.Abs(aside - 10 * way) < 0.1f && Math.Abs(up + 10 * way) < 0.1f, $"looks 10 degrees round in the wardrobe, not {aside:0.0} and {up:0.0}");
+            await Wait(0.05f); // the camera follows with the next frame
+            await Shot(way > 0 ? "look_right" : "look_left");
+        }
+        await Climb("climb_out", new[] { 0.2f, 0.4f, 0.65f });
+        Expect(!game.PlayerHidden && Free(x, z), "out again, free to walk");
+        float was = yaw;
+        Look(new Vector2(1, 0), false);
+        Expect(Math.Abs(yaw - was - 1) < 0.01f, "outside the view is free again");
+        yaw = was;
+        await Wait(0.6f);
+        Expect(wardrobe.Doors.Opened == 0, "they fall shut behind");
+
+        await Press(Key.F);
+        await Wait(0.3f);
+        caughtTime = 0;
+        (caughtYaw, caughtFrom) = (yaw, new Vector3(x, 0, z) + (wardrobe.Front - wardrobe.Inside));
+        game.Ghost = ghost;
+        await Wait(CaughtSeconds + 0.8f);
+        Expect(!Busy && !game.PlayerHidden && wardrobe.Doors.Opened == 0, "caught while climbing in: starts anew, doors shut");
+    }
+
+    /// <summary>
+    /// The halls from inside, and hiding under a table: down, round, hidden, a wider view than in the wardrobe, and out again.
+    /// </summary>
+    private async Task CheckHalls()
+    {
+        var easy = testMaze;
+        const string plan = "#####################"
+                          + "#S.......#.........E#"
+                          + "#.###...###...#######"
+                          + "#...#...........#####"
+                          + "###.###.###.###.#####"
+                          + "###.....#.........###"
+                          + "#####.#######...#####"
+                          + "#.......#####...#####"
+                          + "#.......#############"
+                          + "#.......#############"
+                          + "#####################";
+        NewMaze(test: plan.Select((c, i) => new Cell { X = i % 21, Y = i / 21, Type = c switch { '#' => CellType.Wall, 'S' => CellType.Start, 'E' => CellType.End, _ => CellType.Path } }).ToList());
+        game.Ghost = null;
+        if (figure != null)
+            figure.Visible = false;
+        Expect(game.Furniture.Values.Distinct().Count() == 3 && game.GetPathToGoal() != null, $"all kinds of halls: {string.Join(", ", game.Furniture)}");
+        foreach (var kind in Enum.GetValues<Furniture>())
+        {
+            var (at, _) = game.Furniture.First(f => f.Value == kind);
+            foreach (var (name, dx, dz, up) in new[] { ("", 1.12f, 1.1f, -0.2f), ("_up", -1.1f, 1.12f, 0.45f), ("_far", 1.12f, -1.1f, 0.2f) })
+            {
+                (x, z, pitch) = (at.x + 0.5f + dx, at.y + 0.5f + dz, up);
+                yaw = Mathf.Atan2(-dx, dz);
+                Expect(Free(x, z) && !Free(at.x + 0.5f, at.y + 0.5f), $"{kind}: stands in the way");
+                await Wait(0.7f);
+                await Shot($"hall_{kind}{name}");
+                if (kind == Furniture.Altar && name == "")
+                    foreach (var (canvas, n) in level.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().Where(m => m.Mesh is QuadMesh { Size.X: > 0.3f } && m.Position.Y < 1.5f).Take(4).Select((m, n) => (m, n)))
+                    {
+                        var eye = canvas.Position + canvas.Basis.Z * 0.7f;
+                        (x, z, pitch, yaw) = (eye.X, eye.Z, 0.15f, Mathf.Atan2(-canvas.Basis.Z.X, canvas.Basis.Z.Z));
+                        await Wait(0.3f);
+                        await Shot($"portrait{n}");
+                    }
+            }
+        }
+
+        var (table, _) = game.Furniture.First(f => f.Value == Furniture.Table);
+        game.MovePlayerTo(table.x, table.y + 1);
+        (x, z, yaw, pitch) = (table.x + 0.6f, table.y + 1.4f, 2, 0);
+        await Wait(0.2f);
+        Expect(prompt.Shown == "", $"looks away from the table: {prompt.Shown}");
+        yaw = -0.2f;
+        await Wait(0.4f);
+        Expect(prompt.Shown == "F Hide under the table", prompt.Shown);
+        await Shot("table_before");
+        async Task Climb(string name, float[] shots)
+        {
+            float from = time, jump = 0;
+            int shot = 0;
+            var before = camera.Position;
+            await Press(Key.F);
+            while (Busy)
+            {
+                Expect(!game.PlayerHidden, "not hidden on the way");
+                jump = Math.Max(jump, camera.Position.DistanceTo(before));
+                before = camera.Position;
+                if (shot < shots.Length && time - from > shots[shot])
+                    await Shot($"{name}{++shot}");
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            Expect(jump < 0.3f, $"{name}: moves at most {jump:0.00}");
+        }
+        await Climb("table_in", new[] { 0.45f, 0.9f, 1.3f });
+        await Wait(0.6f);
+        Expect(game.PlayerHidden && prompt.Shown == "F Crawl out" && camera.Position.Y is > 0.2f and < MazeMesh.TableHeight - 0.08f, $"under the table: {prompt.Shown}, eyes at {camera.Position.Y:0.00}");
+        await Shot("table_under");
+        if (figure != null)
+        {
+            figure.Visible = true;
+            for (int i = 0; i < 60; i++) // walks past the table
+            {
+                figure.Animate(1 / 60f, new Vector3(table.x - 0.6f + i * 0.0167f, 0, table.y + 1.5f), Mathf.Pi / 2, GhostMood.Wandering);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            await Shot("table_ghost");
+            figure.Visible = false;
+        }
+        for (int i = 0; i < 40; i++)
+            Look(new Vector2(0.1f, 0), false);
+        Expect(Math.Abs(Mathf.AngleDifference(hideout.Yaw, yaw) - TableLook) < 0.01f, "looks round under the table, but not behind");
+        await Wait(0.1f);
+        await Shot("table_aside");
+        await Climb("table_out", new[] { 0.5f });
+        await Wait(0.1f);
+        Expect(!game.PlayerHidden && Free(x, z) && Math.Abs(camera.Position.Y - EyeHeight) < 0.05f && (int)x == game.Player.X && (int)z == game.Player.Y, "stands in front of the table again");
+        NewMaze(test: easy);
+        await Wait(0.3f);
+    }
+
+    /// <summary>
+    /// The ghost runs along a corridor and round a corner, in even frames: it moves in every one of them, never far at once.
+    /// </summary>
+    private void CheckGhostMoves()
+    {
+        var ghost = new GhostFigure();
+        AddChild(ghost);
+        const float dt = 1 / 60f;
+        var bones = (Skeleton3D)ghost.FindChildren("*", "Skeleton3D", true, false)[0];
+        Vector3 Bone(string name) => bones.GetBoneGlobalPose(bones.FindBone(name)).Origin;
+        float still = 0, most = 0, place = 0;
+        var before = (Vector3.Zero, Vector3.Zero, Vector3.Zero);
+        for (int i = 0; i < 240; i++)
+        {
+            float way = i * dt * 2.5f;
+            ghost.Animate(dt, way < 4 ? new Vector3(way, 0, 0) : new Vector3(4, 0, way - 4), way < 4 ? Mathf.Pi / 2 : Mathf.Pi, GhostMood.Hunting);
+            var now = (Bone("head"), Bone("handL"), ghost.Position);
+            if (i > 60)
+            {
+                float turned = (now.Item1 - before.Item1).Length() + (now.Item2 - before.Item2).Length();
+                still += turned < 0.0005f ? 1 : 0;
+                most = Math.Max(most, turned);
+                place = Math.Max(place, now.Item3.DistanceTo(before.Item3));
+            }
+            before = now;
+        }
+        ghost.Free();
+        Expect(still <= 2 && most < 0.2f && place < 0.06f, $"the ghost moves smoothly (still {still} of 179 frames, head and hand at most {most:0.000} m, moves at most {place:0.000})");
+    }
+
+    private void FinishCheck(bool arrived)
+    {
+        arrived &= lockHolds && hintFollows && (doorsOpened > 0 || Argument("poses") != null);
+        checkTimes.Sort();
+        double Slower(double share) => checkTimes.Count == 0 ? 0 : checkTimes[(int)((checkTimes.Count - 1) * share)];
+        GD.Print($"CHECK {(arrived ? "ok" : "FAILED")}: all fine={arrived}, {time:0} s, "
+               + $"{1000 / checkTimes.DefaultIfEmpty(1000).Average():0} FPS (slowest 1 %: {Slower(0.99):0.0} ms, worst {Slower(1):0.0} ms) at {GetViewport().GetVisibleRect().Size} on {RenderingServer.GetVideoAdapterName()}, ghost met={ghostShot}, locked door holds={lockHolds}, doors unlocked={doorsOpened}, hint follows={hintFollows}, shown {hintsShown} times, keys={Enum.GetValues<KeyColor>().Count(game.HasKey)}, "
+               + $"caught={caught}, at ({x:0.00}, {z:0.00}), blocked={wasBlocked}, way left={game.GetPathToGoal()?.Count}");
+        GetTree().Quit(arrived ? 0 : 1);
+    }
+}

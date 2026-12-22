@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labryothek: Figuren</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { background: #14110f; color: #e9dfcc; font: 16px/1.5 Georgia, serif; }
+  canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  main { position: relative; max-width: 1500px; margin: auto; padding: 28px 24px 60px; }
+  h1 { font-size: 30px; font-weight: normal } h2 { font-size: 22px; font-weight: normal; margin: 34px 0 12px }
+  p { color: #a99b84 }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 }
+  button { font: inherit; font-size: 15px; color: inherit; background: #2a221c; border: 1px solid #57452f; border-radius: 6px; padding: 6px 14px; cursor: pointer }
+  button:hover { background: #3a2e24 } button[aria-pressed=true] { background: #8a5f24; border-color: #d9a84a }
+  button:focus-visible, .view:focus-visible, input:focus-visible { outline: 2px solid #d9a84a; outline-offset: 2px }
+  label { display: flex; gap: 8px; align-items: center; margin-left: 10px } input { accent-color: #d9a84a }
+  .view { position: relative; border: 1px solid #3d3125; border-radius: 8px; cursor: grab; touch-action: pan-y; user-select: none } .view:active { cursor: grabbing }
+  #still { position: relative } #still, .still { height: min(78vh, 900px) } .still { touch-action: none }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px } .grid .view { height: 460px }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr) } .grid .view { height: 340px } }
+  .view span { position: absolute; left: 14px; bottom: 10px; font-size: 18px; text-shadow: 0 1px 4px #000 }
+  #who button { font-size: 18px; padding: 8px 22px } [hidden] { display: none !important }
+  #note { position: absolute; inset: 0; display: grid; place-items: center; color: #a99b84 }
+</style>
+<canvas id="gl"></canvas>
+<main>
+  <div class="bar" id="who"></div>
+  <h1 id="title"></h1>
+  <p>Ziehen dreht die Figur, das Mausrad geht näher heran.</p>
+  <div class="bar" id="views"></div>
+  <div id="still"><div id="note">Figuren werden geladen …</div></div>
+  <h2>Bewegungen</h2>
+  <div class="bar"><button id="play" aria-pressed="false">Anhalten</button><label>Tempo <input id="speed" type="range" min="0.1" max="1.5" step="0.05" value="1"></label><span id="tempo">100 %</span></div>
+  <div class="grid" id="moves"></div>
+</main>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script>addEventListener('error', () => { const n = document.getElementById('note'); if (n) n.textContent = 'Die Ansicht konnte nicht starten. Sie braucht Internet und einen Browser mit WebGL.'; }, true);</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+const $ = id => document.getElementById(id), files = { figur: '/*SPIELFIGUR*/', geist: '/*GEIST*/' };
+const load = async text => new GLTFLoader().parseAsync(await new Response(new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), '');
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, alpha: true });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const room = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const figures = {
+  figur: { title: 'Die Spielfigur', button: 'Spielfigur', still: 'Stehen', height: 0.92, far: 1, looks: [['Gesicht', 0.3, 4.2, 1.6, 0.02], ['Oberkörper', 0.45, 2, 1.32], ['Stiefel', 0.6, 3, 0.28, 0.15]], names: { Stehen: 'Stehen und umschauen', Gehen: 'Gehen', Rennen: 'Rennen', Ducken: 'Ducken und aufstehen', Schleichen: 'Schleichen (geduckt gehen)', Lehnen: 'Um die Ecke lehnen' } },
+  geist: { title: 'Der Geist', button: 'Geist', still: 'Dastehen', height: 1.08, far: 1.24, looks: [['Gesicht', 0.3, 4.6, 1.95, -0.05], ['Brust', 0.35, 2.6, 1.6], ['Hände', 0.9, 2.6, 0.95], ['Rücken', 2.5, 2.2, 1.5]], names: { Umherstreifen: 'Umherstreifen, Hände vor den Augen', Schreiten: 'Schreiten, so schnell wie im Spiel', Lauschen: 'Lauschen: er hat etwas gehört', Entdeckt: 'Er sieht dich', Jagen: 'Jagen', Suchen: 'Suchen, dicht am Boden', Packen: 'Er packt dich' } },
+};
+await Promise.all(Object.entries(figures).map(async ([n, f]) => f.model = await load(files[n])));
+const views = [];
+let light = 'studio', speed = 1, playing = true;
+function view(who, element, clip) {
+  const { model, still, height } = figures[who];
+  const scene = new THREE.Scene(), figure = clone(model.scene), camera = new THREE.PerspectiveCamera(28, 1, 0.05, 40), mixer = new THREE.AnimationMixer(figure);
+  figure.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+  scene.add(figure); scene.environment = room; scene.background = new THREE.Color('#26211d');
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2a2420', roughness: 0.95 })); floor.receiveShadow = true; scene.add(floor);
+  scene.fog = new THREE.Fog('#26211d', 6, 14);
+  const lamp = (color, x, y, z, shadow) => { const l = new THREE.SpotLight(color, 1, 0, 0.5, 0.6, 2); l.position.set(x, y, z); l.target.position.set(0, height, 0); l.castShadow = shadow; if (shadow) { l.shadow.mapSize.set(clip ? 1024 : 4096, clip ? 1024 : 4096); l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 4; l.shadow.camera.near = 1; } scene.add(l, l.target); return l; };
+  const v = { who, element, scene, figure, camera, mixer, clip, yaw: clip ? 0.75 : 0.5, pitch: 0.06, zoom: 1, height, lamps: [lamp('#ffe2bd', 2.2, 3.2, 3.2, true), lamp('#a9bede', -3, 2.6, -2.6), lamp('#ffb27a', 3, 1.8, -2.8)] };
+  mixer.clipAction(model.animations.find(a => a.name === (clip ?? still))).play(); mixer.setTime(0);
+  let from = null; const spots = new Map(); let pinch = 0;
+  element.onpointerdown = e => { spots.set(e.pointerId, e); from = [e.clientX, e.clientY]; element.setPointerCapture(e.pointerId); turning = turning && clip; $('spin')?.setAttribute('aria-pressed', !!turning); };
+  element.onpointermove = e => {
+    if (!spots.has(e.pointerId)) return; spots.set(e.pointerId, e);
+    if (spots.size === 2) { const [a, b] = [...spots.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pinch) v.zoom = Math.min(6, Math.max(0.7, v.zoom * d / pinch)); pinch = d; return; }
+    v.yaw += (e.clientX - from[0]) * 0.009; v.pitch = Math.max(-0.12, Math.min(1.35, v.pitch + (e.clientY - from[1]) * 0.006)); from = [e.clientX, e.clientY];
+  };
+  element.onpointerup = element.onpointercancel = e => { spots.delete(e.pointerId); pinch = 0; };
+  element.onkeydown = e => { const k = { ArrowLeft: [-0.15, 0], ArrowRight: [0.15, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[e.key]; if (k) { v.yaw += k[0]; v.pitch = Math.max(-0.12, Math.min(1.35, v.pitch + k[1])); e.preventDefault(); } };
+  if (!clip) element.addEventListener('wheel', e => { e.preventDefault(); v.zoom = Math.min(6, Math.max(0.7, v.zoom * Math.exp(-e.deltaY * 0.0012))); if (v.zoom > 1.6) v.height += (1.6 - v.height) * 0.1 * (e.deltaY < 0); else v.height += (height - v.height) * 0.3; }, { passive: false });
+  views.push(v); return v;
+}
+let turning = false;
+let who = '', still;
+const press = (label, act, id) => { const b = document.createElement('button'); b.textContent = label; if (id) { b.id = id; b.ariaPressed = 'false'; } b.onclick = () => act(b); $('views').append(b); };
+const look = (yaw, zoom = 1, height = figures[who].height, pitch = 0.06) => () => { Object.assign(still, { yaw, zoom, height, pitch }); turning = false; $('spin').ariaPressed = 'false'; };
+function show(name) {
+  who = name; const f = figures[who]; history.replaceState(null, '', '#' + who); $('title').textContent = f.title; turning = false;
+  for (const b of $('who').children) b.ariaPressed = String(b.dataset.who === who);
+  if (!f.box) { // built when it is looked at for the first time
+    f.box = document.createElement('div'); f.box.className = 'view still'; f.box.tabIndex = 0; f.box.setAttribute('aria-label', f.title + ' im Standbild, mit den Pfeiltasten drehen'); $('still').append(f.box); f.view = view(who, f.box);
+    f.moves = Object.entries(f.names).map(([clip, label]) => { const e = document.createElement('div'); e.className = 'view'; e.tabIndex = 0; e.setAttribute('aria-label', label); e.innerHTML = `<span>${label}</span>`; $('moves').append(e); view(who, e, clip); return e; });
+  }
+  for (const g of Object.values(figures)) if (g.box) for (const e of [g.box, ...g.moves]) e.hidden = g !== f;
+  still = f.view; $('views').replaceChildren();
+  press('Vorne', look(0)); press('Seite', look(-Math.PI / 2)); press('Hinten', look(Math.PI)); for (const [label, ...at] of f.looks) press(label, look(...at));
+  press('Selbst drehen', b => b.ariaPressed = String(turning = !turning), 'spin');
+  press('Licht wie im Spiel', b => { light = light === 'studio' ? 'game' : 'studio'; b.ariaPressed = String(light === 'game'); }, 'light'); $('light').ariaPressed = String(light === 'game');
+}
+for (const [name, f] of Object.entries(figures)) { const b = document.createElement('button'); b.textContent = f.button; b.dataset.who = name; b.onclick = () => show(name); $('who').append(b); }
+show(location.hash === '#figur' ? 'figur' : 'geist');
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Anhalten' : 'Abspielen'; };
+$('speed').oninput = () => { speed = +$('speed').value; $('tempo').textContent = Math.round(speed * 100) + ' %'; };
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) $('play').click();
+$('note').remove();
+let last = performance.now();
+function draw(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const w = $('gl').clientWidth, h = $('gl').clientHeight, size = renderer.getSize(new THREE.Vector2()); if (size.x !== w || size.y !== h) renderer.setSize(w, h, false);
+  renderer.setScissorTest(false); renderer.setClearColor(0, 0); renderer.clear(); renderer.setScissorTest(true);
+  if (turning) still.yaw += dt * 0.6;
+  for (const v of views) {
+    if (v.who !== who) continue;
+    if (v.clip && playing) v.mixer.update(dt * speed);
+    const r = v.element.getBoundingClientRect(); if (r.bottom < 0 || r.top > h) continue;
+    const game = light === 'game', [key, cold, warm] = v.lamps;
+    const tall = game && who === 'geist' ? 1.6 : 1; key.intensity = game ? 14 * tall ** 2 : 105; cold.intensity = game ? 2 : 38; warm.intensity = game ? 0 : 32; key.color.set(game ? '#ffb866' : '#ffe6c8'); v.scene.environmentIntensity = game ? 0.05 : 0.32; v.scene.background.set(game ? '#070504' : '#26211d'); v.scene.fog.color.copy(v.scene.background); key.position.set(...(game ? [0.9 * tall, 1.7 * tall ** 0.4, 1.6 * tall] : [2.2, 3.2, 3.2]));
+    const far = (v.clip ? 4.4 : 3.95) * figures[who].far / v.zoom, aim = new THREE.Vector3(0, v.clip ? figures[who].height - 0.04 : v.height, 0);
+    v.camera.position.set(Math.sin(v.yaw) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(v.yaw) * Math.cos(v.pitch)).multiplyScalar(far).add(aim); v.camera.position.y = Math.max(0.04, v.camera.position.y);
+    v.camera.lookAt(aim); v.camera.aspect = r.width / r.height; v.camera.updateProjectionMatrix();
+    const x = r.left, y = h - r.bottom; renderer.setViewport(x, y, r.width, r.height); renderer.setScissor(x, y, r.width, r.height); renderer.render(v.scene, v.camera);
+  }
+}
+renderer.setAnimationLoop(draw);
+Object.assign(window, { views, figures, draw, show, look: (...a) => look(...a)() }); // for trying things out in the console
+</script>
+</html>

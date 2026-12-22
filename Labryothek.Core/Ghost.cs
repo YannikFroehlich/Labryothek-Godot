@@ -1,0 +1,311 @@
+namespace Labryothek.Core
+{
+    /// <summary>
+    /// What the ghost is doing; the views show it (HUD eye, sounds).
+    /// </summary>
+    public enum GhostMood
+    {
+        Wandering, // drifts from place to place
+        Listening, // heard something and goes to look
+        Hunting,   // sees the player and follows
+        Searching  // lost sight of the player and looks where it saw them last
+    }
+
+    /// <summary>
+    /// The library ghost: drifts through the maze, goes to noises it hears and hunts the player once it sees them.
+    /// It floats through doors (they do not stop a ghost) but not through walls, and it cannot see through walls or
+    /// closed doors. Map units as in the 3D view: cell (x, y) spans x..x+1 and z = y..y+1. Facing 0 looks north
+    /// (-Z), positive turns clockwise, so forward is (sin, -cos).
+    /// </summary>
+    public class Ghost
+    {
+        public const double WanderSpeed = 1.0, ListenSpeed = 1.6, HuntSpeed = 2.5; // cells per second (player walks 2.2)
+        public const double SightRange = 7, SneakSightRange = 4.5; // cells; a sneaking player is seen only closer
+        public const double DarkSightRange = 4, DarkSneakSightRange = 2.5; // the same for a player without a light
+        public const double SightHalfAngle = 55 * Math.PI / 180;    // ~110° field of view
+        public const double FeelRange = 1.0;   // this close it notices the player in any direction
+        public const double CatchRange = 0.55;
+
+        // How far (in cells along the corridors) a noise of the player carries
+        public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7;
+        private const double TurnSpeed = 4;     // radians per second
+        private const double LookAroundSeconds = 2.5; // where a noise or the player was: turns around once, then goes on
+
+        private readonly GameLogic game;
+        private readonly Dictionary<(int, int), Cell> cells;
+        private readonly Random random;
+        private readonly (int x, int y) home;
+        private readonly List<(int x, int y)> path = new();
+        private (int x, int y)? lastSeen;
+        private (double x, double z) seenAt; // the player's exact spot while hunting: the last bit of the way is straight
+        private double lookAround; // seconds left of looking around
+
+        public double X { get; private set; }
+        public double Z { get; private set; }
+        public double Facing { get; private set; }
+        public GhostMood Mood { get; private set; }
+
+        /// <summary>
+        /// Raised when the mood changes, e.g. to play a sound when it starts hunting.
+        /// </summary>
+        public event Action<GhostMood>? MoodChanged;
+
+        private Ghost(GameLogic game, (int x, int y) home, Random random)
+        {
+            this.game = game;
+            this.home = home;
+            this.random = random;
+            cells = game.Map.ToDictionary(c => (c.X, c.Y));
+            Reset();
+        }
+
+        /// <summary>
+        /// A ghost that starts far from the player: in a random cell at least 60 % of the longest way from the start.
+        /// </summary>
+        /// <returns>Null if the maze is too small for a fair chase.</returns>
+        public static Ghost? Create(GameLogic game, Random random)
+        {
+            var cells = game.Map.ToDictionary(c => (c.X, c.Y));
+            var distances = Distances(game, cells, (game.Player.X, game.Player.Y));
+            int longest = distances.Values.Max();
+            if (longest < 8)
+                return null;
+
+            var far = distances.Where(d => d.Value >= longest * 0.6).Select(d => d.Key).ToList();
+            return new Ghost(game, far[random.Next(far.Count)], random);
+        }
+
+        /// <summary>
+        /// Back to where it started, unaware of the player (after it caught them).
+        /// </summary>
+        public void Reset()
+        {
+            (X, Z) = (home.x + 0.5, home.y + 0.5);
+            path.Clear();
+            lastSeen = null;
+            lookAround = 0;
+            SetMood(GhostMood.Wandering);
+        }
+
+        /// <summary>
+        /// A noise at (x, z): if the ghost is at most <paramref name="reach"/> cells away along the corridors (sound
+        /// does not go through walls), it goes there to look. A ghost that is hunting does not care.
+        /// </summary>
+        /// <returns>True if the ghost heard it.</returns>
+        public bool Hear(double x, double z, double reach)
+        {
+            if (Mood == GhostMood.Hunting)
+                return false;
+
+            var way = Way(Cell(X, Z), Cell(x, z));
+            if (way == null || way.Count > reach)
+                return false;
+
+            Follow(way);
+            lookAround = 0;
+            SetMood(GhostMood.Listening);
+            return true;
+        }
+
+        /// <summary>
+        /// One step of the ghost's life: look for the player, then move.
+        /// </summary>
+        /// <param name="sneaking">The player crouches: seen only from closer.</param>
+        /// <param name="dark">The player carries no light: the same, and even closer.</param>
+        /// <returns>True if it caught the player.</returns>
+        public bool Update(double dt, double playerX, double playerZ, bool sneaking, bool dark = false)
+        {
+            var playerCell = Cell(playerX, playerZ);
+            // Hidden in a wardrobe or under a table: unseen, unless it is hunting the player (then it saw them go in)
+            bool hidden = game.PlayerHidden;
+            if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
+            {
+                if (lastSeen != playerCell || path.Count == 0)
+                    Follow(Way(Cell(X, Z), playerCell) ?? new List<(int, int)>());
+                lastSeen = playerCell;
+                seenAt = (playerX, playerZ);
+                lookAround = 0;
+                SetMood(GhostMood.Hunting);
+            }
+            else if (Mood == GhostMood.Hunting)
+                SetMood(GhostMood.Searching); // the path still leads to where it saw the player last
+
+            Move(dt);
+            return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange
+                && (!hidden || Mood == GhostMood.Hunting); // drifting past a wardrobe it does not know about
+        }
+
+        /// <summary>
+        /// True if the player at (x, z) is in the ghost's field of view, close enough and not behind a wall or a
+        /// closed door; or right next to it. It looks over furniture, unless the player crouches behind it.
+        /// </summary>
+        public bool Sees(double x, double z, bool sneaking, bool dark = false)
+        {
+            double dx = x - X, dz = z - Z, distance = Math.Sqrt(dx * dx + dz * dz);
+            if (distance < FeelRange)
+                return true;
+            if (distance > (dark ? sneaking ? DarkSneakSightRange : DarkSightRange : sneaking ? SneakSightRange : SightRange))
+                return false;
+
+            double angle = Math.Atan2(dx, -dz); // same convention as Facing
+            if (Math.Abs(Math.IEEERemainder(angle - Facing, 2 * Math.PI)) > SightHalfAngle)
+                return false;
+
+            // Along the line of sight, every cell between the two must let light through
+            var from = Cell(X, Z);
+            var to = Cell(x, z);
+            int samples = (int)(distance * 10);
+            for (int i = 1; i < samples; i++)
+            {
+                var cell = Cell(X + dx * i / samples, Z + dz * i / samples);
+                if (cell != from && cell != to && (!cells.TryGetValue(cell, out var c) || !game.IsPassable(c) && (sneaking || !game.Furniture.ContainsKey(cell))))
+                    return false;
+            }
+            return true;
+        }
+
+        private void Move(double dt)
+        {
+            if (path.Count == 0 && Mood == GhostMood.Hunting)
+            {
+                // In the player's cell: straight at them
+                double dx = seenAt.x - X, dz = seenAt.z - Z, distance = Math.Sqrt(dx * dx + dz * dz);
+                if (distance > 1e-6)
+                {
+                    TurnTowards(Math.Atan2(dx, -dz), dt);
+                    double closer = Math.Min(distance, HuntSpeed * dt);
+                    X += dx / distance * closer;
+                    Z += dz / distance * closer;
+                }
+                return;
+            }
+
+            if (path.Count == 0)
+            {
+                if (Mood != GhostMood.Wandering)
+                {
+                    // Arrived where the noise or the player was: turn around once, looking for them
+                    if (lookAround <= 0)
+                        lookAround = LookAroundSeconds;
+                    lookAround -= dt;
+                    Facing = Math.IEEERemainder(Facing + 2 * Math.PI / LookAroundSeconds * dt, 2 * Math.PI);
+                    if (lookAround > 0)
+                        return;
+                    lookAround = 0;
+                    SetMood(GhostMood.Wandering);
+                }
+                Follow(Way(Cell(X, Z), RandomOpenCell()) ?? new List<(int, int)>());
+                if (path.Count == 0)
+                    return;
+            }
+
+            double speed = Mood switch
+            {
+                GhostMood.Hunting => HuntSpeed,
+                GhostMood.Wandering => WanderSpeed,
+                _ => ListenSpeed
+            };
+            double step = speed * dt;
+            while (step > 0 && path.Count > 0)
+            {
+                double tx = path[0].x + 0.5, tz = path[0].y + 0.5, dx = tx - X, dz = tz - Z;
+                double distance = Math.Sqrt(dx * dx + dz * dz);
+                if (distance > 1e-6)
+                    TurnTowards(Math.Atan2(dx, -dz), dt);
+                if (distance <= step)
+                {
+                    (X, Z) = (tx, tz);
+                    path.RemoveAt(0);
+                    step -= distance;
+                }
+                else
+                {
+                    X += dx / distance * step;
+                    Z += dz / distance * step;
+                    step = 0;
+                }
+            }
+        }
+
+        private void TurnTowards(double target, double dt)
+        {
+            double turn = Math.IEEERemainder(target - Facing, 2 * Math.PI);
+            double most = TurnSpeed * dt;
+            Facing = Math.IEEERemainder(Facing + Math.Clamp(turn, -most, most), 2 * Math.PI);
+        }
+
+        private void Follow(List<(int x, int y)> way)
+        {
+            path.Clear();
+            path.AddRange(way);
+        }
+
+        private void SetMood(GhostMood mood)
+        {
+            if (mood == Mood)
+                return;
+            Mood = mood;
+            MoodChanged?.Invoke(mood);
+        }
+
+        private (int x, int y) RandomOpenCell()
+        {
+            var open = cells.Values.Where(game.IsFloor).ToList();
+            var cell = open[random.Next(open.Count)];
+            return (cell.X, cell.Y);
+        }
+
+        private static (int x, int y) Cell(double x, double z) => ((int)Math.Floor(x), (int)Math.Floor(z));
+
+        /// <summary>
+        /// The shortest way through everything but walls and furniture, without the cell it starts in; null if there is none.
+        /// </summary>
+        private List<(int x, int y)>? Way((int x, int y) from, (int x, int y) to)
+        {
+            var parents = new Dictionary<(int, int), (int, int)> { [from] = from };
+            var queue = new Queue<(int x, int y)>();
+            queue.Enqueue(from);
+            while (queue.Count > 0)
+            {
+                var cell = queue.Dequeue();
+                if (cell == to)
+                {
+                    var way = new List<(int x, int y)>();
+                    for (var at = to; at != from; at = parents[at])
+                        way.Add(at);
+                    way.Reverse();
+                    return way;
+                }
+                foreach (var next in Neighbours(cells, cell).Where(n => n == to || game.IsFloor(cells[n]))) // around the furniture, or under the table to the player
+                    if (parents.TryAdd(next, cell))
+                        queue.Enqueue(next);
+            }
+            return null;
+        }
+
+        private static Dictionary<(int x, int y), int> Distances(GameLogic game, Dictionary<(int, int), Cell> cells, (int x, int y) from)
+        {
+            var distances = new Dictionary<(int x, int y), int> { [from] = 0 };
+            var queue = new Queue<(int x, int y)>();
+            queue.Enqueue(from);
+            while (queue.Count > 0)
+            {
+                var cell = queue.Dequeue();
+                foreach (var next in Neighbours(cells, cell).Where(n => game.IsFloor(cells[n])))
+                    if (distances.TryAdd(next, distances[cell] + 1))
+                        queue.Enqueue(next);
+            }
+            return distances;
+        }
+
+        private static IEnumerable<(int x, int y)> Neighbours(Dictionary<(int, int), Cell> cells, (int x, int y) cell)
+        {
+            foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+            {
+                var next = (cell.x + dx, cell.y + dy);
+                if (cells.TryGetValue(next, out var c) && c.Type != CellType.Wall)
+                    yield return next;
+            }
+        }
+    }
+}

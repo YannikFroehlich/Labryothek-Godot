@@ -1,0 +1,139 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// What the player can set, and the best times. Every option is a number (off/on = 0/1), saved at every change.
+/// </summary>
+public class Options
+{
+    public const string SettingsFile = "user://settings.cfg";
+    private const string Section = "options", Records = "records";
+
+    public static readonly Vector2I[] Sizes = { new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440), new(3840, 2160) };
+    public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
+
+    // What low, medium and high mean
+    private static readonly string[] Parts = { "scale", "aa", "shadows", "fog", "ssao", "glow" };
+    private static readonly float[][] Presets = { new[] { 0.65f, 0, 0, 0, 0, 0 }, new[] { 1f, 2, 1, 1, 0, 1 }, new[] { 1f, 3, 2, 1, 1, 1 } };
+
+    public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
+    {
+        ["own"] = (0, 1, 1, 0), ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 1, 1, 1),
+        // Game
+        ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1),
+        ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
+        // Keyboard, mouse and controller
+        ["mouse"] = (0.25f, 3, 0.05f, 1), ["invertmouse"] = (0, 1, 1, 0), ["sneaktoggle"] = (0, 1, 1, 0), ["sprinttoggle"] = (0, 1, 1, 0),
+        ["padlook"] = (0.25f, 3, 0.05f, 1), ["invertpad"] = (0, 1, 1, 0), ["swapsticks"] = (0, 1, 1, 0), ["deadzone"] = (0.05f, 0.5f, 0.01f, 0.2f), ["vibration"] = (0, 1, 0.05f, 1),
+        // Video: fullscreen 0 = window, 1 = borderless, 2 = exclusive; screen -1 = the main one; vsync 2 = adaptive
+        ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, 0),
+        ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
+        // Graphics: the preset, then its parts
+        ["graphics"] = (0, 2, 1, 2), ["scale"] = (0.5f, 1, 0.05f, 1), ["aa"] = (0, 4, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 1, 1, 1), ["ssao"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1),
+        // Audio
+        ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
+    };
+
+    private readonly ConfigFile file = new();
+    private readonly string? path;
+
+    /// <summary>
+    /// With the name of the option.
+    /// </summary>
+    public event Action<string>? Changed;
+
+    /// <param name="path">null = start from the defaults and save nothing (for the check).</param>
+    public Options(string? path)
+    {
+        this.path = path;
+        if (path != null)
+            file.Load(path); // a missing file just leaves the defaults
+    }
+
+    public float this[string name]
+    {
+        get
+        {
+            var (min, max, _, standard) = Ranges[name];
+            if (Array.IndexOf(Parts, name) is >= 0 and var part)
+                standard = Presets[(int)this["graphics"]][part];
+            return Mathf.Clamp((float)file.GetValue(Section, name, standard), min, max); // the file may be edited by hand
+        }
+        set
+        {
+            file.SetValue(Section, name, value);
+            Save();
+            Changed?.Invoke(name);
+        }
+    }
+
+    /// <summary>
+    /// 0 = low (for laptops without a graphics card of their own), 1 = medium, 2 = high, -1 = the player's own mixture.
+    /// </summary>
+    public int Preset
+    {
+        get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => Mathf.IsEqualApprox(this[p.First], p.Second)));
+        set
+        {
+            foreach (string part in Parts)
+                SetText(Section, part, null);
+            this["graphics"] = value;
+        }
+    }
+
+    /// <summary>
+    /// Back to the defaults.
+    /// </summary>
+    public void Reset(params string[] names)
+    {
+        foreach (string name in names)
+        {
+            SetText(Section, name, null);
+            Changed?.Invoke(name);
+        }
+    }
+
+    /// <summary>
+    /// A setting that is no number; null = not set.
+    /// </summary>
+    public string? Text(string section, string name) => file.HasSectionKey(section, name) ? file.GetValue(section, name).AsString() : null;
+
+    public void SetText(string section, string name, string? value)
+    {
+        if (value != null)
+            file.SetValue(section, name, value);
+        else if (file.HasSectionKey(section, name))
+            file.EraseSectionKey(section, name);
+        Save();
+    }
+
+    /// <summary>
+    /// The best time in seconds for a maze, with and without the ghost apart; null = none yet.
+    /// </summary>
+    /// <param name="maze">The name of a hand-made map; for generated mazes (new every time) the difficulty.</param>
+    public double? Best(string maze) =>
+        file.GetValue(Records, RecordKey(maze), 0).AsDouble() is > 0 and < 1e7 and var best ? best : null; // the file may be edited by hand
+
+    /// <summary>
+    /// Keeps the time if it beats the record, and returns the record before it.
+    /// </summary>
+    public double? RecordTime(string maze, double seconds)
+    {
+        var before = Best(maze);
+        if (before == null || seconds < before)
+        {
+            file.SetValue(Records, RecordKey(maze), seconds);
+            Save();
+        }
+        return before;
+    }
+
+    private string RecordKey(string maze) => maze + (this["ghost"] > 0 ? "-ghost" : "");
+
+    private void Save()
+    {
+        if (path != null)
+            file.Save(path);
+    }
+}

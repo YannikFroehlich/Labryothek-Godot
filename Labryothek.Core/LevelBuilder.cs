@@ -1,0 +1,235 @@
+using System.Text.Json;
+
+namespace Labryothek.Core
+{
+    public class LevelBuilder
+    {
+        int minimumSize = 1;
+        int maximumSize = 30;
+
+        Grid? grid; // null until SetSize, SetMaze or Load
+
+        // Event deklarieren: bool = gültig/nicht gültig, string = Nachricht für UI
+        public event Action<bool, string>? MazeValidityChanged;
+
+        // Undo/redo: whole copies of the maze (at most 32x32 cells, so cheap), the newest last
+        private const int MaxHistory = 100;
+        private readonly List<List<Cell>> undoSteps = new List<List<Cell>>();
+        private readonly List<List<Cell>> redoSteps = new List<List<Cell>>();
+
+        public bool CanUndo => undoSteps.Count > 0;
+        public bool CanRedo => redoSteps.Count > 0;
+
+        /// <summary>
+        /// Remembers the maze as it is now, so the next change can be undone. Call it once before a change
+        /// (a whole drawn stroke counts as one change). A new change makes redo impossible.
+        /// </summary>
+        public void Checkpoint()
+        {
+            if (grid == null)
+                return;
+            undoSteps.Add(Copy(grid.Cells));
+            if (undoSteps.Count > MaxHistory)
+                undoSteps.RemoveAt(0);
+            redoSteps.Clear();
+        }
+
+        /// <summary>
+        /// Goes back to the maze before the last change. Returns false if there is nothing to undo.
+        /// </summary>
+        public bool Undo() => Step(undoSteps, redoSteps);
+
+        /// <summary>
+        /// Repeats the last undone change. Returns false if there is nothing to redo.
+        /// </summary>
+        public bool Redo() => Step(redoSteps, undoSteps);
+
+        private bool Step(List<List<Cell>> from, List<List<Cell>> to)
+        {
+            if (from.Count == 0 || grid == null)
+                return false;
+            to.Add(Copy(grid.Cells));
+            var cells = from[^1];
+            from.RemoveAt(from.Count - 1);
+            SetMaze(cells);
+            return true;
+        }
+
+        private static List<Cell> Copy(IEnumerable<Cell> cells) =>
+            cells.Select(c => c.Copy()).ToList();
+
+        /// <summary>
+        /// Checks if the size is not too big or too small
+        /// Sets the size of the Grid.
+        /// </summary>
+        /// <param name="size"></param>
+        /// <exception cref="ArgumentOutOfRangeException"></exception>
+        public void SetSize(int size)
+        {
+            if (size <= minimumSize)
+                throw new ArgumentOutOfRangeException(nameof(size), $"Size must be over {minimumSize}.");
+            if (size > maximumSize)
+                throw new ArgumentOutOfRangeException(nameof(size), $"Size must be under {maximumSize+1}.");
+
+            grid = new Grid(size+2);
+            CheckMazeValidity();
+        }
+
+        /// <summary>
+        /// Checks if the size is a valid number and within the allowed range.
+        /// </summary>
+        /// <param name="input"></param>
+        /// <returns></returns>
+        public (bool isValid, string message) CheckSize(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return (true, ""); // leer = kein Fehler
+
+            if (!int.TryParse(input, out int size))
+                return (false, "Please enter a valid number.");
+
+            if (size <= minimumSize)
+                return (false, $"Size must be over {minimumSize}.");
+
+            if (size > maximumSize)
+                return (false, $"Size must be under {maximumSize+1}.");
+
+            return (true, "");
+        }
+
+        /// <summary>
+        /// Checks if the grid is initialized and if the coordinates are within the grid bounds
+        /// Sets the type of a specific cell in the grid.
+        /// </summary>
+        /// <param name="x"></param>
+        /// <param name="y"></param>
+        /// <param name="typ"></param>
+        /// <exception cref="InvalidOperationException"></exception>
+        /// <exception cref="ArgumentOutOfRangeException"></exception>
+        /// <param name="color">For keys and doors: which ones belong together. Ignored for other types.</param>
+        public void SetCell(int x, int y, CellType typ, KeyColor color = KeyColor.Gold)
+        {
+            if (grid == null)
+                throw new InvalidOperationException("Grid is not initialized. Set size first.");
+
+            var cell = grid.Cells.FirstOrDefault(c => c.X == x && c.Y == y);
+            if (cell == null)
+                throw new ArgumentOutOfRangeException("Coordinates are outside the grid.");
+
+            // Randzellen immer Wall
+            if (x == 0 || y == 0 || x == grid.Cells.Max(c => c.X) || y == grid.Cells.Max(c => c.Y))
+            {
+                cell.Type = CellType.Wall;
+                return;
+            }
+
+            // Only one target: placing it again moves it
+            if (typ == CellType.End)
+                foreach (var oldTarget in grid.Cells.Where(c => c.Type == CellType.End && c != cell))
+                    oldTarget.Type = CellType.Path;
+
+            cell.Type = typ;
+            cell.KeyColor = typ is CellType.Key or CellType.Door ? color : KeyColor.Gold;
+            CheckMazeValidity();
+        }
+
+        /// <summary>
+        /// The current maze.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown if there is none yet (no SetSize, SetMaze or Load).</exception>
+        public Grid GetMaze() => grid ?? throw new InvalidOperationException("Grid is not initialized. Set size first.");
+
+        /// <summary>
+        /// Checks if the maze has at least one start point and exactly one end point.
+        /// </summary>
+        public void CheckMazeValidity()
+        {
+            if (grid == null)
+                return;
+
+            int startCount = grid.Cells.Count(c => c.Type == CellType.Start);
+            int endCount = grid.Cells.Count(c => c.Type == CellType.End);
+
+            string message = "";
+
+            if (startCount == 0 && endCount == 0)
+                message = "Maze must have a start and a target point.";
+            else if (startCount == 0)
+                message = "Maze must have a start point.";
+            else if (endCount == 0)
+                message = "Maze must have a target point.";
+            else if (endCount > 1)
+                message = "Maze cant have more than one target point";
+            else if (!GameLogic.AllStartsReachGoal(grid.Cells))
+                message = grid.Cells.Any(c => c.Type == CellType.Door)
+                    ? "Target point must be reachable from every start point. A door only opens with a key of its colour found before it."
+                    : "Target point must be reachable from every start point.";
+
+            MazeValidityChanged?.Invoke(message == "", message);
+        }
+
+
+        /// <summary>
+        /// Saves the current grid state to the specified file.
+        /// </summary>
+        /// <param name="fileInfo">The file to which the grid state will be saved. The file path must be valid and writable.</param>
+        /// <exception cref="InvalidOperationException">Thrown if the grid is not initialized.</exception>
+        public void Save(FileInfo fileInfo)
+        {
+            if (grid == null)
+                throw new InvalidOperationException("Grid is not initialized.");
+
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            string json = JsonSerializer.Serialize(grid.Cells, options);
+            File.WriteAllText(fileInfo.FullName, json);
+        }
+
+        /// <summary>
+        /// Checks if the file exists and contains valid JSON data.
+        /// If valid, loads the grid state from the specified file.
+        /// </summary>
+        /// <param name="fileInfo"></param>
+        /// <exception cref="FileNotFoundException"></exception>
+        /// <exception cref="InvalidDataException"></exception>
+        public void Load(FileInfo fileInfo)
+        {
+            if (!fileInfo.Exists)
+                throw new FileNotFoundException("File not found.", fileInfo.FullName);
+
+            var cells = JsonSerializer.Deserialize<List<Cell>>(File.ReadAllText(fileInfo.FullName));
+            SetMaze(cells ?? new List<Cell>());
+        }
+
+        /// <summary>
+        /// Replaces the grid with the given cells, e.g. a generated maze. The outer ring always becomes wall.
+        /// </summary>
+        /// <param name="cells">Cells of a square map, outer wall included.</param>
+        /// <exception cref="InvalidDataException">Thrown if there are no cells or the size is out of range.</exception>
+        public void SetMaze(List<Cell> cells)
+        {
+            if (cells == null || !cells.Any() || cells.Any(c => c == null))
+                throw new InvalidDataException("JSON file is invalid.");
+
+            int size = Math.Max(cells.Max(c => c.X), cells.Max(c => c.Y)) + 1;
+            if (size < minimumSize + 3 || size > maximumSize + 2 || cells.Any(c => c.X < 0 || c.Y < 0))
+                throw new InvalidDataException("Map size is out of range.");
+
+            grid = new Grid(size);
+
+            foreach (var cell in cells)
+            {
+                var target = grid.Cells.FirstOrDefault(c => c.X == cell.X && c.Y == cell.Y);
+                var outerwall = cell.X == 0 || cell.Y == 0 || cell.X == size - 1 || cell.Y == size - 1;
+                if (target != null)
+                    if (outerwall)
+                        target.Type = CellType.Wall;
+                    else
+                    {
+                        target.Type = cell.Type;
+                        target.KeyColor = cell.KeyColor;
+                    }
+            }
+            CheckMazeValidity();
+        }
+    }
+}

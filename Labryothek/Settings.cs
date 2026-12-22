@@ -1,0 +1,267 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// The settings page of the menu: tabs, each with its options and a way back to the defaults.
+/// </summary>
+public partial class Menu
+{
+    public static readonly string[] Presets = { "Low", "Medium", "High" };
+    private static readonly string[] Tabs = { "Game", "Controls", "Controller", "Video", "Graphics", "Audio" };
+
+    private int tab;
+    private (string action, bool pad)? waiting; // for the key that action shall get
+
+    /// <summary>
+    /// After an option was changed by a key instead of the page.
+    /// </summary>
+    public void Refresh()
+    {
+        if (Visible && Current == Page.Settings)
+            Open(Page.Settings);
+    }
+
+    /// <summary>
+    /// The gamma slider with a picture to set it by: three signs on black, as dark as things in the maze.
+    /// </summary>
+    private void GammaTest()
+    {
+        var signs = new[] { 0.012f, 0.05f, 0.16f }.Select(dark => (dark, sign: new Label { Text = "N", CustomMinimumSize = new Vector2(110, 0), HorizontalAlignment = HorizontalAlignment.Center })).ToArray();
+        void Show()
+        {
+            foreach (var (dark, sign) in signs)
+                sign.AddThemeColorOverride("font_color", (Colors.White * Mathf.Pow(dark, 1 / options["gamma"])) with { A = 1 });
+        }
+        Slider("Gamma", "gamma", Percent, Show);
+        var row = Row("");
+        var picture = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        picture.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = Colors.Black, BorderColor = Frame, BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2 });
+        var line = new HBoxContainer();
+        foreach (var (_, sign) in signs)
+        {
+            sign.AddThemeFontSizeOverride("font_size", 44);
+            line.AddChild(sign);
+        }
+        picture.AddChild(line);
+        row.AddChild(picture);
+        var hint = new Label { Text = "Left hidden, middle\nonly just visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        hint.AddThemeFontSizeOverride("font_size", 22);
+        hint.AddThemeColorOverride("font_color", Frame);
+        row.AddChild(hint);
+        Show();
+    }
+
+    private void Settings()
+    {
+        Text("Settings", 64, Wheat);
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 8);
+        column.AddChild(tabs);
+        for (int i = 0; i < Tabs.Length; i++)
+        {
+            int number = i;
+            var button = new Button { Text = Tabs[i], ToggleMode = true, ButtonPressed = i == tab, CustomMinimumSize = new Vector2(0, 54), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            Sounding(button);
+            button.Pressed += () => ShowTab(number);
+            tabs.AddChild(button);
+        }
+        var scroll = new ScrollContainer { FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddChild(scroll);
+        var margin = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        margin.AddThemeConstantOverride("margin_right", 24); // room for the scroll bar
+        scroll.AddChild(margin);
+        var list = new VBoxContainer();
+        list.AddThemeConstantOverride("separation", 12);
+        margin.AddChild(list);
+        into = list;
+        Gap(4);
+        switch (Tabs[tab])
+        {
+            case "Game":
+                Slider("Field of view", "view", value => $"{value:0}°");
+                Choice("Head movement", "headbob", OffOn);
+                Slider("Camera shake", "shake", Percent);
+                Slider("Fear effects", "fear", Percent);
+                Choice("Torch burns down", "torch", OffOn);
+                Choice("Minimap", "minimap", OffOn);
+                Choice("Clock", "clock", OffOn);
+                Choice("Key help", "help", OffOn);
+                Choice("Frame rate", "fps", OffOn);
+                Defaults("view", "headbob", "shake", "fear", "torch", "minimap", "clock", "help", "fps");
+                break;
+            case "Controls":
+                Slider("Mouse speed", "mouse", Factor);
+                Choice("Invert up/down", "invertmouse", OffOn);
+                Choice("Sneak", "sneaktoggle", new[] { "Hold", "Toggle" }); // also for the controller
+                Choice("Sprint", "sprinttoggle", new[] { "Hold", "Toggle" });
+                Bindings(false);
+                Text("Esc always opens the menu", 24, Frame);
+                Defaults("mouse", "invertmouse", "sneaktoggle", "sprinttoggle");
+                break;
+            case "Controller":
+                var pads = Input.GetConnectedJoypads();
+                Text(pads.Count == 0 ? "No controller connected" : $"Connected: {Input.GetJoyName(pads[0])}", 24, pads.Count == 0 ? Frame : Gold);
+                Slider("Look speed", "padlook", Factor);
+                Choice("Invert up/down", "invertpad", OffOn);
+                Choice("Walk with", "swapsticks", new[] { "Left stick", "Right stick" });
+                Slider("Dead zone", "deadzone", Percent);
+                Slider("Vibration", "vibration", Percent);
+                Bindings(true);
+                Defaults("padlook", "invertpad", "swapsticks", "deadzone", "vibration");
+                break;
+            case "Video":
+                Choice("Window", "fullscreen", new[] { "Window", "Borderless", "Fullscreen" });
+                int current = DisplayServer.WindowGetCurrentScreen();
+                var room = DisplayServer.ScreenGetSize(current);
+                var sizes = Options.Sizes.Where((s, i) => i == 0 || (s.X <= room.X && s.Y <= room.Y)).Select(s => $"{s.X} x {s.Y}").ToArray();
+                Cycle("Window size", sizes, Math.Min((int)options["size"], sizes.Length - 1), i => options["size"] = i);
+                int screens = DisplayServer.GetScreenCount();
+                if (screens > 1)
+                    Cycle("Screen", Enumerable.Range(0, screens + 1).Select(i => i == 0 ? "Main screen" : $"Screen {i}").ToArray(), Math.Min((int)options["screen"] + 1, screens), i => options["screen"] = i - 1);
+                Choice("VSync", "vsync", new[] { "Off", "On", "Adaptive" });
+                Cycle("Frame limit", Options.FpsLimits.Select(f => f == 0 ? "None" : $"{f} FPS").ToArray(), (int)options["fpslimit"], i => options["fpslimit"] = i);
+                GammaTest();
+                Slider("Brightness", "brightness", Percent);
+                Slider("Contrast", "contrast", Percent);
+                Slider("Saturation", "saturation", Percent);
+                Slider("Film look", "film", Percent);
+                Slider("Motion blur", "blur", Percent);
+                Defaults("fullscreen", "size", "screen", "vsync", "fpslimit", "gamma", "brightness", "contrast", "saturation", "film", "blur");
+                break;
+            case "Graphics":
+                Button[] presets = null!;
+                Label own = null!;
+                void Compare() // is it still one of the presets?
+                {
+                    for (int i = 0; i < presets.Length; i++)
+                        presets[i].SetPressedNoSignal(options.Preset == i);
+                    own.Text = options.Preset < 0 ? "Custom" : "";
+                }
+                var row = Choice("Preset", Presets, options.Preset, value =>
+                {
+                    options.Preset = value;
+                    Open(Page.Settings); // all the parts below have changed
+                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == Presets[value]).GrabFocus();
+                });
+                presets = row.GetChildren().OfType<Button>().ToArray();
+                row.AddChild(own = new Label());
+                Compare();
+                Slider("Render scale", "scale", Percent, Compare);
+                var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x" };
+                Cycle("Anti-aliasing", smooth, (int)options["aa"], value =>
+                {
+                    options["aa"] = value;
+                    Compare();
+                });
+                Cycle("Shadows", new[] { "Hard", "Soft, low", "Soft, medium", "Soft, high" }, (int)options["shadows"], value =>
+                {
+                    options["shadows"] = value;
+                    Compare();
+                });
+                Choice("Fog", "fog", OffOn, Compare);
+                Choice("Ambient occlusion", "ssao", OffOn, Compare);
+                Choice("Glow", "glow", OffOn, Compare);
+                Defaults("graphics", "scale", "aa", "shadows", "fog", "ssao", "glow");
+                break;
+            case "Audio":
+                Slider("Everything", "volume", Percent);
+                Slider("Ambience", "ambience", Percent);
+                Slider("Steps and doors", "effects", Percent);
+                Slider("Ghost", "voices", Percent);
+                Slider("Menu", "interface", Percent);
+                Choice("In the background", "mute", new[] { "Play on", "Silent" });
+                var devices = AudioServer.GetOutputDeviceList();
+                Cycle("Output", devices, Math.Max(0, Array.IndexOf(devices, options.Text("audio", "device") ?? "Default")), i =>
+                {
+                    options.SetText("audio", "device", devices[i]);
+                    options["volume"] = options["volume"]; // applies it
+                });
+                Defaults("volume", "ambience", "effects", "voices", "interface", "mute");
+                break;
+        }
+        into = column;
+        Button("Back", Back);
+        tabs.GetChild<Button>(tab).GrabFocus();
+    }
+
+    private static string Percent(double value) => $"{value * 100:0} %";
+    private static string Factor(double value) => $"{value:0.00}x";
+
+    private void ShowTab(int number)
+    {
+        tab = Mathf.PosMod(number, Tabs.Length);
+        Open(Page.Settings);
+    }
+
+    private void Defaults(params string[] names)
+    {
+        Gap(10);
+        Button("Back to defaults", () =>
+        {
+            options.Reset(names);
+            if (Tabs[tab] is "Controls" or "Controller")
+                Controls.Reset(options, Tabs[tab] == "Controller");
+            if (Tabs[tab] == "Audio")
+            {
+                options.SetText("audio", "device", null);
+                options.Reset("volume"); // applies it
+            }
+            Open(Page.Settings);
+        });
+    }
+
+    private void Bindings(bool pad)
+    {
+        Gap(6);
+        foreach (var (action, title, _, _) in Controls.Actions)
+        {
+            if (pad && Controls.Walking.Contains(action))
+                continue;
+            var row = Row(title);
+            var button = new Button { Name = action, Text = Controls.Name(options, action, pad), CustomMinimumSize = new Vector2(300, 50) };
+            Sounding(button);
+            button.Pressed += () =>
+            {
+                StopWaiting();
+                waiting = (action, pad);
+                button.Text = pad ? "Press a button..." : "Press a key...";
+            };
+            row.AddChild(button);
+        }
+    }
+
+    private void StopWaiting()
+    {
+        waiting = null;
+        foreach (var (action, _, _, _) in Controls.Actions) // two may have swapped
+            if (column.FindChild(action, true, false) is Button button)
+                button.Text = Controls.Name(options, action, Tabs[tab] == "Controller");
+    }
+
+    /// <summary>
+    /// The menu lies on top, so every event passes here first.
+    /// </summary>
+    public override void _Input(InputEvent input)
+    {
+        Controls.Track(input);
+        if (!IsVisibleInTree() || Current != Page.Settings)
+            return;
+        if (waiting is var (action, pad))
+        {
+            if (input is InputEventMouseMotion)
+                return;
+            GetViewport().SetInputAsHandled(); // nothing else happens while waiting
+            if (!Controls.Fresh)
+                return;
+            bool cancel = input is InputEventKey { PhysicalKeycode: Key.Escape } || (!pad && input is InputEventJoypadButton { ButtonIndex: JoyButton.B });
+            if (cancel || Controls.Bind(options, action, pad, input))
+                StopWaiting();
+        }
+        else if (Controls.Fresh && input is InputEventJoypadButton { ButtonIndex: JoyButton.LeftShoulder or JoyButton.RightShoulder } shoulder)
+        {
+            GetViewport().SetInputAsHandled();
+            ShowTab(tab + (shoulder.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1));
+        }
+    }
+}

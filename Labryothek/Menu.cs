@@ -1,0 +1,511 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// The main menu, the pause menu and their pages: one column on the left, the library stays visible beside it.
+/// </summary>
+public partial class Menu : Control
+{
+    public enum Page { Main, NewGame, Settings, Pause, Victory }
+
+    public event Action? Start, Again, Continue, ToMain, Build, Quit;
+
+    private static readonly Color Wheat = new("f5deb3"), Gold = new("e0b23a"), Frame = new("9f8858"), Wood = new("2a1a10");
+    private static readonly string[] OffOn = { "Off", "On" };
+    private static readonly string[] Levels = { "Easy", "Medium", "Hard" };
+
+    private readonly Options options;
+    private readonly VBoxContainer column = new() { Alignment = BoxContainer.AlignmentMode.Center };
+    private readonly AudioStreamPlayer sound = new() { VolumeDb = -8, Bus = Sounds.Interface };
+    private readonly Gradient shadow = new() { Colors = new[] { new Color(0, 0, 0, 0.88f), new Color(0, 0, 0, 0.75f), new Color(0, 0, 0, 0) } };
+    private Container into; // where new texts and buttons go
+    private Page root; // where "Back" ends: the main menu, the pause menu or the victory screen
+    private double wonIn;
+    private string wonMaze = "";
+    private bool canRepeat;
+    private double? bestBefore;
+
+    /// <summary>
+    /// A maze from the level builder is being tried: the way out leads back there.
+    /// </summary>
+    public bool Testing { get; set; }
+
+    /// <summary>
+    /// The chosen maze of the player's own, or null if there is none (any more).
+    /// </summary>
+    public string? OwnFile
+    {
+        get => options.Text("maps", "own") is { } name && Path.Combine(Editor.Folder, name) is var file && File.Exists(file) ? file : null;
+        private set => options.SetText("maps", "own", Path.GetFileName(value));
+    }
+
+    public Page Current { get; private set; }
+
+    public Menu(Options options)
+    {
+        this.options = options;
+        into = column;
+        SetAnchorsPreset(LayoutPreset.FullRect);
+        Theme = Look();
+        AddChild(sound);
+
+        var shade = new TextureRect
+        {
+            Texture = new GradientTexture2D { Gradient = shadow },
+            StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore
+        };
+        shade.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(shade);
+
+        column.SetAnchorsPreset(LayoutPreset.LeftWide);
+        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom) = (100, 40, -40);
+        column.AddThemeConstantOverride("separation", 14);
+        AddChild(column);
+    }
+
+    public void Open(Page page)
+    {
+        Visible = true;
+        Current = page;
+        if (page is Page.Main or Page.Pause or Page.Victory)
+            root = page;
+        foreach (var child in column.GetChildren())
+        {
+            column.RemoveChild(child);
+            child.QueueFree();
+        }
+        into = column;
+        waiting = null;
+        bool wide = page is Page.Settings or Page.NewGame;
+        column.OffsetRight = wide ? 1080 : 720;
+        shadow.Offsets = wide ? new[] { 0, 0.6f, 0.85f } : new[] { 0, 0.35f, 0.75f };
+
+        switch (page)
+        {
+            case Page.Main:
+                Text("Labryothek", 96, Wheat);
+                Text("Find the golden book in the dark maze", 28, Frame);
+                Gap(40);
+                Button("Play", () => Open(Page.NewGame));
+                Button("Level Builder", () => Build?.Invoke());
+                Button("Settings", () => Open(Page.Settings));
+                Button("Quit", () => Quit?.Invoke());
+                break;
+            case Page.NewGame:
+                NewGame();
+                break;
+            case Page.Settings:
+                Settings();
+                return;
+            case Page.Pause:
+                Text("Paused", 64, Wheat);
+                Gap(30);
+                Button("Continue", () => Continue?.Invoke());
+                Button(Testing ? "Start again" : "New maze", () => Start?.Invoke());
+                Button("Settings", () => Open(Page.Settings));
+                Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
+                break;
+            case Page.Victory:
+                Text("Victory!", 96, Gold);
+                Text("You found the golden book in", 28, Frame);
+                var time = Text(Time(0), 72, Wheat);
+                var result = Text(Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
+                    : wonIn < old ? $"New best time!  {Time(old - wonIn)} faster" : $"Best time {Time(old)}  (+{Time(wonIn - old)})", 28, bestBefore <= wonIn ? Frame : Gold);
+                Text($"{wonMaze}{(options["ghost"] > 0 ? " with the ghost" : "")}", 28, Frame);
+                Gap(30);
+                if (!Testing && options["own"] == 0)
+                    Button("Next maze", () => Start?.Invoke());
+                if (Testing || canRepeat)
+                    Button("Same maze again", () => Again?.Invoke());
+                Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
+                // The time counts up, fast at first, then the result appears
+                result.Modulate = Colors.Transparent;
+                var show = time.CreateTween();
+                show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+                show.TweenProperty(result, "modulate", Colors.White, 0.3);
+                break;
+        }
+        if (page != Page.NewGame)
+            column.GetChildren().OfType<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
+    }
+
+    /// <summary>
+    /// A card for each difficulty or for each maze of the player's own, with a picture, then the ghost and the start.
+    /// </summary>
+    private void NewGame()
+    {
+        Text("New game", 64, Wheat);
+        bool custom = options["own"] > 0;
+        Choice("Mazes", "own", new[] { "Normal", "Custom" }, () => Open(Page.NewGame));
+        Gap(6);
+        Container cards = custom ? new GridContainer { Columns = 4 } : new HBoxContainer();
+        foreach (string gap in new[] { "separation", "h_separation", "v_separation" })
+            cards.AddThemeConstantOverride(gap, 16);
+        var scroll = !custom ? null : new ScrollContainer { FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, CardHeight) };
+        if (scroll != null)
+        {
+            column.AddChild(scroll);
+            scroll.AddChild(cards);
+        }
+        else
+            column.AddChild(cards);
+        Button start = null!;
+        var group = new ButtonGroup();
+        var records = new List<(Label label, string maze)>();
+        void Describe()
+        {
+            foreach (var (label, maze) in records)
+                label.Text = options.Best(maze) is { } best ? Time(best) : "No time yet";
+        }
+
+        Button Card(string name, string line, string line2, Texture2D? picture, string? maze, bool chosen, string problem = "")
+        {
+            var card = new Button { Name = name, ToggleMode = true, ButtonGroup = group, ButtonPressed = chosen, Disabled = problem != "", CustomMinimumSize = custom ? new Vector2(224, CardHeight - 36) : new Vector2(230, CardHeight) }; // the next row peeps out
+            Sounding(card);
+            foreach (string state in new[] { "pressed", "hover_pressed" })
+            {
+                var look = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+                look.BgColor = new Color("4a2f16"); // darker than a chosen button: small text stands on it
+                look.SetBorderWidthAll(4);
+                card.AddThemeStyleboxOverride(state, look);
+            }
+            var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+            box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 14);
+            box.AddThemeConstantOverride("separation", 4);
+            card.AddChild(box);
+            void Line(string text, int size, Color color, Action<Label>? keep = null)
+            {
+                var label = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+                label.AddThemeFontSizeOverride("font_size", size);
+                label.AddThemeColorOverride("font_color", color);
+                box.AddChild(label);
+                keep?.Invoke(label);
+            }
+            Control top = picture != null
+                ? new TextureRect { Texture = picture, TextureFilter = TextureFilterEnum.Nearest, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore }
+                : new Label { Text = "?", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            top.CustomMinimumSize = custom ? new Vector2(180, picture == null ? 90 : problem != "" ? 120 : 170) : new Vector2(196, 196);
+            if (picture == null)
+            {
+                top.AddThemeFontSizeOverride("font_size", 80);
+                top.AddThemeColorOverride("font_color", Frame);
+            }
+            box.AddChild(top);
+            Line(name, custom ? 30 : 38, Wheat);
+            if (problem != "")
+                Line(problem, 19, new Color("ff8a70"), label => (label.AutowrapMode, label.ClipText, label.TextOverrunBehavior) = (TextServer.AutowrapMode.WordSmart, false, TextServer.OverrunBehavior.NoTrimming));
+            Line(line, 22, Frame);
+            Line(line2, 22, Frame);
+            if (maze != null)
+                Line("", 26, Gold, label => records.Add((label, maze)));
+            cards.AddChild(card);
+            return card;
+        }
+
+        for (int i = 0; i < Levels.Length && !custom; i++)
+        {
+            int difficulty = i;
+            var (size, keys) = Main.Difficulties[i];
+            Card(Levels[i], $"{size} x {size} fields", keys == 1 ? "1 key" : $"{keys} keys", Example(i), $"{i}", options["difficulty"] == i).Pressed += () =>
+            {
+                options["difficulty"] = difficulty;
+                Describe();
+            };
+        }
+        if (scroll != null)
+        {
+            string? chosen = OwnFile;
+            var files = OwnFiles();
+            // ponytail: reads every file each time; keep the pictures once somebody has hundreds of mazes
+            foreach (string file in files)
+            {
+                var maze = Editor.LoadMaze(file, out string problem);
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (maze == null || problem != "")
+                {
+                    Card(name, "", "", maze == null ? null : Minimap.Picture(Labryothek.Core.GameLogic.Unchecked(maze)), null, false, problem);
+                    if (file == chosen)
+                        OwnFile = null;
+                    continue;
+                }
+                int size = maze.Max(c => c.X) + 1, keys = maze.Where(c => c.Type == Labryothek.Core.CellType.Key).Select(c => c.KeyColor).Distinct().Count();
+                var card = Card(name, $"{size} x {size} fields", keys switch { 0 => "No keys", 1 => "1 key", _ => $"{keys} keys" }, Minimap.Picture(new Labryothek.Core.GameLogic(maze, furnished: true)), FileRecord(file), file == chosen);
+                card.Pressed += () =>
+                {
+                    OwnFile = file;
+                    start.Disabled = false;
+                };
+                if (file == chosen)
+                    Callable.From(() =>
+                    {
+                        if (IsInstanceValid(card) && card.IsInsideTree())
+                            scroll.EnsureControlVisible(card);
+                    }).CallDeferred();
+            }
+            if (files.Length == 0)
+            {
+                scroll.RemoveChild(cards);
+                cards.QueueFree();
+                var empty = new Label { Text = "No mazes yet. Build one in the Level Builder and save it,\nor put maze files into the folder.", VerticalAlignment = VerticalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+                empty.AddThemeColorOverride("font_color", Frame);
+                scroll.AddChild(empty);
+            }
+        }
+        listed = Listing();
+
+        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake" }, () => Describe());
+        if (custom)
+            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
+                Button(text, action).CustomMinimumSize = new Vector2(210, 50);
+        into = column;
+        Gap(6);
+        start = Button("Start game", () => Start?.Invoke());
+        foreach (string state in new[] { "normal", "hover" })
+            start.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button")); // the one that matters
+        Describe();
+        start.Disabled = custom && OwnFile == null;
+        var back = Button("Back", Back);
+        (start.Disabled ? back : start).GrabFocus();
+    }
+
+    private static readonly Dictionary<int, Texture2D> examples = new();
+
+    /// <summary>
+    /// A maze like the ones of this difficulty (the real one is new every time).
+    /// </summary>
+    private static Texture2D Example(int difficulty)
+    {
+        if (examples.TryGetValue(difficulty, out var known))
+            return known;
+        var (size, keys) = Main.Difficulties[difficulty];
+        return examples[difficulty] = Minimap.Picture(new Labryothek.Core.GameLogic(Labryothek.Core.MazeGenerator.Generate(size, new Random(difficulty + 5), locks: keys, halls: Labryothek.Core.MazeGenerator.HallsFor(size)), furnished: true));
+    }
+
+    private const float CardHeight = 374;
+    private string listed = ""; // the mazes of the player's own the page shows
+
+    private static string[] OwnFiles()
+    {
+        try
+        {
+            return Directory.GetFiles(Editor.Folder, "*.json").OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static string Listing() => string.Join("|", OwnFiles().Select(f => $"{f} {File.GetLastWriteTimeUtc(f).Ticks}"));
+
+    /// <summary>
+    /// Back from the Explorer: shows what was put into the folder or taken away.
+    /// </summary>
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusIn && Visible && Current == Page.NewGame && options["own"] > 0 && Listing() != listed)
+            Open(Page.NewGame);
+    }
+
+    /// <summary>
+    /// The name an own file's best time is kept under.
+    /// </summary>
+    public static string FileRecord(string file) => "file:" + Path.GetFullPath(file);
+
+    /// <param name="map">The name of the own maze; null = it was a generated maze.</param>
+    /// <param name="before">The best time before this game; null = there was none.</param>
+    public void OpenVictory(string? map, double seconds, double? before)
+    {
+        (wonIn, bestBefore, canRepeat) = (seconds, before, map != null);
+        wonMaze = Testing ? "Your maze" : map != null ? $"Own maze {map}" : $"{Levels[(int)options["difficulty"]]} maze";
+        Open(Page.Victory);
+    }
+
+    public static string Time(double seconds)
+    {
+        long hundredths = (long)Math.Round(seconds * 100);
+        return $"{hundredths / 6000:00}:{hundredths / 100 % 60:00}.{hundredths % 100:00}";
+    }
+
+    /// <summary>
+    /// Escape: one page back; from the pause menu back into the game, from the victory screen to the main menu.
+    /// </summary>
+    public void Back()
+    {
+        if (Current != root)
+            Open(root);
+        else if (root == Page.Pause)
+            Continue?.Invoke();
+        else if (root == Page.Victory)
+            ToMain?.Invoke();
+    }
+
+    private Label Text(string text, int size, Color color)
+    {
+        var label = new Label { Text = text };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", color);
+        into.AddChild(label);
+        return label;
+    }
+
+    private void Gap(float height) => into.AddChild(new Control { CustomMinimumSize = new Vector2(0, height) });
+
+    private Button Button(string text, Action pressed)
+    {
+        var button = new Button { Text = text, CustomMinimumSize = new Vector2(420, 62), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        Sounding(button);
+        button.Pressed += pressed;
+        into.AddChild(button);
+        return button;
+    }
+
+    private void Sounding(Button button)
+    {
+        button.MouseEntered += () =>
+        {
+            sound.PitchScale = (float)GD.RandRange(0.93, 1.07); // never quite the same
+            sound.Play("menu_hover");
+        };
+        button.Pressed += () =>
+        {
+            sound.PitchScale = 1;
+            sound.Play("menu_click");
+        };
+    }
+
+    private HBoxContainer Row(string text)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        row.AddChild(new Label { Text = text, CustomMinimumSize = new Vector2(Current == Page.Settings ? 290 : 190, 0) });
+        into.AddChild(row);
+        return row;
+    }
+
+    private HBoxContainer Choice(string text, string option, string[] names, Action? picked = null) =>
+        Choice(text, names, (int)options[option], value =>
+        {
+            options[option] = value;
+            picked?.Invoke();
+        });
+
+    private HBoxContainer Choice(string text, string[] names, int current, Action<int> pick)
+    {
+        var row = Row(text);
+        var group = new ButtonGroup();
+        for (int i = 0; i < names.Length; i++)
+        {
+            int value = i;
+            var button = new Button { Text = names[i], ToggleMode = true, ButtonGroup = group, ButtonPressed = current == i, CustomMinimumSize = new Vector2(130, 50) };
+            Sounding(button);
+            button.Pressed += () => pick(value);
+            row.AddChild(button);
+        }
+        return row;
+    }
+
+    /// <summary>
+    /// For long lists: one value, with arrows to the ones before and after it.
+    /// </summary>
+    private void Cycle(string text, string[] names, int current, Action<int> pick)
+    {
+        var row = Row(text);
+        var shown = new Label { Text = names[current], CustomMinimumSize = new Vector2(330, 0), HorizontalAlignment = HorizontalAlignment.Center, ClipText = true };
+        Button Arrow(string sign, int step)
+        {
+            var button = new Button { Text = sign, CustomMinimumSize = new Vector2(60, 50) };
+            Sounding(button);
+            button.Pressed += () =>
+            {
+                current = Mathf.PosMod(current + step, names.Length);
+                shown.Text = names[current];
+                pick(current);
+            };
+            return button;
+        }
+        row.AddChild(Arrow("<", -1));
+        row.AddChild(shown);
+        row.AddChild(Arrow(">", 1));
+    }
+
+    private void Slider(string text, string option, Func<double, string> show, Action? moved = null)
+    {
+        var row = Row(text);
+        var (min, max, step, _) = Options.Ranges[option];
+        var slider = new HSlider { Name = option, MinValue = min, MaxValue = max, Step = step, Value = options[option], SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        var shown = new Label { Text = show(slider.Value), CustomMinimumSize = new Vector2(90, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        slider.ValueChanged += value =>
+        {
+            options[option] = (float)value;
+            shown.Text = show(value);
+            moved?.Invoke();
+        };
+        var title = row.GetChild<Label>(0); // shows where the arrow keys or the controller are
+        slider.FocusEntered += () => title.AddThemeColorOverride("font_color", Gold);
+        slider.FocusExited += () => title.RemoveThemeColorOverride("font_color");
+        row.AddChild(slider);
+        row.AddChild(shown);
+    }
+
+    private static ImageTexture Lozenge(int half, Color fill, Color rim)
+    {
+        const int size = 44;
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float far = half - (Math.Abs(x + 0.5f - size / 2f) + Math.Abs(y + 0.5f - size / 2f)); // inwards from the edge
+                float light = 1.15f - 0.4f * y / size;
+                var color = far < 4 ? rim : far < 6 ? new Color("1d1008") : far > half - 4 ? rim : fill * light;
+                image.SetPixel(x, y, color with { A = Mathf.Clamp(far / 1.4f, 0, 1) });
+            }
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static Theme Look()
+    {
+        static StyleBoxFlat Box(Color fill, Color border)
+        {
+            var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = 20, ContentMarginRight = 20 };
+            box.SetBorderWidthAll(2);
+            box.SetCornerRadiusAll(6);
+            return box;
+        }
+
+        var font = new FontFile { Data = Sounds.Asset("Font/Jaro-Regular.ttf") };
+        var theme = new Theme { DefaultFont = font, DefaultFontSize = 28 };
+        theme.SetColor("font_color", "Label", Wheat);
+        theme.SetStylebox("normal", "Button", Box(Wood with { A = 0.85f }, Frame with { A = 0.6f }));
+        theme.SetStylebox("hover", "Button", Box(new Color("4a2e1b"), Gold));
+        theme.SetStylebox("pressed", "Button", Box(new Color("7a5220"), Gold));
+        theme.SetStylebox("hover_pressed", "Button", Box(new Color("8a5f28"), Gold));
+        theme.SetStylebox("focus", "Button", Box(Colors.Transparent, Gold));
+        theme.SetStylebox("disabled", "Button", Box(Wood with { A = 0.4f }, Frame with { A = 0.25f }));
+        theme.SetColor("font_disabled_color", "Button", Wheat with { A = 0.35f });
+
+        // Sliders: a dark groove that fills with gold, and a gilded lozenge to hold
+        static StyleBoxFlat Groove(Color fill, Color border, int high)
+        {
+            var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginTop = high, ContentMarginBottom = high };
+            box.SetBorderWidthAll(2);
+            box.SetCornerRadiusAll(high);
+            return box;
+        }
+        foreach (string kind in new[] { "HSlider", "VScrollBar" })
+        {
+            bool slider = kind == "HSlider";
+            theme.SetStylebox(slider ? "slider" : "scroll", kind, Groove(new Color("140b06"), Frame with { A = 0.7f }, 6));
+            theme.SetStylebox(slider ? "grabber_area" : "grabber", kind, Groove(new Color("7a5220"), Frame, 6));
+            theme.SetStylebox(slider ? "grabber_area_highlight" : "grabber_highlight", kind, Groove(new Color("a8752c"), Gold, 6));
+        }
+        theme.SetStylebox("grabber_pressed", "VScrollBar", Groove(new Color("a8752c"), Gold, 6));
+        theme.SetIcon("grabber", "HSlider", Lozenge(17, new Color("8a5f28"), Gold));
+        theme.SetIcon("grabber_highlight", "HSlider", Lozenge(20, Gold, Wheat));
+        theme.SetIcon("grabber_disabled", "HSlider", Lozenge(17, Wood, Frame));
+        foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
+            theme.SetColor(state, "Button", Wheat);
+        return theme;
+    }
+}
