@@ -34,17 +34,17 @@ Every key and controller button can be changed in the settings.
   across corridors and in shelves, and books that fall out of the shelves by themselves, more often when the ghost is near. The ghost does not hear them.
 - `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then only candles and a faint glow are left. In the dark the ghost sees the player
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
-  (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F lights the torch again, the used one turns up elsewhere. Can be switched off in the settings,
+  (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
-  F hides under a table like in a wardrobe; crouching behind furniture keeps you out of the ghost's sight.
+  F hides under a table like in a wardrobe: you crawl there on hands and knees and can look all the way round; crouching behind furniture keeps you out of the ghost's sight.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
   until it sees you. It strides, listens, searches close to the floor, tears its hands away and screams, hunts, and grabs you. The picture
   follows the core's path softly, its legs go as far as it does.
 - The player is a hooded keeper of the library with a mended porcelain mask and a great book on the back (`PlayerFigure.cs`). It stands in the main
-  menu; looking down you see its body and legs, which walk, run, sneak and lean along. Model and moves are sculpted in code:
+  menu; looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
   `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
   `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
 - The picture looks filmed (`lens.gdshader`): grain, darker corners, calmer colours and a smear while the view turns; standing still, the head
@@ -75,7 +75,7 @@ Every key and controller button can be changed in the settings.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `2`: graphics; `--difficulty=0` to `2`: maze;
-  `--menu=1`: clicks through the menus instead; `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;

@@ -236,15 +236,16 @@ def torch():
     rustle(x, 0.36, 1.5, 1900, 0.9, 0.3, 2)
     moan(x, 0.5, 1.5, 74, 92, 0.12)
     write("torch_out", [hall(x, 0.6, 1.6)], -18)
-    x = silence(2.2) # picked up, the wheel scratches twice, then the fire takes hold (at 0.75 s, see Torch.cs)
-    for t, g in ((0.02, 0.3), (0.3, 0.45)):
+    x = silence(3.4) # picked up, the lid, the wheel scratches twice, then the torch takes hold (at 1.85 s, see Torch.cs)
+    for t, g in ((0.42, 0.3), (0.82, 0.45), (2.3, 0.35)):
         ring(x, t, ((2350, 0.4, 70), (3720, 0.3, 90), (5200, 0.12, 120)), g)
-    for t in (0.5, 0.7):
+    for t in (1.02, 1.35):
         rustle(x, t, 0.06, 5200, 1.2, 1.3, 1.6)
-    rustle(x, 0.72, 0.75, 260, 0.6, 2.2, 2.2)
-    rustle(x, 0.74, 0.6, 900, 0.6, 0.8, 2)
+    rustle(x, 1.4, 0.5, 700, 0.6, 0.25, 1.5) # the small flame
+    rustle(x, 1.85, 0.75, 260, 0.6, 2.2, 2.2)
+    rustle(x, 1.87, 0.6, 900, 0.6, 0.8, 2)
     for _ in range(14): # crackling
-        rustle(x, random.uniform(0.85, 1.7), 0.012, random.uniform(1500, 3500), 1.5, random.uniform(0.3, 0.9))
+        rustle(x, random.uniform(1.95, 2.9), 0.012, random.uniform(1500, 3500), 1.5, random.uniform(0.3, 0.9))
     write("torch_light", [hall(x, 0.4, 1)], -17)
 
 

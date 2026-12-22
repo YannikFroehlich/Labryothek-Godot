@@ -21,10 +21,10 @@ public partial class Editor : Control
     private static readonly (string Name, CellType Type, Furniture Piece, string Hint)[] Tools =
     {
         ("Wall", CellType.Wall, Furniture.None, "Blocks the way."), ("Path", CellType.Path, Furniture.None, "Free floor. Takes away what stands there."),
-        ("Start", CellType.Start, Furniture.None, "Where the player starts. R turns the view."), ("Target", CellType.End, Furniture.None, "The golden book. Only one."),
+        ("Start", CellType.Start, Furniture.None, "Where the player starts."), ("Target", CellType.End, Furniture.None, "The golden book. Only one."),
         ("Key", CellType.Key, Furniture.None, "Opens all doors of its colour."), ("Door", CellType.Door, Furniture.None, "Opens with the key of its colour."),
         ("Table", CellType.Path, Furniture.Table, "To hide under. Needs a room of 3 x 3 or more."), ("Altar", CellType.Path, Furniture.Altar, "Makes its room a stone chamber. Needs 3 x 3 or more."),
-        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in, against a wall. R turns it.")
+        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in, against a wall.")
     };
 
     public event Action<List<Cell>>? Play;
@@ -42,6 +42,7 @@ public partial class Editor : Control
     private int tool = 1;            // in Tools
     private int side;                // of new wardrobes, as seen on the screen: 0 = up, then clockwise
     private int? look;               // of new starts, the same way; null = down the first open way
+    private readonly KeyCaps keys = new(21, across: true) { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, SizeFlagsVertical = SizeFlags.ShrinkEnd };
     private readonly HBoxContainer colorRow = new();
     private readonly Label hint = new() { VerticalAlignment = VerticalAlignment.Center };
     private KeyColor color;
@@ -61,6 +62,14 @@ public partial class Editor : Control
         SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(View);
         BuildPanel();
+        // What the mouse does stands where it is used: below the maze
+        var below = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+        below.SetAnchorsPreset(LayoutPreset.FullRect);
+        below.AddThemeConstantOverride("margin_left", 552);
+        below.AddThemeConstantOverride("margin_right", 12);
+        below.AddThemeConstantOverride("margin_bottom", 20);
+        below.AddChild(keys);
+        AddChild(below);
 
         board.SetAnchorsPreset(LayoutPreset.FullRect);
         board.GuiInput += OnBoardInput;
@@ -154,6 +163,9 @@ public partial class Editor : Control
                 button.AddThemeStyleboxOverride(state, box);
             }
             Add(tools, button, () => Choose(number));
+            var digit = new Label { Text = $"{(number + 1) % 10}", Position = new Vector2(7, 2), Modulate = new Color(1, 1, 1, 0.55f) }; // its key
+            digit.AddThemeFontSizeOverride("font_size", 16);
+            button.AddChild(digit);
             toolButtons.Add(button);
         }
 
@@ -182,10 +194,6 @@ public partial class Editor : Control
         Add(view, new Button { Text = "Whole maze", TooltipText = "back to the first view (F)" }, View.Centre);
         Add(view, new Button { Text = ">", TooltipText = "turn the maze (E)" }, () => View.Turn(Mathf.Pi / 4, 0));
 
-        var help = new Label { Text = "Left: draw    Right: what was before    Ctrl+Z / Ctrl+Y: undo / redo\nTools: number keys    Turn: R    Colour: C    Wheel: zoom\nView: middle, Q, E: turn    Shift+Middle, WASD: move    F: all" };
-        help.AddThemeFontSizeOverride("font_size", 19);
-        help.Modulate = new Color(1, 1, 1, 0.65f);
-        panel.AddChild(help);
         panel.AddChild(status);
         Add(panel, play, () => Play?.Invoke(Maze));
 
@@ -242,6 +250,16 @@ public partial class Editor : Control
         colorRow.Visible = type is CellType.Key or CellType.Door;
         hint.Visible = !colorRow.Visible;
         hint.Text = text;
+        var lines = new List<(string[], string)>
+        {
+            (new[] { "Mouse left" }, "Draw"), (new[] { "Mouse right" }, "Put back"), (new[] { "Mouse middle" }, "Turn"),
+            (new[] { "Shift", "Mouse middle" }, "Move"), (new[] { "Mouse wheel" }, "Zoom"), (new[] { "Ctrl", "Z" }, "Undo")
+        };
+        if (colorRow.Visible)
+            lines.Insert(1, (new[] { "C" }, "Colour"));
+        else if (type == CellType.Start || Tools[tool].Piece == Furniture.WardrobeUp)
+            lines.Insert(1, (new[] { "R" }, "Turn it"));
+        keys.Show(lines.ToArray());
         // The pictures wear the chosen colour
         for (int i = 0; i < toolButtons.Count; i++)
             toolButtons[i].Icon = Picture(Tools[i].Type is CellType.Key or CellType.Door ? $"{Tools[i].Name}_{color}" : Tools[i].Name);

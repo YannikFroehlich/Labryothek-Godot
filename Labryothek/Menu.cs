@@ -3,7 +3,7 @@ using Godot;
 namespace Labryothek;
 
 /// <summary>
-/// The main menu, the pause menu and their pages: one column on the left, the library stays visible beside it.
+/// The main menu, the pause menu and their pages: one column on the left, the library stays visible beside it. Only the victory has the middle.
 /// </summary>
 public partial class Menu : Control
 {
@@ -25,6 +25,9 @@ public partial class Menu : Control
     private string wonMaze = "";
     private bool canRepeat;
     private double? bestBefore;
+    private int wonCaught;
+    private readonly TextureRect shade;
+    private readonly ColorRect glory = new() { MouseFilter = MouseFilterEnum.Ignore };
 
     /// <summary>
     /// A maze from the level builder is being tried: the way out leads back there.
@@ -50,16 +53,17 @@ public partial class Menu : Control
         Theme = Look();
         AddChild(sound);
 
-        var shade = new TextureRect
+        shade = new TextureRect
         {
             Texture = new GradientTexture2D { Gradient = shadow },
             StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore
         };
         shade.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(shade);
+        glory.Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://glory.gdshader") };
+        glory.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(glory);
 
-        column.SetAnchorsPreset(LayoutPreset.LeftWide);
-        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom) = (100, 40, -40);
         column.AddThemeConstantOverride("separation", 14);
         AddChild(column);
     }
@@ -78,7 +82,11 @@ public partial class Menu : Control
         into = column;
         waiting = null;
         bool wide = page is Page.Settings or Page.NewGame;
-        column.OffsetRight = wide ? 1080 : 720;
+        bool victory = page == Page.Victory;
+        (shade.Visible, glory.Visible) = (!victory, victory);
+        column.SetAnchorsPreset(victory ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
+        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (victory ? 0 : 100, 40, -40, victory ? 0 : wide ? 1080 : 720);
+        (column.Scale, column.Modulate) = (Vector2.One, Colors.White);
         shadow.Offsets = wide ? new[] { 0, 0.6f, 0.85f } : new[] { 0, 0.35f, 0.75f };
 
         switch (page)
@@ -107,27 +115,82 @@ public partial class Menu : Control
                 Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
                 break;
             case Page.Victory:
-                Text("Victory!", 96, Gold);
-                Text("You found the golden book in", 28, Frame);
-                var time = Text(Time(0), 72, Wheat);
-                var result = Text(Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
-                    : wonIn < old ? $"New best time!  {Time(old - wonIn)} faster" : $"Best time {Time(old)}  (+{Time(wonIn - old)})", 28, bestBefore <= wonIn ? Frame : Gold);
-                Text($"{wonMaze}{(options["ghost"] > 0 ? " with the ghost" : "")}", 28, Frame);
-                Gap(30);
-                if (!Testing && options["own"] == 0)
-                    Button("Next maze", () => Start?.Invoke());
-                if (Testing || canRepeat)
-                    Button("Same maze again", () => Again?.Invoke());
-                Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
-                // The time counts up, fast at first, then the result appears
-                result.Modulate = Colors.Transparent;
-                var show = time.CreateTween();
-                show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
-                show.TweenProperty(result, "modulate", Colors.White, 0.3);
+                Victory();
                 break;
         }
         if (page != Page.NewGame)
-            column.GetChildren().OfType<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
+            column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
+    }
+
+    /// <summary>
+    /// A page out of the golden book tells how it went, in the light that comes from it.
+    /// </summary>
+    private void Victory()
+    {
+        bool best = !Testing && !(bestBefore <= wonIn);
+        var sheet = new PanelContainer { CustomMinimumSize = new Vector2(820, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        sheet.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        var paper = new ShaderMaterial { Shader = GD.Load<Shader>("res://parchment.gdshader") };
+        sheet.AddChild(new ColorRect { Material = paper, MouseFilter = MouseFilterEnum.Ignore });
+        sheet.Resized += () => paper.SetShaderParameter("size", sheet.Size);
+        column.AddChild(sheet);
+        var edge = new MarginContainer();
+        foreach (var (side, wide) in new[] { ("left", 70), ("right", 70), ("top", 44), ("bottom", 50) })
+            edge.AddThemeConstantOverride("margin_" + side, wide);
+        sheet.AddChild(edge);
+        var lines = new VBoxContainer();
+        lines.AddThemeConstantOverride("separation", 6);
+        edge.AddChild(lines);
+
+        Label Ink(Container where, string text, int size, string color)
+        {
+            into = where;
+            var label = Text(text, size, new Color(color));
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            return label;
+        }
+        Ink(lines, "Victory!", 110, "7a1f14");
+        Ink(lines, "The golden book is yours", 28, "5b4326");
+        Gap(8);
+        var time = Ink(lines, Time(0), 84, "2a1a10");
+        var result = Ink(lines, Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
+            : best ? $"New best time!  {Time(old - wonIn)} faster" : $"Best time {Time(old)}  (+{Time(wonIn - old)})", 30, best ? "9a5a00" : "5b4326");
+        Gap(14);
+        var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        facts.AddThemeConstantOverride("separation", 60);
+        lines.AddChild(facts);
+        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => $"Caught {wonCaught} times" }) })
+        {
+            var fact = new VBoxContainer();
+            facts.AddChild(fact);
+            Ink(fact, name, 20, "8a6a3c");
+            Ink(fact, value, 28, "2a1a10");
+        }
+        into = column;
+        Gap(12);
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 20);
+        column.AddChild(buttons);
+        into = buttons;
+        if (!Testing && options["own"] == 0)
+            Button("Next maze", () => Start?.Invoke());
+        if (Testing || canRepeat)
+            Button("Same maze again", () => Again?.Invoke());
+        Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
+        foreach (var button in buttons.GetChildren().Cast<Button>())
+            button.CustomMinimumSize = new Vector2(320, 62);
+        into = column;
+
+        // The page unfolds, the time counts up, fast at first, then the result appears and the seal is pressed on
+        (column.PivotOffset, column.Scale, column.Modulate) = (Size / 2, new Vector2(0.8f, 0.8f), Colors.Transparent);
+        result.Modulate = Colors.Transparent;
+        var show = sheet.CreateTween(); // ends with the page
+        show.TweenProperty(column, "scale", Vector2.One, 0.55).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+        show.Parallel().TweenProperty(column, "modulate", Colors.White, 0.3);
+        show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        show.TweenProperty(result, "modulate", Colors.White, 0.3);
+        if (best)
+            show.TweenMethod(Callable.From<float>(much => paper.SetShaderParameter("seal", much)), 0f, 1f, 0.15);
     }
 
     /// <summary>
@@ -315,9 +378,10 @@ public partial class Menu : Control
 
     /// <param name="map">The name of the own maze; null = it was a generated maze.</param>
     /// <param name="before">The best time before this game; null = there was none.</param>
-    public void OpenVictory(string? map, double seconds, double? before)
+    /// <param name="caught">How often the ghost had the player.</param>
+    public void OpenVictory(string? map, double seconds, double? before, int caught)
     {
-        (wonIn, bestBefore, canRepeat) = (seconds, before, map != null);
+        (wonIn, bestBefore, canRepeat, wonCaught) = (seconds, before, map != null, caught);
         wonMaze = Testing ? "Your maze" : map != null ? $"Own maze {map}" : $"{Levels[(int)options["difficulty"]]} maze";
         Open(Page.Victory);
     }

@@ -10,11 +10,14 @@ public partial class Main
 {
     private const float BurnSeconds = 120, WeakSeconds = 30; // how long it burns; how long before the end it gets weaker
     private const float LighterCells = 40, LighterReach = 0.85f; // cells per lighter; how close the player has to be
-    private const float RelightSeconds = 1.3f, SparkAt = 0.75f, DarkAmbient = 0.6f, Ambient = 0.05f, Ember = 0.09f;
+    private const float RelightSeconds = 2.6f, SparkAt = 1.85f, DarkAmbient = 0.6f, Ambient = 0.05f, Ember = 0.09f;
 
     private float fuel = BurnSeconds; // seconds left
     private float eyes;               // 0..1: used to the dark
     private float relight = -1;       // seconds since the player bent for a lighter; -1 = does not
+    private static readonly float[] FlickAt = { 1.05f, 1.38f }; // the wheel is turned; the second time it burns
+    private float bow, bowAside, offer; // 0..1: down to the lighter, turned to it; the torch held out to it
+    private float caughtFire;         // how strong the torch still was when it was lit again
     private Node3D? taken;            // the lighter in the hand
     private Vector3 takenFrom;
     private readonly List<Node3D> lighters = new();
@@ -29,12 +32,13 @@ public partial class Main
 
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("c79a4b"), Metallic = 0.75f, Roughness = 0.35f, EmissionEnabled = true, Emission = new Color("4a3312"), EmissionEnergyMultiplier = 0.35f };
     private static readonly StandardMaterial3D Steel = new() { AlbedoColor = new Color("8a8680"), Metallic = 0.8f, Roughness = 0.4f };
+    private static readonly ShaderMaterial LighterFire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
     private static readonly ShaderMaterial Glint = new() { Shader = GD.Load<Shader>("res://glint.gdshader") };
 
     private void LayLighters()
     {
         fuel = BurnSeconds;
-        (eyes, relight, taken) = (0, -1, null);
+        (eyes, relight, taken, bow, offer) = (0, -1, null, 0, 0);
         lighters.Clear();
         lighterPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
         int count = Math.Max(2, Mathf.RoundToInt(game.Map.Count(c => c.Type != CellType.Wall) / LighterCells));
@@ -65,6 +69,18 @@ public partial class Main
         glint.Name = "Glint";
         glint.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         glint.SetInstanceShaderParameter("own", (float)lighters.Count * 1.7f);
+
+        // Its flame and the sparks of the wheel, only when it is used
+        var flame = new Node3D { Name = "Flame", Position = new Vector3(-0.005f, 0.078f, 0), Visible = false };
+        lighter.AddChild(flame);
+        flame.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(0.022f, 0.05f), CenterOffset = new Vector3(0, 0.022f, 0), Material = LighterFire }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        flame.AddChild(new OmniLight3D { Name = "Light", LightColor = new Color(1, 0.62f, 0.28f), OmniRange = 1.6f, OmniAttenuation = 1.2f, Position = new Vector3(0, 0.05f, 0.05f) });
+        lighter.AddChild(new CpuParticles3D
+        {
+            Name = "Sparks", Emitting = false, OneShot = true, Explosiveness = 0.95f, Amount = 16, Lifetime = 0.28, Position = new Vector3(0.01f, 0.08f, 0), Direction = new Vector3(-0.4f, 1, 0.1f), Spread = 40,
+            Gravity = new Vector3(0, -2.2f, 0), InitialVelocityMin = 0.25f, InitialVelocityMax = 0.75f, ScaleAmountMin = 0.4f, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Mesh = new SphereMesh { Radius = 0.0016f, Height = 0.0032f, RadialSegments = 6, Rings = 3, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(3, 1.6f, 0.5f) } }
+        });
         return lighter;
     }
 
@@ -100,7 +116,8 @@ public partial class Main
         lighter.Position = at;
         lighter.Scale = Vector3.One;
         var glint = lighter.GetNode<Node3D>("Glint");
-        (glint.Visible, glint.Scale) = (true, Vector3.One);
+        glint.Visible = true;
+        lighter.GetNode<Node3D>("Flame").Visible = false;
     }
 
     /// <summary>
@@ -122,7 +139,7 @@ public partial class Main
     {
         if (taken != null)
             Rest(taken, takenFrom);
-        (relight, taken, grab.Much) = (-1, null, 0);
+        (relight, taken, grab.Much, bow, offer) = (-1, null, 0, 0, 0);
     }
 
     /// <summary>
@@ -139,28 +156,43 @@ public partial class Main
             if (burnt && fuel <= 0)
             {
                 effects.Play("torch_out");
-                Say("Your torch went out. The dark hides you a little.");
+                notice.Show("Your torch went out", "The dark hides you a little. Find a lighter");
             }
         }
         if (relight < 0 || taken == null)
             return;
 
-        // The left hand brings it up from the floor to the head of the torch and goes down again
+        // Bends down and takes it; before the chest the wheel is turned, once for nothing, once for a small flame; the torch is held to it and catches
         float before = relight;
         relight += dt;
+        float Part(float from, float to) => Mathf.SmoothStep(from, to, relight);
+        bow = Part(0, 0.36f) * (1 - Part(0.46f, 0.9f));
+        bowAside = Mathf.Clamp(Mathf.AngleDifference(yaw, Mathf.Atan2(takenFrom.X - x, z - takenFrom.Z)), -0.7f, 0.7f);
+        offer = Part(0.6f, 1.05f) * (1 - Part(2.15f, 2.6f));
         var turn = new Basis(Vector3.Up, -yaw);
-        var low = camera.Position + turn * new Vector3(-0.1f, -0.42f, -0.3f);
-        var fire = lantern.Position + turn * new Vector3(-0.055f, -0.05f, 0.02f);
-        float up = Mathf.SmoothStep(0, 0.3f, relight), to = Mathf.SmoothStep(0.25f, 0.65f, relight) * (1 - Mathf.SmoothStep(0.95f, RelightSeconds, relight));
-        var hand = low.Lerp(fire, to);
-        taken.Position = takenFrom.Lerp(hand, up) - new Vector3(0, 0.03f * up, 0);
-        taken.Rotation = new Vector3(0, Mathf.LerpAngle(taken.Rotation.Y, -yaw, up), 0);
-        grab = (hand, Mathf.SmoothStep(0.1f, 0.3f, relight) * (1 - Mathf.SmoothStep(1.1f, RelightSeconds, relight)));
-        taken.Scale = Vector3.One * Mathf.Lerp(1, 0.6f, up);
-        var flame = taken.GetNode<Node3D>("Glint"); // in the hand the glint is the little flame
-        (flame.Visible, flame.Scale) = (relight is > 0.5f and < 1.05f, Vector3.One * 0.6f);
+        float flick = FlickAt.Max(at => Mathf.SmoothStep(at - 0.09f, at, relight) * (1 - Mathf.SmoothStep(at, at + 0.12f, relight)));
+        Vector3 floor = takenFrom + Vector3.Up * 0.02f, chest = camera.Position + turn * new Vector3(-0.09f, -0.135f - 0.012f * flick, -0.3f),
+            fire = lantern.Position + turn * new Vector3(-0.045f, -0.045f, 0.045f), low = camera.Position + turn * new Vector3(-0.2f, -0.45f, -0.2f);
+        var hand = low.Lerp(floor, Part(0.05f, 0.36f)).Lerp(chest, Part(0.46f, 0.9f)).Lerp(fire, Part(1.5f, 1.8f)).Lerp(low, Part(2.1f, RelightSeconds));
+        float up = Part(0.38f, 0.5f);
+        taken.Position = takenFrom.Lerp(hand + turn * new Vector3(0.004f, -0.008f, -0.012f), up);
+        taken.Rotation = new Vector3(-0.25f * up * flick, Mathf.LerpAngle(taken.Rotation.Y, -yaw + 0.5f, up), -0.15f * up);
+        taken.Scale = Vector3.One * Mathf.Lerp(1, 0.75f, up);
+        grab = (hand, Part(0.02f, 0.2f) * (1 - Part(2.35f, RelightSeconds)));
+        taken.GetNode<Node3D>("Glint").Visible = up < 0.5f;
+
+        var small = taken.GetNode<Node3D>("Flame");
+        float burns = Part(FlickAt[1], FlickAt[1] + 0.12f) * (1 - Part(2.12f, 2.22f));
+        small.Visible = burns > 0;
+        LighterFire.SetShaderParameter("power", burns);
+        LighterFire.SetShaderParameter("lean", Mathf.Clamp(torchLean, -0.5f, 0.5f));
+        small.GetNode<OmniLight3D>("Light").LightEnergy = 0.55f * burns * Flicker(time * 1.7f);
+        foreach (float at in FlickAt)
+            if (before < at && relight >= at)
+                taken.GetNode<CpuParticles3D>("Sparks").Restart();
         if (before < SparkAt && relight >= SparkAt)
         {
+            caughtFire = Strength;
             fuel = BurnSeconds;
             Rumble(0.2f, 0.15f);
         }
@@ -168,7 +200,7 @@ public partial class Main
             return;
         // ponytail: a used lighter turns up somewhere else, so nobody is left in the dark for good
         Lay(taken);
-        (relight, taken) = (-1, null);
+        (relight, taken, bow, offer) = (-1, null, 0, 0);
     }
 
     /// <summary>
@@ -176,7 +208,13 @@ public partial class Main
     /// </summary>
     private float TorchLight()
     {
-        float strength = Strength, flare = relight >= SparkAt ? 1 - Mathf.SmoothStep(SparkAt, RelightSeconds, relight) : 0;
+        float strength = Strength, flare = 0;
+        if (relight >= SparkAt)
+        {
+            float grown = Mathf.SmoothStep(SparkAt, SparkAt + 0.45f, relight); // it creeps up the cloth, then flares
+            strength = Mathf.Lerp(caughtFire, strength, grown);
+            flare = grown * (1 - Mathf.SmoothStep(SparkAt + 0.35f, RelightSeconds, relight));
+        }
         return strength * Mathf.Pow(Flicker(time), 1 + 2.5f * (1 - strength)) * (1 + 0.5f * flare);
     }
 
