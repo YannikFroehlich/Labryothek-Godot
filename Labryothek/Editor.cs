@@ -47,8 +47,7 @@ public partial class Editor : Control
     private KeyColor color;
     private bool strokeRecorded;     // the current mouse stroke already has its undo step
     private (int x, int y)? hover;
-    private readonly HashSet<(int x, int y)> erased = new(); // by the current stroke: one step per cell, not down to the wall at once
-    private readonly Dictionary<(int x, int y), CellType> ground = new(); // wall or path: what was there before something was put on it
+    private readonly HashSet<(int x, int y)> erased = new(); // by the current stroke: one step back per cell
     private HashSet<(int x, int y)>? standing; // the walls when the current stroke began
     private bool changed = true;     // the model does not show the maze yet
 
@@ -183,7 +182,7 @@ public partial class Editor : Control
         Add(view, new Button { Text = "Whole maze", TooltipText = "back to the first view (F)" }, View.Centre);
         Add(view, new Button { Text = ">", TooltipText = "turn the maze (E)" }, () => View.Turn(Mathf.Pi / 4, 0));
 
-        var help = new Label { Text = "Left: draw    Right: remove    Ctrl+Z / Ctrl+Y: undo / redo\nTools: number keys    Turn: R    Colour: C    Wheel: zoom\nView: middle, Q, E: turn    Shift+Middle, WASD: move    F: all" };
+        var help = new Label { Text = "Left: draw    Right: what was before    Ctrl+Z / Ctrl+Y: undo / redo\nTools: number keys    Turn: R    Colour: C    Wheel: zoom\nView: middle, Q, E: turn    Shift+Middle, WASD: move    F: all" };
         help.AddThemeFontSizeOverride("font_size", 19);
         help.Modulate = new Color(1, 1, 1, 0.65f);
         panel.AddChild(help);
@@ -211,7 +210,6 @@ public partial class Editor : Control
     {
         builder.Checkpoint();
         change();
-        ground.Clear();
         title.Text = name;
         Changed();
     }
@@ -255,15 +253,13 @@ public partial class Editor : Control
     /// </summary>
     private (CellType Type, KeyColor Color, Furniture Piece, string? WhyNot) Wanted((int x, int y) at, bool erase)
     {
-        if (erase) // first what stands there, then the floor
-            return (Plain(Maze.First(c => (c.X, c.Y) == at)) ? CellType.Wall : ground.GetValueOrDefault(at, CellType.Path), KeyColor.Gold, Furniture.None, null);
+        if (erase)
+            return builder.Previous(at.x, at.y) is var before ? (before.Type, before.KeyColor, before.Furniture ?? Furniture.None, null) : default;
         var (_, type, piece, _) = Tools[tool];
         if (piece == Furniture.WardrobeUp)
             piece += View.Side(side);
         return (type, type is CellType.Key or CellType.Door ? color : KeyColor.Gold, piece, Halls.WhyNot(Maze, at.x, at.y, piece));
     }
-
-    private static bool Plain(Cell cell) => cell.Type == CellType.Wall || (cell.Type == CellType.Path && cell.Furniture is null or Furniture.None);
 
     private bool OnEdge((int x, int y) at) => at.x == 0 || at.y == 0 || at.x == Cells - 1 || at.y == Cells - 1;
 
@@ -302,7 +298,7 @@ public partial class Editor : Control
     {
         var (type, newColor, piece, whyNot) = Wanted(at, erase);
         var cell = Maze.First(c => (c.X, c.Y) == at);
-        if (OnEdge(at) || (erase && erased.Contains(at)) || (cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece && (type != CellType.Start || cell.Facing == Look)))
+        if (OnEdge(at) || (erase && erased.Contains(at)) || (cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece && (erase || type != CellType.Start || cell.Facing == Look)))
             return;
         if (whyNot != null)
         {
@@ -314,10 +310,12 @@ public partial class Editor : Control
             builder.Checkpoint();
         strokeRecorded = true;
         if (erase)
+        {
             erased.Add(at);
-        else if (Plain(cell))
-            ground[at] = cell.Type;
-        builder.SetCell(at.x, at.y, type, newColor, piece, Look);
+            builder.Restore(at.x, at.y);
+        }
+        else
+            builder.SetCell(at.x, at.y, type, newColor, piece, Look);
         changed = true;
     }
 

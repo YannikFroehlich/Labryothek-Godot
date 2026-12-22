@@ -47,6 +47,18 @@ namespace Labryothek.Core
             set => facing = value is >= 0 and <= 3 ? value : null;
         }
 
-        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture, Facing = Facing };
+        /// <summary>
+        /// Only while a maze is drawn: what was here before (never changed afterwards, so copies share it). See <see cref="LevelBuilder.Restore"/>.
+        /// </summary>
+        [JsonIgnore]
+        public Cell? Before { get; set; }
+
+        /// <summary>
+        /// Bare wall or floor.
+        /// </summary>
+        [JsonIgnore]
+        public bool Plain => Type == CellType.Wall || (Type == CellType.Path && Furniture is null or Core.Furniture.None);
+
+        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture, Facing = Facing, Before = Before };
     }
 }

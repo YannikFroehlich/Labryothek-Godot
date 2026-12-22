@@ -248,6 +248,36 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void Restore_BringsBackWhatWasThereBefore()
+        {
+            var builder = new LevelBuilder();
+            builder.SetSize(5);
+            Cell Cell() => builder.GetMaze().Cells.First(c => (c.X, c.Y) == (2, 2));
+            builder.SetCell(2, 2, CellType.Path);
+            builder.SetCell(2, 2, CellType.Key, KeyColor.Blue);
+            builder.SetCell(2, 2, CellType.Door, KeyColor.Gold);
+            builder.SetCell(2, 2, CellType.Wall);
+            builder.Checkpoint();
+            builder.Restore(2, 2);
+            Assert.AreEqual(CellType.Door, Cell().Type, "below the wall");
+            builder.Undo();
+            Assert.AreEqual(CellType.Wall, Cell().Type);
+            foreach (var type in new[] { CellType.Door, CellType.Path, CellType.Wall, CellType.Wall })
+            {
+                builder.Restore(2, 2);
+                Assert.AreEqual(type, Cell().Type);
+            }
+
+            // Nothing known, as in a loaded maze: thing, floor, wall, and the floor again
+            builder.SetMaze(builder.GetMaze().Cells.Select(c => new Cell { X = c.X, Y = c.Y, Type = (c.X, c.Y) == (2, 2) ? CellType.Start : c.Type }).ToList());
+            foreach (var type in new[] { CellType.Path, CellType.Wall, CellType.Path })
+            {
+                builder.Restore(2, 2);
+                Assert.AreEqual(type, Cell().Type);
+            }
+        }
+
+        [TestMethod]
         public void SetMaze_KeepsWhatTheGameWouldPutThere()
         {
             var map = MazeGenerator.Generate(21, new Random(3), locks: 1, halls: 3);

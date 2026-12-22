@@ -830,6 +830,12 @@ public partial class Main
         Expect(At(4, 7).Type == CellType.Wall, "a key put on a wall leaves the wall");
         for (int i = 0; i < 4; i++)
             await Press(Key.Z, ctrl: true);
+        Expect(At(4, 7).Furniture == Furniture.Altar, "undone");
+        await Press(Key.Key1);
+        await Drag((5, 2), (5, 2));
+        Expect(At(5, 2).Type == CellType.Wall, "a wall on the path");
+        await Drag((5, 2), (5, 2), MouseButton.Right);
+        Expect(At(5, 2).Type == CellType.Path, "the right button brings the path back");
         Expect(At(4, 7).Furniture == Furniture.Altar, "undone: the altar again");
         await Press(Key.Key0);
         // Whichever way the maze is turned, "Top" is the wall further up on the screen

@@ -132,6 +132,10 @@ namespace Labryothek.Core
                 foreach (var oldTarget in grid.Cells.Where(c => c.Type == CellType.End && c != cell))
                     oldTarget.Type = CellType.Path;
 
+            // A thing in the place of another thing: below it is still the same
+            if (cell.Plain || (typ == CellType.Wall || (typ == CellType.Path && furniture == Furniture.None)))
+                cell.Before = cell.Copy();
+
             cell.Type = typ;
             cell.KeyColor = typ is CellType.Key or CellType.Door ? color : KeyColor.Gold;
             cell.Furniture = typ == CellType.Path ? furniture : Furniture.None;
@@ -139,6 +143,32 @@ namespace Labryothek.Core
             ClearMisfits();
             CheckMazeValidity();
         }
+
+        /// <summary>
+        /// What was in a cell before what is there now. Without a memory of it (a loaded or generated maze): the floor below a thing, or a wall instead of the floor.
+        /// </summary>
+        public Cell Previous(int x, int y)
+        {
+            var cells = grid!.Cells;
+            var cell = cells.First(c => (c.X, c.Y) == (x, y));
+            var before = cell.Before;
+            while (before != null && (Same(before, cell) || (before.Furniture is { } piece && Halls.WhyNot(cells, x, y, piece) != null)
+                                      || (before.Type == CellType.End && cells.Any(c => c.Type == CellType.End))))
+                before = before.Before;
+            return before ?? new Cell { X = x, Y = y, Type = cell.Plain ? CellType.Wall : CellType.Path, Furniture = Furniture.None, Before = cell.Plain && cell.Type == CellType.Path ? cell.Copy() : null };
+        }
+
+        /// <summary>
+        /// Brings back <see cref="Previous"/>.
+        /// </summary>
+        public void Restore(int x, int y)
+        {
+            var before = Previous(x, y);
+            SetCell(x, y, before.Type, before.KeyColor, before.Furniture ?? Furniture.None, before.Facing);
+            grid!.Cells.First(c => (c.X, c.Y) == (x, y)).Before = before.Before;
+        }
+
+        private static bool Same(Cell a, Cell b) => (a.Type, a.KeyColor, a.Furniture, a.Facing) == (b.Type, b.KeyColor, b.Furniture, b.Facing);
 
         /// <summary>
         /// Takes away what lost its room or its wall by a change beside it.
@@ -246,6 +276,7 @@ namespace Labryothek.Core
                         target.KeyColor = cell.KeyColor;
                         target.Furniture = cell.Furniture;
                         target.Facing = cell.Facing;
+                        target.Before = cell.Before;
                     }
             }
 
