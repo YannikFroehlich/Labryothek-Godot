@@ -1,13 +1,34 @@
 namespace Labryothek.Core
 {
     /// <summary>
-    /// What stands in the middle of a hall and gives it its character. Nobody walks through it.
+    /// What stands in a hall and gives it its character (nobody walks through it), and wardrobes, which stand in the wall on one side of any cell.
     /// </summary>
     public enum Furniture
     {
         Table, // to hide under
         Altar,
-        Books  // a heap of them
+        Books, // a heap of them
+        None,  // free floor
+        WardrobeUp, // the sides in the order of Directions
+        WardrobeRight,
+        WardrobeDown,
+        WardrobeLeft
+    }
+
+    public static class FurnitureKinds
+    {
+        /// <summary>
+        /// Stands in the middle of its cell, in everybody's way.
+        /// </summary>
+        public static bool Blocks(this Furniture? piece) => piece is Furniture.Table or Furniture.Altar or Furniture.Books;
+
+        /// <summary>
+        /// The side a wardrobe stands on, or null if it is none.
+        /// </summary>
+        public static (int dx, int dy)? WardrobeSide(this Furniture? piece) => piece switch
+        {
+            Furniture.WardrobeUp => (0, -1), Furniture.WardrobeRight => (1, 0), Furniture.WardrobeDown => (0, 1), Furniture.WardrobeLeft => (-1, 0), _ => null
+        };
     }
 
     /// <summary>
@@ -24,6 +45,8 @@ namespace Labryothek.Core
         public static (Dictionary<(int x, int y), Furniture> pieces, Dictionary<(int x, int y), Furniture> cells) Find(List<Cell> map)
         {
             var open = map.Where(c => c.Type != CellType.Wall).Select(c => (c.X, c.Y)).ToHashSet();
+            if (map.Any(c => c.Furniture != null))
+                return ByHand(map, open);
             var pieces = new Dictionary<(int x, int y), Furniture>();
             var cells = new Dictionary<(int x, int y), Furniture>();
             int halls = 0;
@@ -46,6 +69,44 @@ namespace Labryothek.Core
                     cells.TryAdd(one, kind);
             }
             return (pieces, cells);
+        }
+
+        /// <summary>
+        /// The pieces the map asks for. A hall is what it has in it: with an altar a stone chamber, else like its first piece, or just free.
+        /// </summary>
+        private static (Dictionary<(int x, int y), Furniture>, Dictionary<(int x, int y), Furniture>) ByHand(List<Cell> map, HashSet<(int x, int y)> open)
+        {
+            var pieces = map.Where(c => c.Type == CellType.Path && c.Furniture.Blocks()).ToDictionary(c => (c.X, c.Y), c => c.Furniture!.Value);
+            var left = open.Where(c => Around(c).All(open.Contains)).SelectMany(Around).ToHashSet();
+            var cells = new Dictionary<(int x, int y), Furniture>();
+            while (left.Count > 0)
+            {
+                var hall = new List<(int x, int y)> { left.First() };
+                left.Remove(hall[0]);
+                for (int i = 0; i < hall.Count; i++)
+                    hall.AddRange(Around(hall[i]).Where(left.Remove).ToList());
+                var inside = hall.Where(pieces.ContainsKey).OrderBy(c => c.y).ThenBy(c => c.x).Select(c => pieces[c]).ToList();
+                var kind = inside.Contains(Furniture.Altar) ? Furniture.Altar : inside.Count > 0 ? inside[0] : Furniture.None;
+                foreach (var cell in hall)
+                    cells[cell] = kind;
+            }
+            return (pieces, cells);
+        }
+
+        /// <summary>
+        /// Why a piece cannot stand there, or null if it can.
+        /// </summary>
+        public static string? WhyNot(List<Cell> map, int x, int y, Furniture piece)
+        {
+            var cells = map.ToDictionary(c => (c.X, c.Y));
+            bool Open((int x, int y) at) => cells.TryGetValue(at, out var cell) && cell.Type != CellType.Wall;
+            if (((Furniture?)piece).WardrobeSide() is { } side)
+                return Open((x + side.dx, y + side.dy)) ? "A wardrobe needs a wall on its side. Choose another side." : null;
+            if (!((Furniture?)piece).Blocks())
+                return null;
+            var around = Around((x, y)).Where(c => c != (x, y)).ToList();
+            return !around.All(Open) ? "This needs free floor all around it: a room of at least 3 x 3 cells."
+                : around.Any(c => cells[c].Furniture.Blocks()) ? "Too close to the next piece: leave one cell free between them." : null;
         }
 
         private static int Apart((int x, int y) a, (int x, int y) b) => Math.Max(Math.Abs(a.x - b.x), Math.Abs(a.y - b.y));

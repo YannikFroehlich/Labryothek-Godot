@@ -119,7 +119,7 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         checkFolder = Argument("check");
-        autopilot = checkFolder != null && Argument("menu") == null && new[] { "menu", "maps", "editor", "settings" }.All(c => Argument(c) == null);
+        autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons" }.All(c => Argument(c) == null);
         Sounds.CreateBuses();
 
         AddChild(new WorldEnvironment
@@ -266,7 +266,9 @@ public partial class Main : Node3D
             return;
         }
         ShowMainMenu();
-        if (Argument("maps") != null)
+        if (Argument("icons") != null)
+            TakeIcons();
+        else if (Argument("maps") != null)
             CheckMaps();
         else if (Argument("editor") != null)
             CheckEditor();

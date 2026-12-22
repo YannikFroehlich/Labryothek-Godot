@@ -11,7 +11,9 @@ public partial class EditorView : Node3D
 {
     private const float FieldOfView = 24, Steep = 1.08f, Flattest = 0.6f, Steepest = 1.5f; // the angles in radians
     private const float PanelShare = 0.125f; // moves the maze to the right of the panel, per unit of distance
-    private static readonly StandardMaterial3D Mark = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color("ffcf4d") };
+    private static readonly Color Gold = new("ffcf4d"), Red = new("ff4a36");
+    private static readonly StandardMaterial3D Mark = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Gold };
+    private static readonly StandardMaterial3D Shape = new() { AlbedoColor = new Color(1, 0.8f, 0.3f, 0.6f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
     private static readonly StandardMaterial3D Veil = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 0.8f, 0.3f, 0.12f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
     private static readonly StandardMaterial3D Green = new() { AlbedoColor = new Color("4fbf5a"), EmissionEnabled = true, Emission = new Color("3fae4a"), EmissionEnergyMultiplier = 0.7f, Roughness = 0.5f };
 
@@ -35,7 +37,7 @@ public partial class EditorView : Node3D
 
     private readonly Node3D cursor = new();
     private readonly MeshInstance3D veil = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = Veil };
-    private readonly Dictionary<(CellType, KeyColor), Node3D> samples = new();
+    private readonly Dictionary<(CellType, KeyColor, Furniture), Node3D> samples = new();
 
     public EditorView()
     {
@@ -90,7 +92,7 @@ public partial class EditorView : Node3D
         }
 
         string Looks((int x, int y) at) => !cells.TryGetValue(at, out var cell) ? "-"
-            : $"{(int)cell.Type}{(game.HallCells.TryGetValue(at, out var hall) ? (int)hall : 9)}{(game.Furniture.ContainsKey(at) ? 1 : 0)}{(game.HidingSpots.Contains(at) ? 1 : 0)}";
+            : $"{(int)cell.Type}{(game.HallCells.TryGetValue(at, out var hall) ? (int)hall : 9)}{(game.Furniture.TryGetValue(at, out var piece) ? (int)piece : 9)}{(game.HidingSpots.TryGetValue(at, out var side) ? 5 + side.dx + 3 * side.dy : 0)}";
         var wanted = cells.Keys.Select(MazeMesh.ChunkOf).ToHashSet();
         foreach (var gone in chunks.Keys.Where(c => !wanted.Contains(c)).ToList())
         {
@@ -258,7 +260,8 @@ public partial class EditorView : Node3D
     /// <summary>
     /// Shows what a click would put there; null = the mouse is somewhere else.
     /// </summary>
-    public void Point((int x, int y)? at, CellType tool, KeyColor color)
+    /// <param name="fits">False = a click would do nothing: the mark turns red.</param>
+    public void Point((int x, int y)? at, CellType tool, KeyColor color, Furniture piece = Furniture.None, bool fits = true)
     {
         cursor.Visible = at != null;
         if (at is not { } cell)
@@ -266,25 +269,49 @@ public partial class EditorView : Node3D
         bool wall = walls.Contains(cell), rises = tool == CellType.Wall && !wall;
         cursor.Position = new Vector3(cell.x + 0.5f, wall || rises ? MazeMesh.ModelHeight : 0.01f, cell.y + 0.5f);
         veil.Mesh ??= new BoxMesh();
+        (Mark.AlbedoColor, Veil.AlbedoColor) = fits ? (Gold, Gold with { A = 0.12f }) : (Red, Red with { A = 0.25f });
         (veil.Scale, veil.Position) = rises ? (new Vector3(0.98f, MazeMesh.ModelHeight, 0.98f), new Vector3(0, -MazeMesh.ModelHeight / 2, 0)) : (new Vector3(0.98f, 0.012f, 0.98f), new Vector3(0, 0.006f, 0));
 
         if (tool is not (CellType.Key or CellType.Door))
             color = KeyColor.Gold;
-        if (!samples.TryGetValue((tool, color), out var sample))
+        if (!samples.TryGetValue((tool, color, piece), out var sample))
         {
             sample = tool switch
             {
                 CellType.Key => Locks.KeyModel(color), CellType.Door => Locks.Shape(color, 0.26f, 0.06f, hollow: false),
-                CellType.Start => Ring(Green), CellType.End => Ring(Mark), _ => new Node3D()
+                CellType.Start => Ring(Green), CellType.End => Ring(Mark), _ => Outline(piece)
             };
             if (tool == CellType.Key)
                 (sample.Scale, sample.Position) = (Vector3.One * 2, new Vector3(0, 0.45f, 0));
             else if (tool == CellType.Door)
                 (sample.Rotation, sample.Position) = (sample.Rotation with { X = -Mathf.Pi / 2 }, new Vector3(0, 0.1f, 0));
-            samples[(tool, color)] = sample;
+            samples[(tool, color, piece)] = sample;
             cursor.AddChild(sample);
         }
         foreach (var (kind, node) in samples)
-            node.Visible = kind == (tool, color);
+            node.Visible = kind == (tool, color, piece);
     }
+
+    /// <summary>
+    /// How much room a piece of furniture takes, as a clear block.
+    /// </summary>
+    private static Node3D Outline(Furniture piece)
+    {
+        var block = new MeshInstance3D { MaterialOverride = Shape, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        void Box(Vector3 size, Vector3 middle) => (block.Mesh, block.Position) = (new BoxMesh { Size = size }, middle with { Y = size.Y / 2 });
+        if (((Furniture?)piece).WardrobeSide() is { } side)
+            Box(side.dx == 0 ? new(0.9f, 0.89f, 0.4f) : new(0.4f, 0.89f, 0.9f), new Vector3(side.dx, 0, side.dy) * 0.44f);
+        else if (piece == Furniture.Table)
+            Box(new(MazeMesh.TableWidth, MazeMesh.TableHeight, MazeMesh.TableWidth), Vector3.Zero);
+        else if (piece == Furniture.Altar)
+            Box(new(0.92f, 0.46f, 0.76f), Vector3.Zero);
+        else if (piece == Furniture.Books)
+            (block.Mesh, block.Position) = (new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.5f, Height = 0.55f }, new Vector3(0, 0.275f, 0));
+        return block;
+    }
+
+    /// <summary>
+    /// A side as seen on the screen (0 = up, then clockwise) as a side of the maze, whichever way it is turned.
+    /// </summary>
+    public int Side(int seen) => Mathf.PosMod(seen - Mathf.RoundToInt(yaw / (Mathf.Pi / 2)), 4);
 }

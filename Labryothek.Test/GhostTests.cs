@@ -257,7 +257,7 @@ namespace Labryothek.Test
         public void HidingSpots_AreDeadEnds()
         {
             var game = CreateGame(CorridorWithNook);
-            CollectionAssert.AreEquivalent(new[] { (6, 1) }, game.HidingSpots.ToArray());
+            CollectionAssert.AreEquivalent(new[] { (6, 1) }, game.HidingSpots.Keys.ToArray());
 
             Assert.IsFalse(game.TryHide(), "not in the dead end");
             game.MovePlayerTo(6, 1);

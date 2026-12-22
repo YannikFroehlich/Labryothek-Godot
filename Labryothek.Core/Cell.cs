@@ -22,6 +22,19 @@ namespace Labryothek.Core
             set => keyColor = Enum.IsDefined(value) ? value : KeyColor.Gold;
         }
 
-        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor };
+        private Furniture? furniture;
+
+        /// <summary>
+        /// What stands on a path cell. Null = nobody said so: if that is the case everywhere in a map (generated ones, older files), the
+        /// game furnishes it by itself. As soon as one cell has a value, even <see cref="Core.Furniture.None"/>, only what the cells say stands there.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Furniture? Furniture
+        {
+            get => furniture;
+            set => furniture = value is { } one && !Enum.IsDefined(one) ? Core.Furniture.None : value;
+        }
+
+        public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture };
     }
 }
