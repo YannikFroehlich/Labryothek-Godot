@@ -10,7 +10,7 @@ public partial class Main
 {
     private const float BurnSeconds = 120, WeakSeconds = 30; // how long it burns; how long before the end it gets weaker
     private const float LighterCells = 40, LighterReach = 0.85f; // cells per lighter; how close the player has to be
-    private const float RelightSeconds = 2.6f, SparkAt = 1.85f, DarkAmbient = 0.6f, Ambient = 0.05f, Ember = 0.09f;
+    private const float RelightSeconds = 2.6f, SparkAt = 1.85f, DarkAmbient = 0.85f, Ambient = 0.05f, Ember = 0.09f;
 
     private float fuel = BurnSeconds; // seconds left
     private float eyes;               // 0..1: used to the dark

@@ -53,7 +53,10 @@ Every key and controller button can be changed in the settings.
   menu; looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
   `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
   `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
-- The picture looks filmed (`lens.gdshader`): grain, darker corners, calmer colours and a smear while the view turns; standing still, the head
+- The mood (`Mood.cs`): cold mist creeps over the floor (`mist.gdshader`, off with the fog), dust hangs in the air and glitters in torch light and moonlight (`dust.gdshader`),
+  a weak fire burns redder, halls echo and a wardrobe muffles everything. Close to the ghost it gets cold: the colours leave, and when it has seen you ink runs in from the edges and beats with your heart.
+- The torch has weight: it swings with the steps, comes after when the view turns, and gives way to walls in good time.
+- The picture looks filmed (`lens.gdshader`): cold shadows and amber lights, light that bleeds red, soft dark corners, grain and a smear while the view turns; standing still, the head
   still moves a little. Settings: Video > Film look and Motion blur, Game > Head movement.
   Its sounds are made by `python tools/make_ghost_sounds.py Labryothek/Sounds`.
 - (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. The frame rate is shown on a small plate (`FrameRate.cs`), if switched on. Upscaling (`fsr`): off, FSR 1 (fast, used by low) or FSR 2 (better, smooths the edges itself), with the render scale. Low is meant for laptops without a graphics card of their own.
@@ -84,7 +87,7 @@ Every key and controller button can be changed in the settings.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
-  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
