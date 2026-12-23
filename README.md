@@ -5,7 +5,8 @@ doors, keep your torch burning, and hide from the archivist who has been reading
 
 ## Play
 
-Download `Labryothek.exe` from the latest release and start it. Nothing has to be installed.
+Download `Labryothek-Setup.exe` from the [latest release](https://github.com/YannikFroehlich/Labryothek-Godot/releases/latest): it installs the game for the current user, without admin rights.
+Or take `Labryothek.exe` and just start it.
 
 | Key | |
 |---|---|
@@ -19,6 +20,11 @@ Download `Labryothek.exe` from the latest release and start it. Nothing has to b
 Every key and controller button can be changed in the settings.
 
 The first start asks for language, brightness, graphics and the volumes, then offers a short tutorial (later under **Tutorial** in the main menu).
+
+## Credits
+
+- Key in the lock: [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin (BigSoundBank), CC0.
+- Footsteps: three recordings from the first version of the game; their author is not known any more. If they are yours, please open an issue.
 
 ## Folders
 
