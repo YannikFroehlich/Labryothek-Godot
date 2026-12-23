@@ -37,7 +37,7 @@ Every key and controller button can be changed in the settings.
   (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
 - Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, and on the outermost walls
-  tall windows the moon shines through (a real light with shadows, so the panes lie on the floor). Beside stairs there is panelling with a handrail.
+  tall windows the moon shines through (a real light with shadows, so the panes lie on the floor). The view outside (`window.gdshader`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.

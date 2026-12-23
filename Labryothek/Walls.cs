@@ -82,7 +82,8 @@ public partial class MazeMesh
         bool Shown(string name)
         {
             if (low)
-                Sights.TryAdd(name, at);
+                if (!Sights.TryGetValue(name, out var other) || at.Origin.Y > other.Origin.Y + 0.1f) // the highest one
+                    Sights[name] = at;
             return true;
         }
     }

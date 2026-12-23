@@ -1541,6 +1541,19 @@ public partial class Main
                     await Wait(0.4f);
                     await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}{(aside > 0 ? "_aside" : "")}");
                 }
+                if (kind == "window") // close to the pane, from the left and from the right
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        Vector3 from = at * new Vector3(0.5f + side * 0.22f, 0, 0.3f), to = at * new Vector3(0.5f, 0, -0.25f);
+                        (x, z, yaw, pitch) = (from.X, from.Z, Mathf.Atan2(to.X - from.X, from.Z - to.Z), 0.02f);
+                        await Wait(0.3f);
+                        await Shot($"wall_{(own == 2 ? "tower_" : "")}window_close{(side < 0 ? "_left" : "_right")}");
+                        ulong start = Time.GetTicksUsec();
+                        int frames = 0;
+                        for (; Time.GetTicksUsec() < start + 2_000_000; frames++)
+                            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        GD.Print($"close to a window: {frames / 2} FPS");
+                    }
                 // From farther away, where the place allows it
                 var far = new[] { new Vector3(-1.4f, 0, 0.5f), new Vector3(2.4f, 0, 0.5f), new Vector3(0.5f, 0, 2.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(1.5f, 0, 0.5f) }.Select(p => at * p)
                     .FirstOrDefault(p => Enumerable.Range(0, 11).All(i => front.Lerp(p, i / 10f) is var on && Walkable(on.X, on.Z)), front);
