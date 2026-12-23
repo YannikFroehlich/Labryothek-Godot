@@ -38,6 +38,12 @@ public partial class PlayerFigure : Figure
     public float TorchSlip => (GetChild<Node3D>(0).Transform * (skeleton.GetBoneGlobalPose(right.Hand) * right.Grip)).DistanceTo(torch.Transform * new Vector3(0, TorchGrip, 0));
     private const float TorchGrip = 0.165f, TorchFire = 0.57f; // on the stick, from its lower end
     private readonly Node3D torch;
+
+    /// <summary>
+    /// Where the torch is held, in the world. For the checks.
+    /// </summary>
+    public Vector3 TorchAt => Transform * torch.Position;
+    private Vector3 pulled; // towards the shoulder
     public const float TorchLength = (TorchFire - TorchGrip) * Size; // from the fist to the fire
     private readonly ShaderMaterial fire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
     private readonly CpuParticles3D sparks = new()
@@ -194,7 +200,9 @@ public partial class PlayerFigure : Figure
         // Never farther away than the arm is long: looking down or crouching the shoulder is behind the eyes
         Vector3 shoulder = GetChild<Node3D>(0).Transform * skeleton.GetBoneGlobalPose(right.Upper).Origin, hold = torch.Transform * new Vector3(0, TorchGrip, 0);
         float arm = (right.ToElbow.Length() + right.ToWrist.Length() * 1.12f) * Size;
-        torch.Position += (shoulder - hold).LimitLength(Math.Max(0, shoulder.DistanceTo(hold) - arm));
+        // softly, so the shoulder does not tug at it with every step; the arm stretches for the rest
+        pulled = pulled.Lerp((shoulder - hold).LimitLength(Math.Max(0, shoulder.DistanceTo(hold) - arm)), 1 - Mathf.Exp(-9 * dt));
+        torch.Position += pulled;
         Grip(right, torch.Transform * new Vector3(0, TorchGrip, 0), new Vector3(-0.35f, 0, -1).Lerp(new Vector3(-0.8f, -0.5f, -0.2f), Crawl.Much), stick, 1.25f, 1);
         if (Crawl.Much > 0.01f && eyes is { } from)
             Grip(left, CrawlHand(true, Crawl.Round, from), new Vector3(0.12f, -0.12f, -1), new Vector3(1, 0, 0), 0.12f, Crawl.Much); // flat on the floor

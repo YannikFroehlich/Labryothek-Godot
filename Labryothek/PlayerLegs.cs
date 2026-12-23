@@ -27,7 +27,7 @@ public partial class PlayerFigure
         public Vector3 Hip, ToKnee, ToAnkle, Rest; // of the model at rest
         public float ToToe, Side, Round;
         public Vector2 At, From;                   // on the floor of the maze
-        public float Yaw, FromYaw, Height, FromHeight, Pitch, Since, Settling, Last;
+        public float Yaw, FromYaw, Height, FromHeight, Pitch, Since, Settling, Last, Swung; // Swung: 0..1 on its way through the air
         public bool Up, Walks;
     }
 
@@ -90,7 +90,7 @@ public partial class PlayerFigure
                     Rise();
                 if (foot.Up)
                 {
-                    float t = Mathf.Clamp((p - foot.Since) / Math.Max(1 - foot.Since, 0.05f), 0, 1);
+                    float t = foot.Swung = Mathf.Clamp((p - foot.Since) / Math.Max(1 - foot.Since, 0.05f), 0, 1);
                     foot.At = foot.From.Lerp(landing, 0.75f * Mathf.SmoothStep(0, 1, t) + 0.25f * t);
                     foot.Yaw = Mathf.LerpAngle(foot.FromYaw, way, t);
                     foot.Height = foot.FromHeight * (1 - t) + gait.Lift * Mathf.Sin(Mathf.Pi * Mathf.Pow(t, 0.85f));
@@ -114,7 +114,7 @@ public partial class PlayerFigure
                 if (foot.Up)
                 {
                     foot.Settling = Math.Min(1, foot.Settling + dt / 0.24f);
-                    float t = Mathf.SmoothStep(0, 1, foot.Settling);
+                    float t = foot.Swung = Mathf.SmoothStep(0, 1, foot.Settling);
                     (foot.At, foot.Yaw) = (foot.From.Lerp(home, t), Mathf.LerpAngle(foot.FromYaw, way, t));
                     foot.Height = foot.FromHeight * (1 - t) + 0.025f * Mathf.Sin(Mathf.Pi * t);
                     foot.Up = foot.Settling < 1;
@@ -144,11 +144,12 @@ public partial class PlayerFigure
         Vector3 Hip(Foot foot) => skeleton.GetBoneGlobalPose(foot.Thigh).Origin;
         float drop = 0;
         foreach (var (foot, goal) in feet.Zip(goals))
-            if (!foot.Up)
             {
+                // A foot that just left the floor or is about to come down counts in part, or the whole body would drop from one frame to the next
+                float counts = foot.Up ? Math.Max(1 - Mathf.SmoothStep(0, 0.35f, foot.Swung), Mathf.SmoothStep(0.65f, 1, foot.Swung)) : 1;
                 var way = Hip(foot) - goal.ankle;
                 float far = (foot.ToKnee.Length() + foot.ToAnkle.Length()) * 0.997f, aside = way.X * way.X + way.Z * way.Z;
-                drop = Math.Max(drop, way.Y - Mathf.Sqrt(Math.Max(0, far * far - aside)));
+                drop = Math.Max(drop, counts * (way.Y - Mathf.Sqrt(Math.Max(0, far * far - aside))));
             }
         skeleton.SetBonePosePosition(hips, skeleton.GetBonePosePosition(hips) + Vector3.Down * Math.Min(drop, 0.3f));
 
