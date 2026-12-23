@@ -63,6 +63,23 @@ public partial class Decor : Node3D
             flames.Add(Put(flame, foot + Vector3.Up * (height + 0.006f)));
             flames[^1].CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         }
+        Light(light, reach, flames);
+    }
+
+    private readonly QuadMesh blaze = new() { Size = new Vector2(0.13f, 0.27f), CenterOffset = new Vector3(0, 0.135f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
+
+    /// <summary>
+    /// The fire of a torch on a wall. It flickers like the candles.
+    /// </summary>
+    public void Fire(Vector3 at, Vector3 light, float reach)
+    {
+        var fire = new MeshInstance3D { Mesh = blaze, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(fire);
+        Light(light, reach, new() { fire });
+    }
+
+    private void Light(Vector3 light, float reach, List<MeshInstance3D> flames)
+    {
         var lamp = new OmniLight3D
         {
             Position = light, LightColor = new Color(1, 0.7f, 0.4f), OmniRange = reach, OmniAttenuation = 1.1f,
@@ -70,6 +87,58 @@ public partial class Decor : Node3D
         };
         AddChild(lamp);
         candles.Add((lamp, flames, candles.Count * 17.3f));
+    }
+
+    // ---- Moonlight ----
+
+    private const float MoonSpace = 2.5f;
+    private readonly List<Vector3> moons = new();
+
+    public bool RoomForMoon(Vector3 at) => moons.All(m => m.DistanceTo(at) > MoonSpace);
+
+    /// <summary>
+    /// The moon shines through a window: from far outside, steeply down, so its panes lie on the floor as a pattern of light and shadow.
+    /// </summary>
+    /// <param name="window">Its middle, with z pointing into the room.</param>
+    /// <param name="fall">How far the floor lies below the window.</param>
+    public void Moon(Transform3D window, float fall)
+    {
+        const float steep = 1.45f, back = 1.8f; // down per cell into the room; how far outside it hangs
+        moons.Add(window.Origin);
+        Vector3 from = window * new Vector3(0, back * steep, -back), way = window.Basis * new Vector3(0, -steep, 1).Normalized();
+        AddChild(new SpotLight3D
+        {
+            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 14, LightVolumetricFogEnergy = 1,
+            SpotRange = (back + fall / steep) * Mathf.Sqrt(1 + steep * steep) + 1.2f, SpotAngle = 13, SpotAngleAttenuation = 0.2f, SpotAttenuation = 0.3f, ShadowEnabled = true, ShadowBlur = 0.6f, ShadowBias = 0.02f,
+            DistanceFadeEnabled = true, DistanceFadeBegin = Seen + 3, DistanceFadeLength = 3, DistanceFadeShadow = Seen
+        });
+        AddChild(new OmniLight3D // what the floor and the glass throw back
+        {
+            Position = window * new Vector3(0, -0.2f, 0.35f), LightColor = new Color(0.45f, 0.6f, 1), LightEnergy = 0.35f, OmniRange = 1.6f, LightVolumetricFogEnergy = 0.3f,
+            DistanceFadeEnabled = true, DistanceFadeBegin = Seen, DistanceFadeLength = 3
+        });
+    }
+
+    // ---- Leaves and scrolls ----
+
+    private readonly List<(Transform3D place, float own)> leaves = new(), scrolls = new();
+
+    public void Leaf(Transform3D place, float own) => leaves.Add((place, own));
+
+    /// <param name="place">Its middle; y runs along it and is as long as it is, x and z are its thickness.</param>
+    public void Scroll(Transform3D place, float own) => scrolls.Add((place, own));
+
+    private void Many(List<(Transform3D place, float own)> all, Mesh mesh)
+    {
+        if (all.Count == 0)
+            return;
+        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, InstanceCount = all.Count, Mesh = mesh };
+        for (int i = 0; i < all.Count; i++)
+        {
+            many.SetInstanceTransform(i, all[i].place);
+            many.SetInstanceCustomData(i, new Color(all[i].own, 0, 0));
+        }
+        AddChild(new MultiMeshInstance3D { Multimesh = many, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
     // ---- Cobwebs ----
@@ -131,21 +200,13 @@ public partial class Decor : Node3D
         foreach (var thud in thuds)
             AddChild(thud);
 
-        var many = new MultiMesh
+        Many(webs, new PlaneMesh
         {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, InstanceCount = webs.Count,
-            Mesh = new PlaneMesh
-            {
-                Size = Vector2.One, Orientation = PlaneMesh.OrientationEnum.Z, CenterOffset = new Vector3(0.5f, 0.5f, 0), SubdivideWidth = 6, SubdivideDepth = 6,
-                Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://cobweb.gdshader") }
-            }
-        };
-        for (int i = 0; i < webs.Count; i++)
-        {
-            many.SetInstanceTransform(i, webs[i].place);
-            many.SetInstanceCustomData(i, new Color(webs[i].own, 0, 0));
-        }
-        AddChild(new MultiMeshInstance3D { Multimesh = many, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            Size = Vector2.One, Orientation = PlaneMesh.OrientationEnum.Z, CenterOffset = new Vector3(0.5f, 0.5f, 0), SubdivideWidth = 6, SubdivideDepth = 6,
+            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://cobweb.gdshader") }
+        });
+        Many(leaves, new QuadMesh { Size = Vector2.One, CenterOffset = new Vector3(0, 0.5f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://leaf.gdshader") } });
+        Many(scrolls, new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1, RadialSegments = 14, Rings = 1, Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://scroll.gdshader") } });
     }
 
     /// <summary>

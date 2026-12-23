@@ -216,6 +216,7 @@ public partial class Main
     private async Task CheckNotice()
     {
         NewMaze(test: MazeGenerator.Generate(11, new Random(8), locks: 1, halls: 1));
+        options["fps"] = 1;
         game.Ghost = null;
         await Wait(0.8f);
         Expect(notice.Text == "Find the golden book", $"says what to do: {notice.Text}");
@@ -354,6 +355,25 @@ public partial class Main
         await Look("loft_from_below", below.X + 0.5f, below.Y + 0.5f, book.X, book.Y, 0.4f);
         var loft = game.Map.First(c => c.Level == 4 && c.Type == CellType.Path);
         await Look("loft", loft.X + 0.5f, loft.Y + 0.5f, below.X, below.Y, -0.4f);
+        for (int seed = 0; maze.Couches.Count == 0 && seed < 20; seed++) // not every tower has one
+            NewMaze(test: Tower.Generate(4, 4, 2, new Random(seed)));
+        game.Ghost = null;
+        figure.Visible = false;
+        var ((couchX, couchY), couch) = maze.Couches.First();
+        var back = ((Furniture?)game.Furniture[(couchX, couchY)]).CouchSide()!.Value;
+        Vector2 seat = couch.GetCenter(), front = new(-back.dx, -back.dy);
+        (x, z, ground) = (couchX + 0.5f + front.X * 0.35f, couchY + 0.5f + front.Y * 0.35f, FloorAt(couchX + 0.5f, couchY + 0.5f)); // for Free
+        var (aside, far) = new[] { -1, 1 }.Select(s => new Vector2(-front.Y, front.X) * s).SelectMany(s => new[] { (s, 1f), (s * 0.4f, 1.5f), (s * 0, 1.2f) }).MaxBy(p => Free(seat.X + p.Item1.X + front.X * p.Item2, seat.Y + p.Item1.Y + front.Y * p.Item2) ? p.Item1.Length() + p.Item2 : 0);
+        await Look("couch", seat.X + aside.X + front.X * far, seat.Y + aside.Y + front.Y * far, seat.X, seat.Y, -0.45f);
+        await Look("couch_near", couchX + 0.5f + front.X * 0.35f, couchY + 0.5f + front.Y * 0.35f, seat.X, seat.Y, -0.8f);
+        yaw = Mathf.Atan2(-front.X, front.Y);
+        for (int i = 0; i < 60; i++)
+            Move(1, 0, true, 0.02f);
+        Expect(!couch.HasPoint(new Vector2(x, z)) && new Vector2(x, z).DistanceTo(seat) < 0.75f, $"stops in front of the couch, {new Vector2(x, z).DistanceTo(seat):0.00} from its middle");
+        options["own"] = 2;
+        NewMaze();
+        game.Ghost = null;
+        figure.Visible = false;
         var top = game.Map.Where(c => c.Floor == 3 && c.Level == 3 && c.Type != CellType.Wall).MinBy(c => new Vector2(c.X + 0.5f - middle, c.Y + 0.5f - middle).Length())!;
         foreach (int preset in new[] { 0, 2, 3 })
         {
@@ -382,8 +402,136 @@ public partial class Main
         await Wait(0.2f);
     }
 
+    /// <summary>
+    /// Draws a maze with three floors with the mouse, walks through it, saves and loads it, and puts a tower into the level builder.
+    /// </summary>
+    private async Task CheckFloors()
+    {
+        async Task Draw((int x, int y) from, (int x, int y) to, MouseButton with = MouseButton.Left)
+        {
+            var a = editor.Middle(from.x, from.y);
+            var view = GetViewport();
+            view.PushInput(new InputEventMouseButton { ButtonIndex = with, Pressed = true, Position = a, GlobalPosition = a }, true);
+            for (var at = from; at != to;) // from cell to cell: they are not equally high
+            {
+                at = (at.x + Math.Sign(to.x - at.x), at.y + Math.Sign(to.y - at.y));
+                var b = editor.Middle(at.x, at.y);
+                view.PushInput(new InputEventMouseMotion { Position = b, GlobalPosition = b, Relative = b - a, ButtonMask = with == MouseButton.Left ? MouseButtonMask.Left : MouseButtonMask.Right }, true);
+                a = b;
+            }
+            view.PushInput(new InputEventMouseButton { ButtonIndex = with, Pressed = false, Position = a, GlobalPosition = a }, true);
+            await Wait(0.1f);
+        }
+        Button Named(string text) => editor.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == text);
+        Cell At(int cx, int cy) => editor.Maze.First(c => (c.X, c.Y) == (cx, cy));
+        bool Ready() => !Named("Save").Disabled;
+
+        ShowMainMenu();
+        await Wait(0.3f);
+        await Click("Level Builder");
+        ((HSlider)editor.FindChildren("*", "HSlider", true, false)[0]).Value = 9;
+        await Click("Empty");
+        await Press(Key.Key3);
+        await Draw((1, 9), (1, 9));
+        await Press(Key.T);
+        await Draw((1, 7), (1, 7)); // R was not pressed: up on the map
+        Expect(Enumerable.Range(0, 3).All(i => At(1, 7 - i).Stairs == (0, i)) && At(1, 8).Type == CellType.Path && At(1, 4) is { Type: CellType.Path, Level: 1 }, "stairs with both their ends");
+        await Press(Key.Pageup);
+        await Press(Key.Key2);
+        await Draw((1, 4), (1, 1));
+        await Draw((1, 1), (3, 1));
+        Expect(At(1, 1).Level == 1 && At(3, 1).Level == 1, "the way goes on upstairs");
+        await Press(Key.T);
+        await Press(Key.R);
+        editor.View.Point((4, 1), CellType.Path, KeyColor.Gold, facing: 1, stairs: true);
+        await Wait(0.2f);
+        await Shot("floors_ramp");
+        await Draw((4, 1), (4, 1));
+        Expect(At(4, 1).Stairs == (1, 0) && At(4, 1).Level == 1 && At(7, 1).Level == 2, "stairs from the second to the third floor");
+        await Draw((8, 1), (8, 1));
+        Expect(At(8, 1).Type == CellType.Wall, "no stairs over the edge");
+        await Press(Key.Pageup);
+        await Press(Key.Key2);
+        await Draw((8, 1), (9, 1));
+        await Draw((9, 1), (9, 4));
+        await Draw((8, 4), (3, 4)); // a gallery around a hall
+        await Press(Key.Pagedown);
+        await Press(Key.Pagedown);
+        for (int row = 5; row < 10; row++)
+            await Draw((3, row), (8, row));
+        await Draw((2, 9), (2, 9));
+        await Press(Key.Key7);
+        await Draw((5, 7), (5, 7));
+        Expect(At(5, 7) is { Level: 0, Furniture: Furniture.Table, Top: 3 }, "a hall that goes up to the gallery");
+        Expect(!Ready(), "no target yet");
+        await Press(Key.Key4);
+        await Draw((3, 4), (3, 4));
+        Expect(Ready() && At(3, 4) is { Level: 2, Type: CellType.End }, "the target upstairs: playable");
+        await Wait(0.3f);
+        await Shot("floors_model");
+        editor.View.Turn(0.6f, 0.4f); // steep, or a high wall hides the next one
+        var wrong = editor.Maze.Where(c => c.Type == CellType.Wall && editor.View.Pick(editor.Middle(c.X, c.Y), editor.View.Heights) != (c.X, c.Y)).Select(c => (c.X, c.Y)).ToList();
+        Expect(wrong.Count == 0, $"the mouse finds every wall, however high, not {string.Join(" ", wrong)}");
+        editor.View.Turn(0, -0.75f);
+        await Wait(0.2f);
+        await Shot("floors_turned");
+        editor.View.Centre();
+        await Draw((1, 1), (1, 1));
+        await Press(Key.Z, ctrl: true);
+        await Draw((1, 6), (1, 6), MouseButton.Right);
+        Expect(Enumerable.Range(0, 3).All(i => At(1, 7 - i).Stairs == null) && !Ready(), "the right button takes the whole stairs");
+        await Press(Key.Z, ctrl: true);
+        Expect(Ready(), "undo brings them back");
+
+        string file = Path.Combine(Editor.Folder, "Etagen.json");
+        Directory.CreateDirectory(Editor.Folder);
+        editor.SaveTo(file);
+        editor.LoadFrom(file);
+        Expect(Ready() && At(5, 7).Top == 3 && At(4, 1).Stairs == (1, 0), "saved and loaded with its floors");
+        await Click("Play this maze");
+        game.Ghost = null;
+        figure!.Visible = false;
+        Expect(floors && !InMenu, "it runs");
+        ShowHint(true);
+        var levels = new HashSet<int>();
+        for (int i = 0; i < 3000 && wonTime < 0; i++)
+        {
+            var next = hintWay![0];
+            yaw = Mathf.Atan2(next.X + 0.5f - x, z - next.Y - 0.5f);
+            Move(1, 0, true, 0.02f);
+            if (levels.Add(cells[(game.Player.X, game.Player.Y)].Level))
+            {
+                await Wait(0.3f);
+                await Shot($"floors_level{levels.Count}");
+            }
+        }
+        Expect(wonTime >= 0 && levels.SetEquals(new[] { 0, 1, 2 }), $"walks over all floors to the book, came to {string.Join(" ", levels)}");
+        wonTime = -1;
+        goal.Visible = false;
+        (x, z, yaw, pitch) = (5.5f, 4.5f, Mathf.Pi, -0.5f);
+        game.MovePlayerTo(5, 4);
+        await Wait(0.4f);
+        await Shot("floors_gallery");
+        (x, z, yaw, pitch) = (8.4f, 9.4f, -0.75f, 0.3f);
+        game.MovePlayerTo(8, 9);
+        await Wait(0.4f);
+        await Shot("floors_hall");
+
+        ShowMainMenu();
+        await Wait(0.2f);
+        await Click("Level Builder");
+        ((HSlider)editor.FindChildren("*", "HSlider", true, false)[0]).Value = 21;
+        await Click("Tower");
+        Expect(Ready() && editor.Maze.Max(c => c.Level) == 4 && editor.Maze.Max(c => c.X) == 22, "a tower to build on");
+        await Wait(0.5f);
+        await Shot("floors_tower");
+        GD.Print($"model of a tower built in {editor.View.LastBuild} ms");
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -725,7 +873,7 @@ public partial class Main
         foreach (string part in new[] { "minimap", "clock", "help" })
             options[part] = 0;
         await Wait(0.1f);
-        Expect(!minimap.Visible && !clock.Visible && !help.Visible && status.Text == "", "nothing on the screen");
+        Expect(!minimap.Visible && !clock.Visible && !help.Visible && !frameRate.Visible, "nothing on the screen");
 
         // Defaults again, and kept over a restart
         await Press(Godot.Key.Escape);
@@ -864,6 +1012,10 @@ public partial class Main
         await Take("table", Cell(CellType.Path, piece: Furniture.Table), 0.5f, 0.5f);
         await Take("altar", Cell(CellType.Path, piece: Furniture.Altar), 0.5f, 0.5f);
         await Take("books", Cell(CellType.Path, piece: Furniture.Books), 0.5f, 0.5f);
+        var steps = (from part in Enumerable.Range(0, 3) select new Cell { X = part, Y = 1, Type = CellType.Path, Stairs = (1, part), Furniture = Furniture.None }).ToList();
+        var flight = new Node3D { Position = new Vector3(-1.5f, 0, -1.5f) };
+        _ = new MazeMesh(GameLogic.Unchecked(steps), steps.ToDictionary(c => (c.X, c.Y)), flight, (0, 0));
+        await Take("stairs", flight, 0.6f, 0.35f);
         await Take("wardrobe", Cell(CellType.Path, piece: Furniture.WardrobeUp), 0.5f, 0.35f);
         GetTree().Quit();
     }
@@ -943,7 +1095,7 @@ public partial class Main
         await Wait(0.2f);
         editor.View.Point((3, 3), CellType.Door, KeyColor.Purple);
         await Shot("editor_turned");
-        var wrong = from cy in Enumerable.Range(1, 5) from cx in Enumerable.Range(1, 5) where editor.View.Walls.Contains((cx, cy)) && editor.View.Pick(editor.Middle(cx, cy), editor.View.Walls) != (cx, cy) select (cx, cy);
+        var wrong = from cy in Enumerable.Range(1, 5) from cx in Enumerable.Range(1, 5) where editor.View.Walls.Contains((cx, cy)) && editor.View.Pick(editor.Middle(cx, cy), editor.View.Heights) != (cx, cy) select (cx, cy);
         Expect(!wrong.Any(), "the mouse finds the walls");
         var stood = new HashSet<(int x, int y)>(editor.View.Walls);
         await Press(Key.Key2);
@@ -1363,10 +1515,67 @@ public partial class Main
     }
 
     /// <summary>
+    /// One wall of every kind, in a maze and in a tower: from straight ahead and along the wall.
+    /// </summary>
+    private async Task CheckWalls()
+    {
+        var kinds = new HashSet<string>();
+        foreach (int own in new[] { 0, 2 })
+        {
+            (options["own"], options["difficulty"]) = (own, 2);
+            NewMaze();
+            game.Ghost = null;
+            figure!.Visible = false;
+            foreach (var (kind, at) in maze.Sights)
+            {
+                kinds.Add(kind);
+                if (own == 2 && kind is not ("window" or "ivy" or "torch"))
+                    continue;
+                Vector3 front = at * new Vector3(0.5f, 0, 0.62f), wall = at * new Vector3(0.5f, 0, 0);
+                game.MovePlayerTo((int)front.X, (int)front.Z);
+                foreach (float aside in new[] { 0, 0.75f })
+                {
+                    (x, z) = (front.X + at.Basis.X.X * 0.15f * Mathf.Sign(aside), front.Z + at.Basis.X.Z * 0.15f * Mathf.Sign(aside));
+                    (yaw, pitch) = (Mathf.Atan2(wall.X - front.X, front.Z - wall.Z) - aside, kind == "window" && aside > 0 ? -0.45f : 0);
+                    notice.Stop();
+                    await Wait(0.4f);
+                    await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}{(aside > 0 ? "_aside" : "")}");
+                }
+                if (kind == "window") // close to the pane, from the left and from the right
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        Vector3 from = at * new Vector3(0.5f + side * 0.22f, 0, 0.3f), to = at * new Vector3(0.5f, 0, -0.25f);
+                        (x, z, yaw, pitch) = (from.X, from.Z, Mathf.Atan2(to.X - from.X, from.Z - to.Z), 0.02f);
+                        await Wait(0.3f);
+                        await Shot($"wall_{(own == 2 ? "tower_" : "")}window_close{(side < 0 ? "_left" : "_right")}");
+                        ulong start = Time.GetTicksUsec();
+                        int frames = 0;
+                        for (; Time.GetTicksUsec() < start + 2_000_000; frames++)
+                            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        GD.Print($"close to a window: {frames / 2} FPS");
+                    }
+                // From farther away, where the place allows it
+                var far = new[] { new Vector3(-1.4f, 0, 0.5f), new Vector3(2.4f, 0, 0.5f), new Vector3(0.5f, 0, 2.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(1.5f, 0, 0.5f) }.Select(p => at * p)
+                    .FirstOrDefault(p => Enumerable.Range(0, 11).All(i => front.Lerp(p, i / 10f) is var on && Walkable(on.X, on.Z)), front);
+                (x, z) = (far.X, far.Z);
+                (yaw, pitch) = (Mathf.Atan2(front.X - x, z - front.Z), kind == "window" ? -0.3f : 0);
+                await Wait(0.4f);
+                await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}_far");
+            }
+        }
+        Expect(new[] { "window", "torch", "ivy", "crack", "tapestry", "charts", "broken" }.All(kinds.Contains), $"every kind of wall: {string.Join(", ", kinds)}");
+        (options["own"], options["difficulty"]) = (0, 1);
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
+    /// <summary>
     /// Candles, cobwebs and a book that falls: it leaves the shelf, tumbles and lies flat on the floor of the corridor.
     /// </summary>
     private async Task CheckDecor()
     {
+        NewMaze(test: MazeGenerator.Generate(21, new Random(8), locks: 1, halls: 3)); // large enough for candles on the floor, which are rare
+        await Wait(0.3f);
         var ghost = game.Ghost;
         game.Ghost = null;
         var before = (x, z, yaw, pitch);
@@ -1404,6 +1613,8 @@ public partial class Main
                $"it lies flat on the floor, at {middle}, thickness up {lies.Basis.X.Normalized().Y:0.00}");
         (x, z, yaw, pitch) = before;
         game.Ghost = ghost;
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
     }
 
     /// <summary>

@@ -53,22 +53,29 @@ namespace Labryothek.Core
         [JsonIgnore]
         public Cell? Before { get; set; }
 
-        // ---- Height: only in towers (see Tower), which are never saved ----
+        // ---- Height: in towers (see Tower) and in mazes drawn with several floors ----
 
         /// <summary>
         /// How high a level is, in cells. A corridor is one level high.
         /// </summary>
         public const int LevelHeight = 2;
         public const int StairCells = 3; // from one level to the next
+        public const int MaxLevel = 4;
+
+        private int level, floor;
 
         /// <summary>
         /// The level the floor of this cell lies on; for stairs the one they begin on.
         /// </summary>
-        [JsonIgnore]
-        public int Level { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Level
+        {
+            get => level;
+            set => level = Math.Clamp(value, 0, MaxLevel);
+        }
 
         /// <summary>
-        /// The level its ceiling lies on; 0 = as usual, see <see cref="GameLogic.TopOf"/>.
+        /// The level its ceiling lies on; 0 = as usual, see <see cref="GameLogic.TopOf"/>. Not saved: <see cref="LevelBuilder"/> works it out.
         /// </summary>
         [JsonIgnore]
         public int Top { get; set; }
@@ -76,14 +83,28 @@ namespace Labryothek.Core
         /// <summary>
         /// The floor of the tower it counts to, from 0. A loft is part of the floor below it.
         /// </summary>
-        [JsonIgnore]
-        public int Floor { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Floor
+        {
+            get => floor;
+            set => floor = Math.Clamp(value, 0, MaxLevel);
+        }
 
         /// <summary>
         /// The way up (0 = up on the map, then clockwise) and which part of the stairs this is, from 0.
         /// </summary>
         [JsonIgnore]
         public (int Way, int Part)? Stairs { get; set; }
+
+        /// <summary>
+        /// The same as one number, for the map file.
+        /// </summary>
+        [JsonPropertyName("Stairs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? StairsInFile
+        {
+            get => Stairs is { } stairs ? stairs.Way * StairCells + stairs.Part : null;
+            set => Stairs = value is >= 0 and < 4 * StairCells ? (value.Value / StairCells, value.Value % StairCells) : null;
+        }
 
         /// <summary>
         /// How high the floor is at this place, in cells.
@@ -105,6 +126,8 @@ namespace Labryothek.Core
             return Type != CellType.Wall && next.Type != CellType.Wall && EdgeTo(dx, dy) is { } edge && edge == next.EdgeTo(-dx, -dy);
         }
 
+        internal bool Joins((int, int) next, Dictionary<(int, int), Cell> cells) => cells.TryGetValue(next, out var cell) && Joins(cell);
+
         /// <summary>
         /// The height of the floor at one edge, in parts of stairs; null at the sides of stairs.
         /// </summary>
@@ -120,7 +143,7 @@ namespace Labryothek.Core
         /// Bare wall or floor.
         /// </summary>
         [JsonIgnore]
-        public bool Plain => Type == CellType.Wall || (Type == CellType.Path && Furniture is null or Core.Furniture.None);
+        public bool Plain => Type == CellType.Wall || (Type == CellType.Path && Stairs == null && Furniture is null or Core.Furniture.None);
 
         public Cell Copy() => new Cell { X = X, Y = Y, Type = Type, KeyColor = KeyColor, Furniture = Furniture, Facing = Facing, Before = Before, Level = Level, Top = Top, Floor = Floor, Stairs = Stairs };
     }

@@ -24,8 +24,10 @@ public partial class Editor : Control
         ("Start", CellType.Start, Furniture.None, "Where the player starts."), ("Target", CellType.End, Furniture.None, "The golden book. Only one."),
         ("Key", CellType.Key, Furniture.None, "Opens all doors of its colour."), ("Door", CellType.Door, Furniture.None, "Opens with the key of its colour."),
         ("Table", CellType.Path, Furniture.Table, "To hide under. Needs a room of 3 x 3 or more."), ("Altar", CellType.Path, Furniture.Altar, "Makes its room a stone chamber. Needs 3 x 3 or more."),
-        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in, against a wall.")
+        ("Books", CellType.Path, Furniture.Books, "A heap of books. Needs a room of 3 x 3 or more."), ("Wardrobe", CellType.Path, Furniture.WardrobeUp, "To hide in, against a wall."),
+        ("Stairs", CellType.Path, Furniture.None, "Three cells up to the next floor. R turns them.")
     };
+    private const int StairsTool = 10;
 
     public event Action<List<Cell>>? Play;
     public event Action? Leave;
@@ -46,10 +48,12 @@ public partial class Editor : Control
     private readonly HBoxContainer colorRow = new();
     private readonly Label hint = new() { VerticalAlignment = VerticalAlignment.Center };
     private KeyColor color;
+    private int floor;               // new floor lies there, from 0
+    private readonly Label floorName = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private bool strokeRecorded;     // the current mouse stroke already has its undo step
     private (int x, int y)? hover;
     private readonly HashSet<(int x, int y)> erased = new(); // by the current stroke: one step back per cell
-    private HashSet<(int x, int y)>? standing; // the walls when the current stroke began
+    private Dictionary<(int x, int y), float>? standing; // how high everything was when the current stroke began
     private bool changed = true;     // the model does not show the maze yet
 
     public EditorView View { get; } = new();
@@ -141,8 +145,13 @@ public partial class Editor : Control
         sizeRow = Row();
         Add(sizeRow, new Button { Text = "Empty" }, () => Change("Your maze", () => builder.SetSize((int)size.Value)));
         Add(sizeRow, new Button { Text = "Generate" }, () => Change("Generated maze", () => builder.SetMaze(MazeGenerator.Generate(Math.Max((int)size.Value + 2, 5), locks: 2, halls: MazeGenerator.HallsFor((int)size.Value + 2)))));
+        Add(sizeRow, new Button { Text = "Tower", TooltipText = "a maze with several floors" }, () => Change("Generated tower", () =>
+        {
+            int deep = Math.Clamp(((int)size.Value - 5) / 4, 3, 6);
+            builder.SetMaze(Tower.Generate(deep == 3 ? 3 : 4, deep, locks: 2));
+        }));
 
-        var tools = new GridContainer { Columns = 5 };
+        var tools = new GridContainer { Columns = 6 };
         tools.AddThemeConstantOverride("h_separation", 7);
         tools.AddThemeConstantOverride("v_separation", 7);
         panel.AddChild(tools);
@@ -152,10 +161,10 @@ public partial class Editor : Control
             int number = toolButtons.Count;
             var button = new Button
             {
-                Text = name, TooltipText = $"{text} (key {(number + 1) % 10})", ToggleMode = true, ButtonGroup = group, ButtonPressed = number == tool, CustomMinimumSize = new Vector2(0, 98),
+                Text = name, TooltipText = $"{text} (key {KeyOf(number)})", ToggleMode = true, ButtonGroup = group, ButtonPressed = number == tool, CustomMinimumSize = new Vector2(0, 98),
                 ExpandIcon = true, IconAlignment = HorizontalAlignment.Center, VerticalIconAlignment = VerticalAlignment.Top
             };
-            button.AddThemeFontSizeOverride("font_size", 17);
+            button.AddThemeFontSizeOverride("font_size", 15);
             foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "focus" })
             {
                 var box = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
@@ -163,11 +172,36 @@ public partial class Editor : Control
                 button.AddThemeStyleboxOverride(state, box);
             }
             Add(tools, button, () => Choose(number));
-            var digit = new Label { Text = $"{(number + 1) % 10}", Position = new Vector2(7, 2), Modulate = new Color(1, 1, 1, 0.55f) }; // its key
+            var digit = new Label { Text = KeyOf(number), Position = new Vector2(7, 2), Modulate = new Color(1, 1, 1, 0.55f) }; // its key
             digit.AddThemeFontSizeOverride("font_size", 16);
             button.AddChild(digit);
             toolButtons.Add(button);
         }
+
+        // The last place: the floor that is built on
+        var storeys = new VBoxContainer { TooltipText = "The floor for new cells (keys Page Up and Page Down). Things stand on the floor that is there." };
+        storeys.AddThemeConstantOverride("separation", 2);
+        tools.AddChild(storeys);
+        floorName.AddThemeFontSizeOverride("font_size", 17);
+        foreach (int step in new[] { 1, -1 })
+        {
+            var button = new Button { Text = step > 0 ? "+" : "-", CustomMinimumSize = new Vector2(0, 34), FocusMode = FocusModeEnum.None };
+            foreach (string state in new[] { "normal", "hover", "pressed", "disabled" })
+            {
+                var box = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+                (box.ContentMarginTop, box.ContentMarginBottom) = (0, 0);
+                button.AddThemeStyleboxOverride(state, box);
+            }
+            button.AddThemeFontSizeOverride("font_size", 22);
+            button.Pressed += () => ChooseFloor(floor + step);
+            var key = new Label { Text = step > 0 ? "PgUp" : "PgDn", Position = new Vector2(5, 1), Modulate = new Color(1, 1, 1, 0.55f) };
+            key.AddThemeFontSizeOverride("font_size", 11);
+            button.AddChild(key);
+            storeys.AddChild(button);
+            if (step > 0)
+                storeys.AddChild(floorName);
+        }
+        ChooseFloor(0);
 
         // Below them what there is to choose for this tool, or what it does
         var choice = new Control { CustomMinimumSize = new Vector2(0, 46) };
@@ -202,6 +236,20 @@ public partial class Editor : Control
         Add(files, new Button { Text = "Load" }, () => PickFile(this, FileDialog.FileModeEnum.OpenFile, LoadFrom));
         Add(files, new Button { Text = "Back" }, () => Leave?.Invoke());
     }
+
+    private static string KeyOf(int number) => number == StairsTool ? "T" : $"{(number + 1) % 10}";
+
+    private void ChooseFloor(int number)
+    {
+        floor = Math.Clamp(number, 0, Cell.MaxLevel);
+        floorName.Text = $"Floor {floor + 1}";
+        Hover(hover);
+    }
+
+    /// <summary>
+    /// The level a tool builds on there: a wall or bare floor takes the chosen one, things stand on the floor that is there.
+    /// </summary>
+    private int LevelAt((int x, int y) at) => Maze.First(c => (c.X, c.Y) == at) is { Type: not CellType.Wall } cell && tool != 1 ? cell.Level : floor;
 
     private void Show(string text, bool good)
     {
@@ -257,7 +305,7 @@ public partial class Editor : Control
         };
         if (colorRow.Visible)
             lines.Insert(1, (new[] { "C" }, "Colour"));
-        else if (type == CellType.Start || Tools[tool].Piece == Furniture.WardrobeUp)
+        else if (type == CellType.Start || Tools[tool].Piece == Furniture.WardrobeUp || tool == StairsTool)
             lines.Insert(1, (new[] { "R" }, "Turn it"));
         keys.Show(lines.ToArray());
         // The pictures wear the chosen colour
@@ -276,7 +324,8 @@ public partial class Editor : Control
         var (_, type, piece, _) = Tools[tool];
         if (piece == Furniture.WardrobeUp)
             piece += View.Side(side);
-        return (type, type is CellType.Key or CellType.Door ? color : KeyColor.Gold, piece, Halls.WhyNot(Maze, at.x, at.y, piece));
+        return (type, type is CellType.Key or CellType.Door ? color : KeyColor.Gold, piece,
+            tool == StairsTool ? LevelBuilder.WhyNoStairs(Maze, at.x, at.y, View.Side(side), LevelAt(at)) : Halls.WhyNot(Maze, at.x, at.y, piece));
     }
 
     private bool OnEdge((int x, int y) at) => at.x == 0 || at.y == 0 || at.x == Cells - 1 || at.y == Cells - 1;
@@ -290,7 +339,7 @@ public partial class Editor : Control
 
     private void TurnPiece()
     {
-        if (Tools[tool].Piece == Furniture.WardrobeUp)
+        if (Tools[tool].Piece == Furniture.WardrobeUp || tool == StairsTool)
             side = (side + 1) % 4;
         else if (Tools[tool].Type == CellType.Start)
             look = ((look ?? (hover is { } at ? View.Seen(AutomaticLook(at)) : 0)) + 1) % 4;
@@ -306,7 +355,7 @@ public partial class Editor : Control
             return;
         }
         var (type, newColor, piece, whyNot) = Wanted(cell, erase);
-        View.Point(at, type, newColor, piece, whyNot == null && !OnEdge(cell), Look ?? AutomaticLook(cell));
+        View.Point(at, type, newColor, piece, whyNot == null && !OnEdge(cell), tool == StairsTool ? View.Side(side) : Look ?? AutomaticLook(cell), stairs: tool == StairsTool && !erase);
     }
 
     /// <summary>
@@ -316,7 +365,12 @@ public partial class Editor : Control
     {
         var (type, newColor, piece, whyNot) = Wanted(at, erase);
         var cell = Maze.First(c => (c.X, c.Y) == at);
-        if (OnEdge(at) || (erase && erased.Contains(at)) || (cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece && (erase || type != CellType.Start || cell.Facing == Look)))
+        bool stairs = tool == StairsTool && !erase;
+        if (stairs && !tell) // one click, one flight
+            return;
+        int level = LevelAt(at);
+        bool same = erase || type == CellType.Wall || cell.Level == level && cell.Stairs == null;
+        if (OnEdge(at) || (erase && erased.Contains(at)) || (!stairs && same && cell.Stairs == null && cell.Type == type && cell.KeyColor == newColor && cell.Furniture == piece && (erase || type != CellType.Start || cell.Facing == Look)))
             return;
         if (whyNot != null)
         {
@@ -329,11 +383,13 @@ public partial class Editor : Control
         strokeRecorded = true;
         if (erase)
         {
-            erased.Add(at);
+            erased.UnionWith(builder.StairsAt(at.x, at.y).Select(c => (c.X, c.Y)));
             builder.Restore(at.x, at.y);
         }
+        else if (stairs)
+            builder.SetStairs(at.x, at.y, View.Side(side), level);
         else
-            builder.SetCell(at.x, at.y, type, newColor, piece, Look);
+            builder.SetCell(at.x, at.y, type, newColor, piece, Look, level);
         changed = true;
     }
 
@@ -376,7 +432,7 @@ public partial class Editor : Control
                 KeepDraft();
             strokeRecorded = false;
             erased.Clear();
-            standing = click.Pressed ? new(View.Walls) : null;
+            standing = click.Pressed ? new(View.Heights) : null;
             if (click.Pressed && CellAt(click.Position) is { } at)
                 Paint(at, erase: click.ButtonIndex == MouseButton.Right, tell: true);
         }
@@ -408,8 +464,11 @@ public partial class Editor : Control
             View.Centre();
         if (key.PhysicalKeycode == Key.R)
             TurnPiece();
+        if (key.Keycode is Key.Pageup or Key.Pagedown)
+            ChooseFloor(floor + (key.Keycode == Key.Pageup ? 1 : -1));
         int number = (int)(key.Keycode is >= Key.Kp0 and <= Key.Kp9 ? key.Keycode - Key.Kp0 : key.Keycode - Key.Key0);
         var button = number is >= 0 and <= 9 ? toolButtons[(number + 9) % 10]
+            : key.PhysicalKeycode == Key.T ? toolButtons[StairsTool]
             : key.PhysicalKeycode == Key.C && colorRow.Visible ? colorButtons[((int)color + 1) % colorButtons.Count] : null;
         if (button == null)
             return;
@@ -496,7 +555,7 @@ public partial class Editor : Control
 
     // ---- The board ----
 
-    private (int x, int y)? CellAt(Vector2 position) => View.Pick(position, standing ?? View.Walls);
+    private (int x, int y)? CellAt(Vector2 position) => View.Pick(position, standing ?? View.Heights);
 
     /// <summary>
     /// The middle of a cell on the screen.
