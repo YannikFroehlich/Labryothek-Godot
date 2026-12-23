@@ -89,11 +89,12 @@ public partial class Menu
                 Slider("Camera shake", "shake", Percent);
                 Slider("Fear effects", "fear", Percent);
                 Choice("Torch burns down", "torch", OffOn);
+                Choice("Shelves move", "shift", OffOn);
                 Choice("Minimap", "minimap", OffOn);
                 Choice("Clock", "clock", OffOn);
                 Choice("Key help", "help", OffOn);
                 Choice("Frame rate", "fps", OffOn);
-                Defaults("view", "headbob", "shake", "fear", "torch", "minimap", "clock", "help", "fps");
+                Defaults("view", "headbob", "shake", "fear", "torch", "shift", "minimap", "clock", "help", "fps");
                 break;
             case "Controls":
                 Slider("Mouse speed", "mouse", Factor);

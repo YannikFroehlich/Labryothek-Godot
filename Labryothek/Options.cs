@@ -21,7 +21,7 @@ public class Options
     {
         ["own"] = (0, 2, 1, 0), ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 1, 1, 1),
         // Game
-        ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1),
+        ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
         ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
         // Keyboard, mouse and controller
         ["mouse"] = (0.25f, 3, 0.05f, 1), ["invertmouse"] = (0, 1, 1, 0), ["sneaktoggle"] = (0, 1, 1, 0), ["sprinttoggle"] = (0, 1, 1, 0),

@@ -13,7 +13,8 @@ Or take `Labryothek.exe` and just start it.
 | W A S D, mouse | walk, look around |
 | Shift / Ctrl | sprint / sneak |
 | Q / E | lean round a corner |
-| F | open doors, climb into wardrobes, hide under tables, light the torch |
+| F | open doors, climb into wardrobes, hide under tables, light the torch, take a book |
+| Left mouse button | throw the book: the ghost goes to look where it hits |
 | H | show the way to the next key or the goal |
 | Esc | pause and settings |
 
@@ -44,6 +45,10 @@ The first start asks for language, brightness, graphics and the volumes, then of
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
   (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
+- Books to throw (`Throwing.cs`, flight in `Decor.cs`): F takes a loose one out of a shelf or from the floor, the left mouse button throws it. The ghost hears it 14 cells away along the corridors,
+  even while it searches for you, but not while it sees you.
+- Shelves that move (`Shifting.cs`, rules in `ShiftingShelves.cs` of the core): in generated mazes one bookcase per 60 cells is not a wall but a block in a corridor. Every 35 to 70 seconds one of them
+  moves to another corridor near you while nobody looks, never during a hunt: one way closes, another one opens. Everything stays within reach and no way leads round a door. Can be switched off in the settings.
 - Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, and on the outermost walls
   tall windows the moon shines through (a real light with shadows, so the panes lie on the floor). The view outside (`window.gdshader`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
