@@ -166,7 +166,7 @@ public partial class Main : Node3D
         AddChild(hero);
         lantern.AddChild(heroLight);
         AddChild(camera);
-        foreach (var player in new[] { steps, effects, ambience, heart, scare })
+        foreach (var player in new[] { steps, effects, ambience, heart, scare, chime })
             AddChild(player);
         ambience.Stream = Sounds.Loop("room");
         ambience.VolumeDb = -8;
@@ -187,7 +187,7 @@ public partial class Main : Node3D
         foreach (var control in new Control[] { black, frameRate, keyIcons, minimap, clock, notice })
             hud.AddChild(control);
         hud.AddChild(caughtScreen);
-        foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter) })
+        foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter), (lessonCaps, 130, Control.SizeFlags.ShrinkCenter) })
         {
             var place = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; // keeps them in place whatever they say
             place.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -234,9 +234,10 @@ public partial class Main : Node3D
         menu = new Menu(options);
         menu.Start += () =>
         {
-            NewMaze(test: testMaze);
+            NewMaze(test: testMaze, learn: learning);
             Play();
         };
+        menu.Learn += Learn;
         menu.Again += () =>
         {
             NewMaze(mapFile, testMaze);
@@ -293,6 +294,8 @@ public partial class Main : Node3D
             return;
         }
         ShowMainMenu();
+        if (checkFolder == null && !menu.Welcomed)
+            menu.ShowWelcome(0);
         if (Argument("only") != null)
             CheckOnly(Argument("only")!);
         else if (Argument("icons") != null)
@@ -459,22 +462,24 @@ public partial class Main : Node3D
 
     /// <param name="map">The file of a maze; null = whatever is chosen in the menu.</param>
     /// <param name="test">A maze from the level builder to try out instead.</param>
-    private void NewMaze(string? map = null, List<Cell>? test = null)
+    /// <param name="learn">The tutorial.</param>
+    private void NewMaze(string? map = null, List<Cell>? test = null, bool learn = false)
     {
         var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
         int difficulty = (int)options["difficulty"];
         testMaze = test;
         menu.Testing = test != null;
-        mapFile = test != null ? null : map ?? (options["own"] == 1 ? menu.OwnFile : null);
+        menu.Learning = learning = learn;
+        mapFile = test != null || learn ? null : map ?? (options["own"] == 1 ? menu.OwnFile : null);
         // A file that got lost or damaged since it was chosen: a generated maze instead
-        var chosen = test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
+        var chosen = learn ? Tutorial.Map() : test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
         if (chosen == null)
             mapFile = null;
         tower = chosen == null && options["own"] == 2;
         game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = game.Map.Any(c => c.Level > 0);
-        game.Ghost = options["ghost"] > 0 ? Ghost.Create(game, random) : null;
+        game.Ghost = options["ghost"] > 0 && !learn ? Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
         caughtScreen.Stop();
@@ -525,7 +530,11 @@ public partial class Main : Node3D
         CreateGhost();
         PutPlayerAtStart();
         LayLighters();
-        notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+        StartLessons();
+        if (learn)
+            notice.Stop();
+        else
+            notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -627,7 +636,7 @@ public partial class Main : Node3D
         else if (escape || input.IsActionPressed("pause"))
             Pause();
         else if (input.IsActionPressed("new_maze"))
-            NewMaze(test: testMaze);
+            NewMaze(test: testMaze, learn: learning);
         else if (input.IsActionPressed("hide"))
             Interact();
         else if (input.IsActionPressed("hint"))
@@ -776,6 +785,8 @@ public partial class Main : Node3D
             help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }
         ShowPrompt();
+        if (learning && playing)
+            Teach(dt);
         caughtScreen.Animate(dt);
         black.Color = black.Color with { A = Mathf.MoveToward(black.Color.A, 0, dt) };
         notice.Animate(dt);
@@ -1022,7 +1033,7 @@ public partial class Main : Node3D
         effects.Play("victory");
         hud.Visible = false;
         Input.MouseMode = Input.MouseModeEnum.Visible;
-        menu.OpenVictory(MapName, played, testMaze == null ? options.RecordTime(RecordName, played) : null, caught);
+        menu.OpenVictory(MapName, played, testMaze == null && !learning ? options.RecordTime(RecordName, played) : null, caught);
     }
 
     private float FloorAt(float atX, float atZ) => cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
@@ -1052,7 +1063,7 @@ public partial class Main : Node3D
     private void ShowPrompt()
     {
         var keys = new[] { Controls.Name(options, "hide", Controls.UsingPad) };
-        if (caughtTime >= 0 || wonTime >= 0 || Busy || relight >= 0)
+        if (caughtTime >= 0 || wonTime >= 0 || Busy || relight >= 0 || learning && lesson == Lesson.Wait)
             prompt.Show();
         else if (game.PlayerHidden)
             prompt.Show((keys, hideout.Doors == null ? "Crawl out" : "Leave the wardrobe"));
@@ -1060,7 +1071,7 @@ public partial class Main : Node3D
             prompt.Show(); // it says so already
         else if (DoorAhead() is { } door)
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
-        else if (maze.Wardrobes.ContainsKey((game.Player.X, game.Player.Y)))
+        else if (maze.Wardrobes.ContainsKey((game.Player.X, game.Player.Y)) && !(learning && lesson > Lesson.Hide)) // that is learnt
             prompt.Show((keys, "Hide in the wardrobe"));
         else if (TableAhead() != null)
             prompt.Show((keys, "Hide under the table"));
@@ -1238,6 +1249,12 @@ public partial class Main : Node3D
         if (game.Ghost is not { } ghost || figure == null)
             return;
 
+        if (GhostWaits(ghost))
+        {
+            figure.Animate(dt, new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z), (float)ghost.Facing, GhostMood.Listening);
+            figure.Visible = true;
+            return;
+        }
         calmFor -= dt;
         spotted -= dt;
         if (spotted <= 0 && ghost.Update(dt, x, z, sneaking, dark: fuel <= 0))

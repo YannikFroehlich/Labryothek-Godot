@@ -79,6 +79,11 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// A ghost that starts in this cell.
+        /// </summary>
+        public static Ghost At(GameLogic game, (int x, int y) home, Random random) => new(game, home, random);
+
+        /// <summary>
         /// Back to where it started, unaware of the player (after it caught them).
         /// </summary>
         public void Reset()

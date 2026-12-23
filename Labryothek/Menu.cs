@@ -7,7 +7,7 @@ namespace Labryothek;
 /// </summary>
 public partial class Menu : Control
 {
-    public enum Page { Main, NewGame, Settings, Pause, Victory }
+    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome }
 
     public event Action? Start, Again, Continue, ToMain, Build, Quit;
 
@@ -85,7 +85,7 @@ public partial class Menu : Control
         bool victory = page == Page.Victory;
         (shade.Visible, glory.Visible) = (!victory, victory);
         column.SetAnchorsPreset(victory ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
-        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (victory ? 0 : 100, 40, -40, victory ? 0 : wide ? 1080 : 720);
+        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (victory ? 0 : 100, 40, -40, victory ? 0 : wide ? 1080 : page == Page.Welcome ? 860 : 720);
         (column.Scale, column.Modulate) = (Vector2.One, Colors.White);
         shadow.Offsets = wide ? new[] { 0, 0.6f, 0.85f } : new[] { 0, 0.35f, 0.75f };
 
@@ -96,6 +96,7 @@ public partial class Menu : Control
                 Text("Find the golden book in the dark maze", 28, Frame);
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
+                Button("Tutorial", () => Learn?.Invoke());
                 Button("Level Builder", () => Build?.Invoke());
                 Button("Settings", () => Open(Page.Settings));
                 Button("Quit", () => Quit?.Invoke());
@@ -106,11 +107,14 @@ public partial class Menu : Control
             case Page.Settings:
                 Settings();
                 return;
+            case Page.Welcome:
+                Welcome();
+                return;
             case Page.Pause:
                 Text("Paused", 64, Wheat);
                 Gap(30);
                 Button("Continue", () => Continue?.Invoke());
-                Button(Testing ? "Start again" : "New maze", () => Start?.Invoke());
+                Button(Testing || Learning ? "Start again" : "New maze", () => Start?.Invoke());
                 Button("Settings", () => Open(Page.Settings));
                 Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
                 break;
@@ -148,6 +152,20 @@ public partial class Menu : Control
             var label = Text(text, size, new Color(color));
             label.HorizontalAlignment = HorizontalAlignment.Center;
             return label;
+        }
+        if (Learning)
+        {
+            Ink(lines, "You are ready!", 90, "7a1f14");
+            Ink(lines, "The real maze is new every time", 30, "5b4326");
+            into = column;
+            Gap(24);
+            foreach (var button in new[] { Button("Play", () =>
+            {
+                ToMain?.Invoke();
+                Open(Page.NewGame);
+            }), Button("Main menu", () => ToMain?.Invoke()) })
+                button.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            return;
         }
         Ink(lines, "Victory!", 110, "7a1f14");
         Ink(lines, "The golden book is yours", 28, "5b4326");
@@ -398,7 +416,12 @@ public partial class Menu : Control
     /// </summary>
     public void Back()
     {
-        if (Current != root)
+        if (Current == Page.Welcome)
+        {
+            if (welcome > 0)
+                ShowWelcome(welcome - 1);
+        }
+        else if (Current != root)
             Open(root);
         else if (root == Page.Pause)
             Continue?.Invoke();

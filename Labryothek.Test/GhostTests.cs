@@ -381,6 +381,23 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void Tutorial_GhostPassesTheWardrobeAndLeaves()
+        {
+            var game = new GameLogic(Tutorial.Map(), furnished: true); // throws if the maze is not valid
+            var (spot, _) = game.HidingSpots.Single();
+            var ghost = Ghost.At(game, Tutorial.GhostHome, new Random(1));
+            game.MovePlayerTo(spot.x, spot.y);
+            Assert.IsTrue(game.TryHide());
+            foreach (var (x, y) in new[] { Tutorial.GhostLooks, Tutorial.GhostLeaves })
+            {
+                Assert.IsTrue(ghost.Hear(x + 0.5, y + 0.5, 99));
+                for (int i = 0; i < 1200 && ghost.Mood != GhostMood.Wandering; i++)
+                    Assert.IsFalse(ghost.Update(1 / 60.0, spot.x + 0.5, spot.y + 0.5, false));
+                Assert.IsTrue(Math.Abs(ghost.X - x - 0.5) + Math.Abs(ghost.Z - y - 0.5) < 0.1, $"at {ghost.X} {ghost.Z}");
+            }
+        }
+
+        [TestMethod]
         public void Reset_GoesBackAndForgets()
         {
             var game = CreateGame(Corridor);
