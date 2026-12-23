@@ -201,7 +201,12 @@ public partial class Main : Node3D
 
         options = new Options(checkFolder == null ? Options.SettingsFile : null);
         if (checkFolder != null)
+        {
             options["vsync"] = 0; // measure what the PC can do
+            options.SetText("options", "language", Argument("language") ?? "en"); // not that of the PC
+        }
+        Languages.Load();
+        Languages.Apply(options);
         if (Argument("quality") is { } asked)
             options["graphics"] = int.Parse(asked);
         if (Argument("difficulty") is { } level)
@@ -630,7 +635,7 @@ public partial class Main : Node3D
         else if (input.IsActionPressed("graphics"))
         {
             options.Preset = (options.Preset + 1) % Menu.Presets.Length;
-            notice.Show($"Graphics: {Menu.Presets[options.Preset]}");
+            notice.Show(Languages.Say("Graphics: {0}", Tr(Menu.Presets[options.Preset])));
         }
     }
 

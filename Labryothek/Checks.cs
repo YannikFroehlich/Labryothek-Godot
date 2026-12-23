@@ -625,7 +625,86 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages };
+
+    /// <summary>
+    /// Every page in every language: each text is translated, has all its letters and fits.
+    /// </summary>
+    private async Task CheckLanguages()
+    {
+        var known = Languages.Texts.Where(t => t.Key[0] != '#').ToDictionary(t => t.Key, t => t.Value);
+        string[] names = Languages.All.Select(l => l.name).ToArray();
+        var plain = new System.Text.RegularExpressions.Regex(@"^([\W\d_]*|\w|\d+ FPS|FPS|[\d :.,x×°%+-]+|FSR \d|FXAA|TAA|MSAA \dx|Esc|LT|RT|LB|RB|F\d+|PgUp|PgDn|Labryothek|Mouse \w+)$");
+        var font = menu.Theme.DefaultFont;
+        static string Pattern(string text) => "^" + System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Escape(text), @"\\\{\d}", ".+") + "$";
+        for (int i = 0; i < Languages.All.Length; i++)
+        {
+            string code = Languages.All[i].code;
+            Languages.Choose(options, i);
+            var filled = known.Where(t => t.Key.Contains("{0}")).Select(t => Pattern(i == 0 ? t.Key : t.Value[i - 1])).ToArray();
+            foreach (var (text, others) in known)
+                foreach (char letter in (i == 0 ? text : others[i - 1]).Where(c => !char.IsWhiteSpace(c)))
+                    Expect(font.HasChar(letter) || font.GetFallbacks().Any(f => f.HasChar(letter)), $"{code}: no letter {letter}");
+            async Task Look(string page, Control root, float right)
+            {
+                await Wait(0.12f);
+                foreach (var part in root.FindChildren("*", "Control", true, false).Cast<Control>().Where(c => c.IsVisibleInTree() && c is Label or Button))
+                {
+                    var (text, clips) = part is Label label ? (label.Text, label.ClipText) : (((Button)part).Text, ((Button)part).ClipText);
+                    bool own = part.AutoTranslateMode == AutoTranslateModeEnum.Disabled || names.Contains(text) || part.GetParent()?.GetParent() is OptionButton;
+                    Expect(own || known.ContainsKey(text) || plain.IsMatch(text) || filled.Any(f => System.Text.RegularExpressions.Regex.IsMatch(text, f)), $"{code} {page}: not translated: {text}");
+                    var at = part.GetGlobalRect();
+                    float most = root == editor && at.Position.X < 540 ? 518 : right; // its panel
+                    Expect(at.End.X <= most + 1, $"{code} {page}: too wide by {at.End.X - most:0}: {text}");
+                    if (part is Label { ClipText: true } cut)
+                        Expect(font.GetStringSize(Tr(text), fontSize: cut.GetThemeFontSize("font_size")).X <= at.Size.X + 1, $"{code} {page}: cut off: {text}");
+                    if (GetScroll(part) == null)
+                        Expect(at.End.Y <= 901 && at.Position.Y >= -1, $"{code} {page}: too high: {text}");
+                }
+                await Shot($"lang_{code}_{page}");
+            }
+            static ScrollContainer? GetScroll(Node? part) => part == null ? null : part as ScrollContainer ?? GetScroll(part.GetParent());
+            menu.Open(Menu.Page.Main);
+            await Look("main", menu, 720);
+            for (int own = 0; own < 3; own++)
+            {
+                options["own"] = own;
+                menu.Open(Menu.Page.NewGame);
+                await Look($"new{own}", menu, 1080);
+            }
+            options["own"] = 0;
+            options["fsr"] = 1;
+            menu.Open(Menu.Page.Settings);
+            for (int tab = 0; tab < 6; tab++)
+            {
+                menu.ShowTab(tab);
+                await Look($"tab{tab}", menu, 1080);
+            }
+            options["fsr"] = 0;
+            menu.ShowTab(0);
+            menu.Open(Menu.Page.Pause);
+            await Look("pause", menu, 720);
+            menu.OpenVictory(null, 83.2, 90, 3);
+            await Look("victory", menu, 1600);
+            menu.Visible = !(editor.Visible = true);
+            for (int tool = 10; tool >= 0; tool--)
+            {
+                editor.Choose(tool);
+                await Look($"editor{tool}", editor, 1590);
+            }
+            editor.Visible = false;
+            menu.Visible = true;
+        }
+        // Texts of the game that no page shows
+        var said = Languages.Texts.Keys;
+        foreach (var color in Enum.GetValues<KeyColor>())
+            foreach (string text in new[] { $"{color} key", $"Opens every {ColorName(color)} door", $"You need the {ColorName(color)} key", $"Locked. You need the {ColorName(color)} key" })
+                Expect(said.Contains(text), $"no translation: {text}");
+        foreach (var (_, title, _, _) in Controls.Actions)
+            Expect(said.Contains(title), $"no translation: {title}");
+        Languages.Choose(options, 0);
+        ShowMainMenu();
+    }
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.

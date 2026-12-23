@@ -154,12 +154,12 @@ public partial class Menu : Control
         Gap(8);
         var time = Ink(lines, Time(0), 84, "2a1a10");
         var result = Ink(lines, Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
-            : best ? $"New best time!  {Time(old - wonIn)} faster" : $"Best time {Time(old)}  (+{Time(wonIn - old)})", 30, best ? "9a5a00" : "5b4326");
+            : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "9a5a00" : "5b4326");
         Gap(14);
         var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         facts.AddThemeConstantOverride("separation", 60);
         lines.AddChild(facts);
-        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => $"Caught {wonCaught} times" }) })
+        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }) })
         {
             var fact = new VBoxContainer();
             facts.AddChild(fact);
@@ -255,7 +255,7 @@ public partial class Menu : Control
                 top.AddThemeColorOverride("font_color", Frame);
             }
             box.AddChild(top);
-            Line(name, custom ? 30 : 38, Wheat);
+            Line(name, custom ? 30 : 38, Wheat, label => label.AutoTranslateMode = custom ? AutoTranslateModeEnum.Disabled : AutoTranslateModeEnum.Inherit); // own names stay
             if (problem != "")
                 Line(problem, 19, new Color("ff8a70"), label => (label.AutowrapMode, label.ClipText, label.TextOverrunBehavior) = (TextServer.AutowrapMode.WordSmart, false, TextServer.OverrunBehavior.NoTrimming));
             Line(line, 22, Frame);
@@ -272,7 +272,7 @@ public partial class Menu : Control
             var (size, keys) = Main.Difficulties[i];
             if (tower)
                 keys = Main.Towers[i].keys;
-            Card(Levels[i], tower ? $"{Main.Towers[i].floors} floors" : $"{size} x {size} fields", keys == 1 ? "1 key" : $"{keys} keys", Example(i, tower), tower ? $"tower{i}" : $"{i}", options["difficulty"] == i).Pressed += () =>
+            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys == 1 ? "1 key" : Languages.Say("{0} keys", keys), Example(i, tower), tower ? $"tower{i}" : $"{i}", options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
                 Describe();
@@ -295,7 +295,7 @@ public partial class Menu : Control
                     continue;
                 }
                 int size = maze.Max(c => c.X) + 1, keys = maze.Where(c => c.Type == Labryothek.Core.CellType.Key).Select(c => c.KeyColor).Distinct().Count();
-                var card = Card(name, $"{size} x {size} fields", keys switch { 0 => "No keys", 1 => "1 key", _ => $"{keys} keys" }, Minimap.Picture(new Labryothek.Core.GameLogic(maze, furnished: true)), FileRecord(file), file == chosen);
+                var card = Card(name, Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, Minimap.Picture(new Labryothek.Core.GameLogic(maze, furnished: true)), FileRecord(file), file == chosen);
                 card.Pressed += () =>
                 {
                     OwnFile = file;
@@ -383,7 +383,7 @@ public partial class Menu : Control
     public void OpenVictory(string? map, double seconds, double? before, int caught)
     {
         (wonIn, bestBefore, canRepeat, wonCaught) = (seconds, before, map != null, caught);
-        wonMaze = Testing ? "Your maze" : map != null ? $"Own maze {map}" : $"{Levels[(int)options["difficulty"]]} {(options["own"] == 2 ? "tower" : "maze")}";
+        wonMaze = Testing ? "Your maze" : map != null ? Languages.Say("Own maze {0}", map) : $"{Levels[(int)options["difficulty"]]} {(options["own"] == 2 ? "tower" : "maze")}";
         Open(Page.Victory);
     }
 
@@ -539,7 +539,9 @@ public partial class Menu : Control
             return box;
         }
 
-        var font = new FontFile { Data = Sounds.Asset("Font/Jaro-Regular.ttf") };
+        // ponytail: Russian and Chinese letters come from fonts every Windows has; put font files into Font/ for other systems
+        static SystemFont Known(params string[] names) => new() { FontNames = names, FontWeight = 700 };
+        var font = new FontFile { Data = Sounds.Asset("Font/Jaro-Regular.ttf"), Fallbacks = new() { Known("Impact", "Arial"), Known("Microsoft YaHei UI", "Microsoft YaHei", "SimHei") } };
         var theme = new Theme { DefaultFont = font, DefaultFontSize = 28 };
         theme.SetColor("font_color", "Label", Wheat);
         theme.SetStylebox("normal", "Button", Box(Wood with { A = 0.85f }, Frame with { A = 0.6f }));
