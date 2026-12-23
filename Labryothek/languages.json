@@ -152,7 +152,7 @@
 "Frame limit": ["Bildratenlimit", "Límite de FPS", "Limite de FPS", "Limite de FPS", "Предел кадров", "帧率上限"],
 "None": ["Keins", "Ninguno", "Aucune", "Nenhum", "Нет", "无"],
 "Gamma": ["Gamma", "Gamma", "Gamma", "Gama", "Гамма", "伽马"],
-"Left hidden, middle\nonly just visible": ["Links unsichtbar, Mitte\ngerade so erkennbar", "Izquierda oculta, centro\napenas visible", "Gauche invisible, milieu\nà peine visible", "Esquerda oculta, meio\nquase invisível", "Левая не видна,\nсредняя едва заметна", "左边看不见，\n中间勉强可见"],
+"Left hidden, middle only just visible": ["Links unsichtbar, Mitte gerade so erkennbar", "Izquierda oculta, centro apenas visible", "Gauche invisible, milieu à peine visible", "Esquerda oculta, meio quase invisível", "Левая не видна, средняя едва заметна", "左边看不见，中间勉强可见"],
 "Brightness": ["Helligkeit", "Brillo", "Luminosité", "Brilho", "Яркость", "亮度"],
 "Contrast": ["Kontrast", "Contraste", "Contraste", "Contraste", "Контраст", "对比度"],
 "Saturation": ["Sättigung", "Saturación", "Saturation", "Saturação", "Насыщенность", "饱和度"],

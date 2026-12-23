@@ -18,6 +18,7 @@ public partial class Menu : Control
     private readonly Options options;
     private readonly VBoxContainer column = new() { Alignment = BoxContainer.AlignmentMode.Center };
     private readonly AudioStreamPlayer sound = new() { VolumeDb = -8, Bus = Sounds.Interface };
+    private readonly AudioStreamPlayer sample = new(); // of the volume being set
     private readonly Gradient shadow = new() { Colors = new[] { new Color(0, 0, 0, 0.88f), new Color(0, 0, 0, 0.75f), new Color(0, 0, 0, 0) } };
     private Container into; // where new texts and buttons go
     private Page root; // where "Back" ends: the main menu, the pause menu or the victory screen
@@ -52,6 +53,7 @@ public partial class Menu : Control
         SetAnchorsPreset(LayoutPreset.FullRect);
         Theme = Look();
         AddChild(sound);
+        AddChild(sample);
 
         shade = new TextureRect
         {
@@ -467,7 +469,7 @@ public partial class Menu : Control
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 10);
-        row.AddChild(new Label { Text = text, CustomMinimumSize = new Vector2(Current == Page.Settings ? 290 : 190, 0) });
+        row.AddChild(new Label { Text = text, CustomMinimumSize = new Vector2(Current == Page.Settings || Current == Page.Welcome && welcome == 3 ? 290 : 190, 0) });
         into.AddChild(row);
         return row;
     }

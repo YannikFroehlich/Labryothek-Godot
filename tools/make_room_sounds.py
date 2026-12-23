@@ -180,22 +180,26 @@ def steps():
 def doors():
     random.seed(8)
     iron = ((1130, 0.45, 45), (1790, 0.4, 60), (3040, 0.25, 85), (4730, 0.12, 120))
+    # The weight of both lies above 150 Hz: small speakers play nothing below, and the door seemed to be silent
     x = silence(2.4) # the key slides in, turns past the wards, the bolt springs back and the whole door sighs
-    rustle(x, 0.02, 0.22, 2300, 1.5, 0.9, 1.5)
-    for t, g in ((0.05, 0.12), (0.12, 0.15), (0.24, 0.3), (0.36, 0.25), (0.47, 0.3)):
+    rustle(x, 0.02, 0.22, 2300, 1.5, 1.6, 1.5)
+    for t, g in ((0.05, 0.35), (0.12, 0.4), (0.24, 0.7), (0.36, 0.6), (0.47, 0.75)):
         ring(x, t, iron, g)
-    ring(x, 0.63, iron, 0.5)
-    ring(x, 0.632, ((47, 1.1, 9), (84, 1, 15), (149, 0.8, 22), (287, 0.4, 34)), 1.1, 0.002)
-    creak(x, 0.8, 0.8, 6, 15, 0.5, (190, 350, 610, 990))
-    write("door_unlock", [hall(x, 0.7, 1.5)], -15)
+        ring(x, t + 0.003, ((390, 0.4, 60), (720, 0.3, 75)), g)
+    ring(x, 0.63, iron, 1.2)
+    ring(x, 0.632, ((84, 0.4, 15), (163, 0.9, 20), (297, 0.8, 26), (520, 0.5, 38)), 1.1, 0.0015)
+    creak(x, 0.8, 0.8, 6, 15, 0.6, (290, 520, 910, 1500))
+    write("door_unlock", [hall(x, 0.6, 1.4)], -13)
 
-    x = silence(3.6) # the heavy door has not been opened for a long time: it groans almost like a voice
-    creak(x, 0, 1.25, 9, 46, 2, (240, 455, 830, 1500))
-    creak(x, 0.25, 0.9, 5, 19, 1.1, (150, 290, 520, 900))
-    moan(x, 0.15, 1.5, 88, 128, 0.22)
-    rustle(x, 0, 1.2, 210, 0.8, 0.5)
-    ring(x, 1.22, ((43, 1.1, 7), (71, 0.9, 12), (128, 0.6, 20)), 0.9, 0.003)
-    write("door_open", [hall(x, 0.8, 1.9)], -15)
+    x = silence(3.4) # the latch gives way; the heavy door groans on dry hinges while it swings (1 s) and knocks against the wall
+    ring(x, 0.002, iron, 0.7)
+    ring(x, 0.004, ((172, 0.8, 24), (335, 0.7, 32), (610, 0.4, 45)), 0.8, 0.0015)
+    creak(x, 0.04, 1.1, 10, 58, 3, (330, 620, 1130, 1950))
+    creak(x, 0.2, 0.85, 6, 24, 1.6, (210, 400, 740, 1250))
+    moan(x, 0.15, 1.3, 98, 140, 0.15)
+    rustle(x, 0, 1.1, 420, 0.7, 0.6)
+    ring(x, 1.0, ((71, 0.35, 12), (146, 0.8, 18), (263, 0.6, 26), (440, 0.3, 36)), 0.9, 0.002)
+    write("door_open", [hall(x, 0.65, 1.7)], -13)
 
     x = silence(2.6) # locked: the handle rattles. Then something knocks back from the other side
     for t, g in ((0.01, 0.8), (0.1, 0.55), (0.23, 1), (0.31, 0.6)):

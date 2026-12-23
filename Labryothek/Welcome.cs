@@ -73,7 +73,7 @@ public partial class Menu
                 Measure();
                 break;
             case 3:
-                Slider("Everything", "volume", Percent, () => sound.Play("menu_hover"));
+                Volumes();
                 Gap(4);
                 Text("Best with headphones", 28, Frame);
                 break;

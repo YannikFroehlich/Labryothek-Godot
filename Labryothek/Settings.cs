@@ -27,7 +27,7 @@ public partial class Menu
     /// </summary>
     private void GammaTest()
     {
-        bool first = Current == Page.Welcome; // larger there, and nothing beside it
+        bool first = Current == Page.Welcome; // larger there
         var signs = new[] { 0.012f, 0.05f, 0.16f }.Select(dark => (dark, sign: new Label { Text = "N", CustomMinimumSize = new Vector2(first ? 240 : 110, 0), HorizontalAlignment = HorizontalAlignment.Center })).ToArray();
         void Show()
         {
@@ -47,10 +47,12 @@ public partial class Menu
         }
         picture.AddChild(line);
         row.AddChild(picture);
-        var hint = new Label { Text = "Left hidden, middle\nonly just visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var hint = new Label { Text = "Left hidden, middle only just visible" };
         hint.AddThemeFontSizeOverride("font_size", 22);
         hint.AddThemeColorOverride("font_color", Frame);
-        (first ? into : row).AddChild(hint);
+        row = Row("");
+        row.GetChild<Label>(0).Visible = !first;
+        row.AddChild(hint);
         Show();
     }
 
@@ -183,11 +185,7 @@ public partial class Menu
                 Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "glow");
                 break;
             case "Audio":
-                Slider("Everything", "volume", Percent);
-                Slider("Ambience", "ambience", Percent);
-                Slider("Steps and doors", "effects", Percent);
-                Slider("Ghost", "voices", Percent);
-                Slider("Menu", "interface", Percent);
+                Volumes();
                 Choice("In the background", "mute", new[] { "Play on", "Silent" });
                 var devices = AudioServer.GetOutputDeviceList();
                 Cycle("Output", devices, Math.Max(0, Array.IndexOf(devices, options.Text("audio", "device") ?? "Default")), i =>
@@ -201,6 +199,22 @@ public partial class Menu
         into = column;
         Button("Back", Back);
         tabs.GetChild<Button>(tab).GrabFocus();
+    }
+
+    /// <summary>
+    /// Every volume, with something to hear when it is moved (the ambience never stops anyway).
+    /// </summary>
+    private void Volumes()
+    {
+        foreach (var (text, option, bus, heard) in new[] { ("Everything", "volume", Sounds.Effects, "step_walk1"), ("Ambience", "ambience", "", ""), ("Steps and doors", "effects", Sounds.Effects, "step_walk1"),
+                     ("Ghost", "voices", Sounds.Ghost, "ghost_step1"), ("Menu", "interface", Sounds.Interface, "menu_click") })
+            Slider(text, option, Percent, () =>
+            {
+                if (heard == "")
+                    return;
+                sample.Bus = bus;
+                sample.Play(heard);
+            });
     }
 
     /// <summary>

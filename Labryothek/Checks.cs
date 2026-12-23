@@ -751,6 +751,10 @@ public partial class Main
             }
             if (page == 3)
             {
+                var ghost = Slider("voices").GetGlobalRect();
+                await ClickAt(ghost.GetCenter());
+                Expect(options["voices"] is > 0.4f and < 0.6f && options["volume"] == 1, "each volume alone");
+                options["voices"] = 1;
                 await Press(Key.Escape);
                 Expect(menu.FindChildren("*", "Label", true, false).Cast<Label>().Any(l => l.Text == "Graphics"), "escape goes back a page");
                 await Click("Continue");
@@ -844,6 +848,9 @@ public partial class Main
         await Shot("learn_unlock");
         await Press(Key.F);
         await Until(() => !locks.Busy, 5, "unlocks");
+        effects.Play("bump");
+        await Wait(0.3f);
+        Expect(doorSound.Playing && doorSound.Stream == Sounds.Get("door_open"), "the door can be heard, whatever comes after it");
         await Wait(1);
         await Go(13.5f, 3.5f);
         await Next(Lesson.Hide);

@@ -92,7 +92,7 @@ public partial class Main : Node3D
     private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
     private readonly ColorRect lensScreen = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
-    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
+    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, doorSound = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
     private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
@@ -166,7 +166,7 @@ public partial class Main : Node3D
         AddChild(hero);
         lantern.AddChild(heroLight);
         AddChild(camera);
-        foreach (var player in new[] { steps, effects, ambience, heart, scare, chime })
+        foreach (var player in new[] { steps, effects, doorSound, ambience, heart, scare, chime })
             AddChild(player);
         ambience.Stream = Sounds.Loop("room");
         ambience.VolumeDb = -8;
@@ -492,7 +492,7 @@ public partial class Main : Node3D
         level.AddChild(locks);
         locks.DoorOpens += place =>
         {
-            effects.Play("door_open");
+            doorSound.Play("door_open"); // of its own: a bump or a key right after it would cut it off
             Rumble(0.3f, 0.2f);
             ShowHint(hintWay != null); // the map shows the open door
             game.Ghost?.Hear(place.X, place.Z, Ghost.DoorNoise);

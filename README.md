@@ -18,7 +18,7 @@ Download `Labryothek.exe` from the latest release and start it. Nothing has to b
 
 Every key and controller button can be changed in the settings.
 
-The first start asks for language, brightness, graphics and volume, then offers a short tutorial (later under **Tutorial** in the main menu).
+The first start asks for language, brightness, graphics and the volumes, then offers a short tutorial (later under **Tutorial** in the main menu).
 
 ## Folders
 
