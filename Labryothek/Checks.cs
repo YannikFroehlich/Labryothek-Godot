@@ -333,6 +333,7 @@ public partial class Main
             var gallery = game.Map.Where(c => c.Floor == floor && c.Level == floor && c.Stairs == null && c.Type != CellType.Wall)
                 .MinBy(c => new Vector2(c.X + 0.5f - middle, c.Y + 0.5f - middle).Length())!;
             await Look($"gallery{floor}", gallery.X + 0.5f, gallery.Y + 0.5f, middle, middle, -0.5f);
+            Expect(clock.Text.StartsWith(Tr($"Floor {floor + 1}") + "\n"), $"the floor in the chosen language, not {clock.Text}");
             for (int i = 0; i < 100; i++)
                 Move(1, 0, true, 0.02f);
             Expect(cells[((int)x, (int)z)] is { } still && still.Level == floor, $"stays behind the railing of floor {floor + 1}");

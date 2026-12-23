@@ -771,7 +771,7 @@ public partial class Main : Node3D
         if (statusIn <= 0)
         {
             statusIn = 0.25f;
-            clock.Text = (floors ? $"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}\n" : "") + Menu.Time(played)[..^3]; // whole seconds
+            clock.Text = (floors ? Tr($"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}") + "\n" : "") + Menu.Time(played)[..^3]; // whole seconds
             frameRate.Show(Engine.GetFramesPerSecond());
             help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }
