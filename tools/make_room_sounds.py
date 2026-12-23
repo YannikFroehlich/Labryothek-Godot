@@ -1,6 +1,6 @@
 """Creates all sounds of the game except those of the ghost (make_ghost_sounds.py): menu, steps, doors, keys,
 the room itself and the golden book. All of them stand in the same empty hall and none of them is friendly.
-The steps are the recordings in footsteps/, reworked; everything else is made from nothing.
+The steps and the key in the lock are recordings (footsteps/, lock/), reworked; everything else is made from nothing.
 Pure standard library. Usage: python make_room_sounds.py <Labryothek/Sounds folder>"""
 import math, os, random, struct, sys, wave
 from multiprocessing import Pool
@@ -143,8 +143,8 @@ def menu():
 
 
 def recorded(name):
-    """One of the real footsteps, from the moment it begins."""
-    w = wave.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "footsteps", name + ".wav"))
+    """A real sound, from the moment it begins."""
+    w = wave.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".wav"))
     x = [s / 32768 for s in struct.unpack(f"<{w.getnframes()}h", w.readframes(w.getnframes()))]
     top = max(abs(s) for s in x)
     return x[max(0, next(i for i, s in enumerate(x) if abs(s) > 0.05 * top) - 200):]
@@ -154,7 +154,7 @@ def steps():
     """Real shoes, made softer. Invented steps do not work here: noise that starts at once sounds like a shot,
     tones sound like knocking on wood."""
     random.seed(21)
-    shoes = [recorded(f"footstep{k}") for k in (1, 2, 3)]
+    shoes = [recorded(f"footsteps/footstep{k}") for k in (1, 2, 3)]
     # speed of the tape (lower = heavier), highest frequency, seconds to fade in, loudness
     for gait, speed, dull, soft, loudness in (("walk", 0.88, 1800, 0.006, -26), ("run", 0.98, 2600, 0.004, -23), ("sneak", 0.78, 700, 0.03, -35)):
         for k in range(1, 6):
@@ -180,22 +180,25 @@ def steps():
 def doors():
     random.seed(8)
     iron = ((1130, 0.45, 45), (1790, 0.4, 60), (3040, 0.25, 85), (4730, 0.12, 120))
-    x = silence(2.4) # the key slides in, turns past the wards, the bolt springs back and the whole door sighs
-    rustle(x, 0.02, 0.22, 2300, 1.5, 0.9, 1.5)
-    for t, g in ((0.05, 0.12), (0.12, 0.15), (0.24, 0.3), (0.36, 0.25), (0.47, 0.3)):
-        ring(x, t, iron, g)
-    ring(x, 0.63, iron, 0.5)
-    ring(x, 0.632, ((47, 1.1, 9), (84, 1, 15), (149, 0.8, 22), (287, 0.4, 34)), 1.1, 0.002)
-    creak(x, 0.8, 0.8, 6, 15, 0.5, (190, 350, 610, 990))
-    write("door_unlock", [hall(x, 0.7, 1.5)], -15)
+    # The weight of both lies above 150 Hz: small speakers play nothing below, and the door seemed to be silent
+    # A real key in the lock of a wooden door (invented ones only click): in, turned from 0.3 s, the bolt at 0.68 and 0.79 s, see Locks.cs.
+    # Recorded at 48000 Hz and played at 44100: a little slower and deeper, the lock of a larger door
+    x = [s * (1 + 0.8 * max(0, 1 - i / (0.6 * RATE))) for i, s in enumerate(recorded("lock/key_turn"))] # going in is quieter than the bolt
+    top = max(abs(s) for s in x)
+    x = [math.tanh(3.5 * s / top) for s in x] # rounds off the short peaks: they would keep everything else quiet
+    fade = int(0.15 * RATE)
+    x = [s * min(1, (len(x) - i) / fade) for i, s in enumerate(x)] + silence(1.2)
+    write("door_unlock", [hall(x, 0.3, 1.2)], -10)
 
-    x = silence(3.6) # the heavy door has not been opened for a long time: it groans almost like a voice
-    creak(x, 0, 1.25, 9, 46, 2, (240, 455, 830, 1500))
-    creak(x, 0.25, 0.9, 5, 19, 1.1, (150, 290, 520, 900))
-    moan(x, 0.15, 1.5, 88, 128, 0.22)
-    rustle(x, 0, 1.2, 210, 0.8, 0.5)
-    ring(x, 1.22, ((43, 1.1, 7), (71, 0.9, 12), (128, 0.6, 20)), 0.9, 0.003)
-    write("door_open", [hall(x, 0.8, 1.9)], -15)
+    x = silence(3.4) # the latch gives way; the heavy door groans on dry hinges while it swings (1 s) and knocks against the wall
+    ring(x, 0.002, iron, 0.7)
+    ring(x, 0.004, ((172, 0.8, 24), (335, 0.7, 32), (610, 0.4, 45)), 0.8, 0.0015)
+    creak(x, 0.04, 1.1, 10, 58, 3, (330, 620, 1130, 1950))
+    creak(x, 0.2, 0.85, 6, 24, 1.6, (210, 400, 740, 1250))
+    moan(x, 0.15, 1.3, 98, 140, 0.15)
+    rustle(x, 0, 1.1, 420, 0.7, 0.6)
+    ring(x, 1.0, ((71, 0.35, 12), (146, 0.8, 18), (263, 0.6, 26), (440, 0.3, 36)), 0.9, 0.002)
+    write("door_open", [hall(x, 0.65, 1.7)], -13)
 
     x = silence(2.6) # locked: the handle rattles. Then something knocks back from the other side
     for t, g in ((0.01, 0.8), (0.1, 0.55), (0.23, 1), (0.31, 0.6)):

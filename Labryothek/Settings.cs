@@ -18,8 +18,8 @@ public partial class Menu
     /// </summary>
     public void Refresh()
     {
-        if (Visible && Current == Page.Settings)
-            Open(Page.Settings);
+        if (Visible && Current is Page.Settings or Page.Welcome)
+            Open(Current);
     }
 
     /// <summary>
@@ -27,7 +27,8 @@ public partial class Menu
     /// </summary>
     private void GammaTest()
     {
-        var signs = new[] { 0.012f, 0.05f, 0.16f }.Select(dark => (dark, sign: new Label { Text = "N", CustomMinimumSize = new Vector2(110, 0), HorizontalAlignment = HorizontalAlignment.Center })).ToArray();
+        bool first = Current == Page.Welcome; // larger there
+        var signs = new[] { 0.012f, 0.05f, 0.16f }.Select(dark => (dark, sign: new Label { Text = "N", CustomMinimumSize = new Vector2(first ? 240 : 110, 0), HorizontalAlignment = HorizontalAlignment.Center })).ToArray();
         void Show()
         {
             foreach (var (dark, sign) in signs)
@@ -35,19 +36,22 @@ public partial class Menu
         }
         Slider("Gamma", "gamma", Percent, Show);
         var row = Row("");
+        row.GetChild<Label>(0).Visible = !first;
         var picture = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         picture.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = Colors.Black, BorderColor = Frame, BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2 });
         var line = new HBoxContainer();
         foreach (var (_, sign) in signs)
         {
-            sign.AddThemeFontSizeOverride("font_size", 44);
+            sign.AddThemeFontSizeOverride("font_size", first ? 130 : 44);
             line.AddChild(sign);
         }
         picture.AddChild(line);
         row.AddChild(picture);
-        var hint = new Label { Text = "Left hidden, middle\nonly just visible", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var hint = new Label { Text = "Left hidden, middle only just visible" };
         hint.AddThemeFontSizeOverride("font_size", 22);
         hint.AddThemeColorOverride("font_color", Frame);
+        row = Row("");
+        row.GetChild<Label>(0).Visible = !first;
         row.AddChild(hint);
         Show();
     }
@@ -181,11 +185,7 @@ public partial class Menu
                 Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "glow");
                 break;
             case "Audio":
-                Slider("Everything", "volume", Percent);
-                Slider("Ambience", "ambience", Percent);
-                Slider("Steps and doors", "effects", Percent);
-                Slider("Ghost", "voices", Percent);
-                Slider("Menu", "interface", Percent);
+                Volumes();
                 Choice("In the background", "mute", new[] { "Play on", "Silent" });
                 var devices = AudioServer.GetOutputDeviceList();
                 Cycle("Output", devices, Math.Max(0, Array.IndexOf(devices, options.Text("audio", "device") ?? "Default")), i =>
@@ -202,12 +202,29 @@ public partial class Menu
     }
 
     /// <summary>
+    /// Every volume, with something to hear when it is moved (the ambience never stops anyway).
+    /// </summary>
+    private void Volumes()
+    {
+        foreach (var (text, option, bus, heard) in new[] { ("Everything", "volume", Sounds.Effects, "step_walk1"), ("Ambience", "ambience", "", ""), ("Steps and doors", "effects", Sounds.Effects, "step_walk1"),
+                     ("Ghost", "voices", Sounds.Ghost, "ghost_step1"), ("Menu", "interface", Sounds.Interface, "menu_click") })
+            Slider(text, option, Percent, () =>
+            {
+                if (heard == "")
+                    return;
+                sample.Bus = bus;
+                sample.Play(heard);
+            });
+    }
+
+    /// <summary>
     /// Every language by its own name, so everybody finds back to theirs.
     /// </summary>
     private void Language()
     {
         var row = Row("Language");
         row.GetChild<Label>(0).VerticalAlignment = VerticalAlignment.Top;
+        row.GetChild<Label>(0).Visible = Current == Page.Settings; // on the first page there is nothing else
         var all = new GridContainer { Columns = 4, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         foreach (string gap in new[] { "h_separation", "v_separation" })
             all.AddThemeConstantOverride(gap, 10);
@@ -220,8 +237,9 @@ public partial class Menu
             button.Pressed += () =>
             {
                 Languages.Choose(options, number);
-                Open(Page.Settings); // some texts are put together there
-                column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == Languages.All[number].name).GrabFocus();
+                Open(Current); // some texts are put together there
+                if (Current == Page.Settings) // on the first page the way on is next
+                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == Languages.All[number].name).GrabFocus();
             };
             all.AddChild(button);
         }

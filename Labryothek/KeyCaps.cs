@@ -74,7 +74,7 @@ public partial class KeyCaps : PanelContainer
     public string Shown => shown;
 
     /// <summary>
-    /// A mouse with the button in gold that is meant: "left", "right", "middle" (pressed) or "wheel" (turned).
+    /// A mouse with the button in gold that is meant: "left", "right", "middle" (pressed) or "wheel" (turned); "look" = moved.
     /// </summary>
     private partial class MouseIcon : Control
     {
@@ -105,6 +105,12 @@ public partial class KeyCaps : PanelContainer
             float wide = w * (wheel ? 0.3f : 0.2f), high = h * (wheel ? 0.34f : 0.24f);
             Part(new Rect2((w - wide) / 2 - 1.5f, h * 0.23f - high / 2 - 1.5f + 2, wide + 3, high + 3), new Color("2a1a10"), 4, 4, 4);
             Part(new Rect2((w - wide) / 2, h * 0.23f - high / 2 + 2, wide, high), wheel ? gold : edge, 3, 3, 3);
+            if (part == "look") // to both sides
+                foreach (int way in new[] { -1, 1 })
+                {
+                    var tip = new Vector2(w / 2 + way * w * 0.36f, h * 0.68f);
+                    DrawColoredPolygon(new[] { tip, tip + new Vector2(-way * w * 0.2f, -h * 0.11f), tip + new Vector2(-way * w * 0.2f, h * 0.11f) }, new Color("2a1a10"));
+                }
             if (part == "wheel") // up and down
                 foreach (int way in new[] { -1, 1 })
                 {

@@ -266,6 +266,43 @@ public partial class Main
     }
 
     /// <summary>
+    /// Records what really comes out while a door is unlocked and opens, on the way through all volumes and effects.
+    /// </summary>
+    private async Task CheckDoorSound()
+    {
+        NewMaze(learn: true);
+        var door = game.Map.Single(c => c.Type == CellType.Door);
+        game.MovePlayerTo(4, 5); // the key
+        await Wait(4); // it has been heard
+        game.MovePlayerTo(door.X - 1, door.Y);
+        (x, z, yaw) = (door.X - 0.5f, door.Y + 0.5f, Mathf.Pi / 2);
+        var tape = new AudioEffectRecord();
+        AudioServer.AddBusEffect(0, tape);
+        await Wait(1);
+        tape.SetRecordingActive(true);
+        await Wait(1); // the room alone
+        await Press(Key.F);
+        Expect(locks.Busy, "unlocks");
+        await Wait(4);
+        tape.SetRecordingActive(false);
+        var heard = tape.GetRecording();
+        heard.SaveToWav(Path.Combine(checkFolder!, "door.wav"));
+        float Loudness(float from, float to) // in dB
+        {
+            int rate = heard.MixRate * (heard.Stereo ? 2 : 1);
+            var part = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(heard.Data)[(int)(from * rate)..(int)(to * rate)];
+            double sum = 0;
+            foreach (short s in part)
+                sum += (double)s * s;
+            return (float)(10 * Math.Log10(sum / part.Length / 32768 / 32768));
+        }
+        float room = Loudness(0, 0.9f), key = Loudness(1.75f, 2.5f), opening = Loudness(2.8f, 3.6f);
+        GD.Print($"room {room:0} dB, key {key:0} dB, opening {opening:0} dB");
+        Expect(key > -20 && opening > -22, "the key and the door can be heard clearly");
+        AudioServer.RemoveBusEffect(0, AudioServer.GetBusEffectCount(0) - 1);
+    }
+
+    /// <summary>
     /// The same view with each kind of graphics, still and while it turns, and how fast it is. On its own: "--only=graphics".
     /// </summary>
     private async Task CheckGraphics()
@@ -626,7 +663,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial };
 
     /// <summary>
     /// Every page in every language: each text is translated, has all its letters and fits.
@@ -687,6 +724,16 @@ public partial class Main
             await Look("pause", menu, 720);
             menu.OpenVictory(null, 83.2, 90, 3);
             await Look("victory", menu, 1600);
+            menu.Learning = true;
+            menu.OpenVictory(null, 83.2, 90, 3);
+            await Look("learnt", menu, 1600);
+            menu.Learning = false;
+            for (int page = 0; page < Menu.WelcomePages; page++)
+            {
+                menu.ShowWelcome(page);
+                await Wait(0.4f);
+                await Look($"welcome{page}", menu, 860);
+            }
             menu.Visible = !(editor.Visible = true);
             for (int tool = 10; tool >= 0; tool--)
             {
@@ -705,6 +752,188 @@ public partial class Main
             Expect(said.Contains(title), $"no translation: {title}");
         Languages.Choose(options, 0);
         ShowMainMenu();
+    }
+
+    /// <summary>
+    /// The first start: page after page, back again, and on into the tutorial.
+    /// </summary>
+    private async Task CheckWelcome()
+    {
+        ShowMainMenu();
+        menu.ShowWelcome(0);
+        for (int page = 0; page < Menu.WelcomePages; page++)
+        {
+            await Wait(1.2f);
+            await Shot($"welcome{page}");
+            if (page == 0)
+            {
+                await Click("Deutsch");
+                Expect(TranslationServer.GetLocale() == "de" && menu.Current == Menu.Page.Welcome, "language chosen");
+                await Shot("welcome0_de");
+                await Click("English");
+            }
+            if (page == 1)
+            {
+                var gamma = Slider("gamma").GetGlobalRect();
+                await ClickAt(gamma.Position + gamma.Size * new Vector2(0.8f, 0.5f));
+                Expect(options["gamma"] > 1.4f, "brightness counts");
+                await Shot("welcome1_bright");
+                options["gamma"] = 1;
+            }
+            if (page == 2)
+            {
+                await Click("Low");
+                Expect(options.Preset == 0, "graphics count");
+                await Click("High");
+            }
+            if (page == 3)
+            {
+                var ghost = Slider("voices").GetGlobalRect();
+                await ClickAt(ghost.GetCenter());
+                Expect(options["voices"] is > 0.4f and < 0.6f && options["volume"] == 1, "each volume alone");
+                options["voices"] = 1;
+                await Press(Key.Escape);
+                Expect(menu.FindChildren("*", "Label", true, false).Cast<Label>().Any(l => l.Text == "Graphics"), "escape goes back a page");
+                await Click("Continue");
+            }
+            Expect(!menu.Welcomed, "comes again until it was finished");
+            if (page < Menu.WelcomePages - 1)
+                await Click("Continue");
+        }
+        await Press(Key.Enter);
+        Expect(learning && !InMenu && menu.Welcomed, "leads into the tutorial");
+        await Press(Key.Escape);
+        await Click("Main menu");
+        Expect(!learning && menu.Current == Menu.Page.Main, "the tutorial can be left");
+        await Shot("main");
+    }
+
+    /// <summary>
+    /// Plays the tutorial with real keys, is caught once, and gets through.
+    /// </summary>
+    private async Task CheckTutorial()
+    {
+        void Hold(Key key, bool down) => Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down });
+        async Task Until(Func<bool> done, float seconds, string what)
+        {
+            for (float end = time + seconds; time < end && failed.Count == 0 && !done();) // after the first mistake the rest means nothing
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Expect(done(), $"{what} (lesson {lesson}, at {x:0.0} {z:0.0})");
+        }
+        async Task Go(float toX, float toZ, Key? with = null)
+        {
+            Vector2 Way() => new(toX - x, toZ - z);
+            if (with is { } more)
+                Hold(more, true);
+            Hold(Key.W, true);
+            await Until(() =>
+            {
+                yaw = Mathf.LerpAngle(yaw, Mathf.Atan2(Way().X, -Way().Y), 0.2f);
+                return Way().Length() < 0.2f || caughtTime >= 0;
+            }, 12, $"walks to {toX} {toZ}");
+            Hold(Key.W, false);
+            if (with is { } held)
+                Hold(held, false);
+        }
+        async Task Next(Lesson now, string? picture = null)
+        {
+            await Until(() => lesson >= now, 4, $"comes to {now}");
+            await Wait(0.45f);
+            if (picture != null)
+                await Shot(picture);
+        }
+
+        options["ghost"] = 0; // the tutorial has its own all the same
+        menu.Open(Menu.Page.Main);
+        await Click("Tutorial");
+        await Wait(1.2f);
+        Expect(learning && lesson == Lesson.Look && lessonCaps.Visible, "begins with looking");
+        await Shot("learn_look");
+        for (float turned = 0; turned < 1.3f; turned += 0.05f)
+        {
+            yaw += 0.05f;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        await Wait(0.15f);
+        await Shot("learn_done");
+        await Next(Lesson.Walk, "learn_walk");
+        await Go(4.5f, 1.5f);
+        await Next(Lesson.Sprint, "learn_sprint");
+        await Go(7.6f, 1.5f, Key.Shift);
+        await Next(Lesson.Light);
+        await Wait(1);
+        await Shot("learn_light");
+        await Go(8.3f, 1.5f);
+        await Wait(0.3f);
+        Expect(prompt.Visible && !lessonCaps.Visible, "one thing at a time at the lighter");
+        await Shot("learn_lighter");
+        await Press(Key.F);
+        await Next(Lesson.Way, "learn_way");
+        await Press(Key.H);
+        await Next(Lesson.Key);
+        await Go(9.5f, 1.5f);
+        await Go(9.5f, 3.5f);
+        await Go(7.5f, 3.5f);
+        await Shot("learn_key");
+        await Go(7.5f, 5.5f);
+        await Go(4.5f, 5.5f);
+        await Next(Lesson.Door, "learn_door");
+        await Go(7.5f, 5.5f);
+        await Go(7.5f, 3.5f);
+        await Go(9.4f, 3.5f);
+        await Wait(0.3f);
+        await Shot("learn_unlock");
+        await Press(Key.F);
+        await Until(() => !locks.Busy, 5, "unlocks");
+        effects.Play("bump");
+        await Wait(0.3f);
+        Expect(doorSound.Playing && doorSound.Stream == Sounds.Get("door_open"), "the door can be heard, whatever comes after it");
+        await Wait(1);
+        await Go(13.5f, 3.5f);
+        await Next(Lesson.Hide);
+        yaw = Mathf.Pi;
+        await Wait(1.5f);
+        Expect(figure != null && game.Ghost!.Mood == GhostMood.Wandering && caught == 0, "the ghost waits");
+        await Shot("learn_ghost");
+
+        // Straight into its arms first
+        await Go(13.5f, 9);
+        await Until(() => caught == 1, 8, "caught");
+        await Until(() => caughtTime < 0, 4, "goes on");
+        Expect(lesson == Lesson.Hide && x < 2, "hiding once more, from the start");
+        await Wait(1.5f);
+        await Go(9.5f, 1.5f, Key.Shift);
+        await Go(9.5f, 3.5f, Key.Shift);
+        await Go(13.5f, 3.5f, Key.Shift);
+        Expect(caught == 1 && GhostWaits(game.Ghost!), "it waits again");
+        await Go(13.4f, 5.4f);
+        await Press(Key.F);
+        await Next(Lesson.Wait);
+        await Until(() => new Vector2((float)game.Ghost!.X - x, (float)game.Ghost.Z - z).Length() < 0.9f, 9, "it comes by");
+        await Shot("learn_hidden");
+        await Until(() => lesson > Lesson.Wait || game.Ghost == null, 25, "and goes");
+        Expect(caught == 1, "not caught in the wardrobe");
+        await Next(Lesson.Leave, "learn_leave");
+        await Press(Key.F);
+        await Next(Lesson.Sneak, "learn_sneak");
+        Expect(lessonCaps.Visible, "nothing covers the next lesson");
+        await Go(13.5f, 9.5f, Key.Ctrl);
+        await Go(13.5f, 11.5f);
+        await Next(Lesson.Lean, "learn_lean");
+        Hold(Key.E, true);
+        await Wait(0.5f);
+        Hold(Key.E, false);
+        await Next(Lesson.Book, "learn_book");
+        await Go(8.5f, 11.5f);
+        Hold(Key.W, true);
+        await Until(() => menu.Visible, 12, "the golden book");
+        Hold(Key.W, false);
+        await Wait(1);
+        await Shot("learn_ready");
+        Expect(options.Best(RecordName) == null, "no best time");
+        await Click("Play");
+        Expect(menu.Current == Menu.Page.NewGame && !learning, "on to the real maze");
+        options["ghost"] = 1;
     }
 
     /// <summary>

@@ -18,6 +18,8 @@ Download `Labryothek.exe` from the latest release and start it. Nothing has to b
 
 Every key and controller button can be changed in the settings.
 
+The first start asks for language, brightness, graphics and the volumes, then offers a short tutorial (later under **Tutorial** in the main menu).
+
 ## Folders
 
 - `Labryothek/`: the game (Godot project)
@@ -66,12 +68,14 @@ Every key and controller button can be changed in the settings.
   `languages.json` has every text in the other languages side by side (`Languages.cs`). `--language=de` starts a check run in another one.
 - Main menu (`Menu.cs`: under Play a card per difficulty, or with Custom one per maze in `Documents/Labryothek`, where the level builder saves; ghost on/off, settings) in front of a live corridor; Esc pauses. A clock, a victory screen and best times per difficulty, with
   and without the ghost apart. Settings and best times are saved in `user://settings.cfg` (`Options.cs`).
+- First start (`Welcome.cs`): four short pages, a candle is lit for each; the corridor beside them shows at once what a setting does. They come again until the last page was answered (`welcomed` in `settings.cfg`).
+- Tutorial (`Lessons.cs`, its maze in `Tutorial.cs` of the core): one thing to do at a time, shown with the keys of the device in use; the next comes when it is done. The ghost there waits until the player hides or comes too close, looks for them once and leaves.
 - The goal (`Goal.cs`): the golden book lies open above a pedestal, leafs through itself and lets letters rise, between candles
   and a magic circle; it bursts into light when found.
 - Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
   controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
   RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, Start menu; in menus A picks, B goes back, LB/RB change the page.
-- All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer.
+- All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
 - Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
   only the chunks around a change are built anew): draw with the left button, right button = bring back what was there before, wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
