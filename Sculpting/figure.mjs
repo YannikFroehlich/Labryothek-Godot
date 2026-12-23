@@ -11,6 +11,8 @@ export function figure({ bones, parts, chains, sheets, next, room }) {
   const index = new Map(bones.map(([n], i) => [n, i]));
   function weights(list) { list = list.filter(w => w[1] > 0.01).sort((a, b) => b[1] - a[1]).slice(0, 4); const sum = list.reduce((s, w) => s + w[1], 0); return list.map(([n, w]) => [index.get(n), w / sum]); }
 
+  const skinAt = (p, list) => list.length === 1 ? [[index.get(list[0]), 1]] : weights(list.map(j => [j, 1 / (1e-6 + Math.max(0, reach.get(j)(...p)) ** 5)]).map(([j, w], _, all) => [j, w / Math.max(...all.map(a => a[1]))]));
+
   /** Work for one thread: first the size of a part, then its skin. */
   const measure = i => bounds(parts[i].shape, ...(room ?? []));
   let sized = false;
@@ -24,13 +26,14 @@ export function figure({ bones, parts, chains, sheets, next, room }) {
       m.colors = m.points.map((p, i) => {
         const [x, y, z] = p, wear = clamp((f(x + h, y, z) + f(x - h, y, z) + f(x, y + h, z) + f(x, y - h, z) + f(x, y, z + h) + f(x, y, z - h)) / h * 0.45 - 0.12);
         const ao = shade(p, m.normals[i]), dark = part.material === 'glow' ? 1 : mix(0.16, 1, ao);
-        return part.paint({ p, wear, ao }).map(c => c * dark);
+        return part.paint({ p, wear, ao }).map((c, k) => k < 3 ? c * dark : c); // a fourth number is passed on as it is
       });
-      m.skin = m.points.map(p => part.joints.length === 1 ? [[index.get(part.joints[0]), 1]] : weights(part.joints.map(j => [j, 1 / (1e-6 + Math.max(0, reach.get(j)(...p)) ** 5)]).map(([j, w], _, all) => [j, w / Math.max(...all.map(a => a[1]))])));
+      m.skin = m.points.map(p => skinAt(p, part.joints));
       return m;
     }
-    const s = sheets[i - parts.length], m = sheet(s.at, s.nu, s.nt, s.thick); m.material = s.material ?? 'cloth'; m.name = s.wind[0];
-    m.colors = m.points.map((p, i) => { const ao = shade(p, m.normals[i]), [u, t] = m.uv[i], c = m.back[i] ? s.lining : t > 0.955 && s.hem ? s.hem : s.out({ p, wear: 0.25 * t + 0.5 * clampSmooth(Math.min(u, 1 - u)), ao }); return c.map(v => v * mix(0.3, 1, ao)); });
+    const s = sheets[i - parts.length], m = sheet(s.at, s.nu, s.nt, s.thick); m.material = s.material ?? 'cloth'; m.name = s.name ?? s.wind[0];
+    m.colors = m.points.map((p, i) => { const ao = shade(p, m.normals[i]), [u, t] = m.uv[i], c = m.back[i] ? s.lining : t > 0.955 && s.hem ? s.hem : s.out({ p, u, t, wear: 0.25 * t + 0.5 * clampSmooth(Math.min(u, 1 - u)), ao }); return c.map(v => v * mix(0.3, 1, ao)); });
+    if (s.joints) { const w = skinAt(s.root, s.joints); m.skin = m.points.map(() => w); return m; } // stiff, goes along with what it sits on
     m.skin = m.uv.map(([u, t]) => {
       const a = clamp(s.across(u), 0, s.wind.length - 1), i = Math.min(Math.floor(a), Math.max(0, s.wind.length - 2)), out = [], along = t * s.segments - 0.5;
       const k = clamp(Math.floor(along), 0, s.segments - 1), f = clamp(along - k), k2 = Math.min(k + 1, s.segments - 1);
@@ -109,9 +112,9 @@ export function rig({ bones, joints, chains }) {
         for (const s of ['L', 'R']) low = Math.min(low, V.add(body.P.get('foot' + s), Q.rot(body.R.get('foot' + s), V.sub([J('toe' + s)[0], 0, J('toe' + s)[2]], J('foot' + s))))[1]);
       }
       times.push(clip.time); hips.push(...hips.slice(0, 3)); // closes the loop
-      let jump = 0;
-      for (const [n, q] of turns) { const a = q.slice(-4), b = q.slice(0, 4); jump = Math.max(jump, 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, v, i) => s + v * b[i], 0))))); q.push(...b); for (let i = 4; i < q.length; i += 4) if (q[i] * q[i - 4] + q[i + 1] * q[i - 3] + q[i + 2] * q[i - 2] + q[i + 3] * q[i - 1] < 0) for (let c = 0; c < 4; c++) q[i + c] *= -1; }
-      console.log(`${name}: ${clip.time} s, lowest toe ${low.toFixed(3)} m, largest turn over the loop ${(jump * 57.3).toFixed(0)} deg`);
+      let jump = 0, what = '';
+      for (const [n, q] of turns) { const a = q.slice(-4), b = q.slice(0, 4); const by = 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)))); if (by > jump) [jump, what] = [by, n]; q.push(...b); for (let i = 4; i < q.length; i += 4) if (q[i] * q[i - 4] + q[i + 1] * q[i - 3] + q[i + 2] * q[i - 2] + q[i + 3] * q[i - 1] < 0) for (let c = 0; c < 4; c++) q[i + c] *= -1; }
+      console.log(`${name}: ${clip.time} s, lowest toe ${low.toFixed(3)} m, largest turn over the loop ${(jump * 57.3).toFixed(0)} deg (${what})`);
       return { name, times, hips, turns };
     });
   }

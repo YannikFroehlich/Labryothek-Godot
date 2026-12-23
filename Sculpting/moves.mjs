@@ -18,7 +18,7 @@ export const still = (z = 0, x = 0, yaw = 0, pitch = 0) => ({ z, y: 0, pitch, x,
 const relaxed = (t, s) => ({ swing: 0.04 + 0.02 * wave(t / 3), out: 0.17, elbow: 0.3 + 0.02 * wave(t / 3 + 0.2), inward: 0.25, fist: 0.25 });
 export const clips = {
   Stehen: { time: 6, speed: 0, pose(t) {
-    const b = wave(t / 3), look = smooth(0.8, 1.6, t) * (1 - smooth(2.6, 3.4, t)) - smooth(3.4, 4.1, t) * (1 - smooth(5, 5.8, t)), w = wave(t / 6);
+    const b = wave(t / 3), look = 0.12 * wave(t / 6 + 0.3), w = 0.6 * wave(t / 6); // looking around comes from the game
     return { hips: { x: 0.018 * w, y: -0.012 + 0.002 * b, z: 0, rot: [0, 0.05 * look, -0.025 * w] }, spine: [0.015 - 0.01 * b, 0.06 * look, 0.03 * w], chest: [0.02 - 0.022 * b, 0.1 * look, 0.01 * w], neck: [0.02, 0.15 * look, 0], head: [0.04 + 0.01 * b, 0.36 * look, 0.05 * look], arms: [relaxed(t), relaxed(t + 0.4)], feet: [still(0.03, 0.02, 0.2), still(-0.03, 0.02, 0.24)] };
   } },
   Gehen: { time: 1.08, speed: 1.35, pose(t) {
@@ -69,7 +69,8 @@ function solve(pose) {
     const v = V.add(V.add([0, 0, 0], u, cos(a.elbow)), f, sin(a.elbow)), g = V.add(V.add([0, 0, 0], f, cos(a.elbow)), u, -sin(a.elbow));
     place('arm' + s, Q.mul(chest, Q.aim(d0, [0, 0, 1], u, f))); place('fore' + s, Q.mul(chest, Q.aim(e0, [0, 0, 1], v, g)));
     place('hand' + s, Q.mul(R.get('fore' + s), Q.axis([0, 0, 1], side * -0.08)));
-    place('fingers' + s, Q.mul(R.get('hand' + s), Q.axis(V.norm(V.add([0, 0, 1], e0, -e0[2])), -side * a.fist * 1.1)));
+    const across = V.norm(V.add([0, 0, 1], e0, -e0[2])), palm = V.cross(e0, across).map(v => v * side), thumb = V.norm(V.sub(J('f4b' + s), J('f4a' + s))), fold = V.norm(V.cross(thumb, V.add(palm, across, -0.7)));
+    for (let f = 0; f < 5; f++) for (const [k, n] of ['a', 'b'].entries()) b.place(`f${f}${n}${s}`, Q.mul(R.get(k ? `f${f}a${s}` : 'hand' + s), f === 4 ? Q.axis(fold, a.fist * 0.45) : Q.axis(across, -side * a.fist * (k ? 1.1 : 0.8) * (1 + 0.07 * f))));
     leg(b, s, pose.feet[i]);
   }
   return b;

@@ -23,22 +23,31 @@ float cloud(vec2 p) {
 
 void fragment() {
 	vec2 p = (UV - 0.5) * vec2(aspect, 1.0);
-	float near = 9.0;
-	for (int i = 0; i < 4; i++) { // how deep in a cut: < 0 inside
+	float near = 9.0, across = 0.0, streak = 0.0;
+	for (int i = 0; i < 4; i++) { // how far from a cut: < 0 inside
 		float n = float(i) - 1.5, slow = clamp(age * 5.5 - float(i) * 0.12, 0.0, 1.0);
-		float along = 0.5 - p.y * 0.95 - p.x * 0.22; // from below to above
-		along = 1.0 - along;
-		float middle = p.x + p.y * 0.42 - n * (0.3 + 0.05 * sin(along * 3.0)) + 0.06 * sin(along * 2.6 + n);
-		float length_ = 0.86 - 0.1 * abs(n);
-		float t = (along - 0.5) / length_ + 0.5;
-		float wide = 0.034 * sqrt(max(0.0, sin(3.1416 * clamp(t, 0.0, 1.0)))) * (1.0 + 0.5 * noise(vec2(along * 30.0, n * 7.0))) * step(t, slow) * (0.6 + 0.4 * slow);
-		near = min(near, wide > 0.001 ? abs(middle) - wide : 9.0);
+		if (slow <= 0.0)
+			continue;
+		slow = 1.0 - (1.0 - slow) * (1.0 - slow);
+		float half_ = 0.47 - 0.035 * abs(n - 0.4), down = dot(p - vec2(n * 0.32, 0.0), vec2(-0.387, 0.922)) + 0.012 * n; // along the cut, from above to below
+		float t = (down + half_) / (2.0 * half_ * slow); // as long as it is by now it has a point at both ends
+		float middle = dot(p - vec2(n * 0.32, 0.0), vec2(0.922, 0.387)) + 0.05 * sin(down * 2.8 + n) + 0.004 * (noise(vec2(down * 22.0, n * 5.0)) - 0.5);
+		float in_ = clamp(t, 0.0, 1.0);
+		float wide = 0.046 * pow(max(0.0, sin(3.1416 * pow(in_, 0.75))), 1.15) * (0.7 + 0.6 * noise(vec2(down * 26.0, n * 7.0 + sign(middle) * 3.0)));
+		float beyond = max(max(-t, t - 1.0), 0.0) * 2.0 * half_ * slow;
+		float far = length(vec2(max(abs(middle) - wide, 0.0), beyond));
+		float here = far > 0.0 ? far : abs(middle) - wide;
+		if (here < near) {
+			near = here;
+			across = clamp(abs(middle) / max(wide, 0.001), 0.0, 1.0);
+			streak = noise(vec2(middle * 260.0 + n * 13.0, down * 7.0));
+		}
 	}
-	float cut = 1.0 - smoothstep(-0.006, 0.002, near), rim = exp(-max(near, 0.0) * 55.0) * step(near, 5.0);
-	float dark = smoothstep(0.18, 0.42, age + 0.25 * exp(-max(near, 0.0) * 6.0) - 0.1);
+	float cut = 1.0 - smoothstep(-0.003, 0.0015, near), rim = exp(-max(near, 0.0) * 55.0);
+	float dark = smoothstep(0.18, 0.42, age + 0.25 * exp(-max(near, 0.0) * 6.0) - 0.03); // all of it by CaughtScreen.Dark
 	float smoke = cloud(p * 2.6 + vec2(age * 0.12, -age * 0.35));
 	vec3 deep = vec3(0.012, 0.004, 0.005) + vec3(0.17, 0.012, 0.008) * smoke * smoke * (1.2 - length(p));
-	vec3 blood = vec3(0.42, 0.018, 0.012) * (0.55 + 0.75 * noise(p * vec2(60.0, 9.0)));
+	vec3 blood = mix(vec3(0.26, 0.007, 0.006), vec3(0.66, 0.03, 0.018), across * across) * (0.6 + 0.7 * streak); // deep in the middle, wet at the edges
 	vec3 color = mix(vec3(0.5, 0.02, 0.01), deep, dark);
 	color = mix(color + vec3(0.4, 0.02, 0.01) * rim * 0.6, blood, cut * mix(0.35, 0.85, dark));
 	float alpha = max(max(dark, cut), rim * 0.7);

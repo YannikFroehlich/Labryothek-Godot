@@ -25,14 +25,15 @@ export const arms = [arm('', [0.185, 1.745, -0.025], [0.345, 1.32, -0.045], [0.4
 
 // ---- Colours ----
 const hex = h => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-const C = { skin: hex('#807868'), skinDark: hex('#2f2822'), sore: hex('#4d2620'), ink: hex('#050508'), inkShine: hex('#15151d'), tooth: hex('#b8a067'), toothDark: hex('#2e1a0c'), cloth: hex('#35332f'), dust: hex('#77716a'), iron: hex('#4a423b'), rust: hex('#7c4224'), paper: hex('#a39c8c'), paperDark: hex('#6f675a') };
+const C = { skin: hex('#7b7c74'), skinDark: hex('#23211f'), sore: hex('#4d2620'), ink: hex('#050508'), inkShine: hex('#15151d'), tooth: hex('#b8a067'), toothDark: hex('#2e1a0c'), cloth: hex('#35332f'), dust: hex('#77716a'), iron: hex('#4a423b'), rust: hex('#7c4224'), paper: hex('#a39c8c'), paperDark: hex('#6f675a') };
 const spots = (p, f) => noise(p[0] * f, p[1] * f, p[2] * f);
 /** Dead skin; ink(p) 0..1 says where it is soaked. */
 const skinPaint = ink => ({ p, wear, ao }) => {
   let c = V.mix(C.skinDark, C.skin, clamp(-0.1 + 0.85 * ao + 0.55 * wear + 0.32 * spots(p, 30) + 0.2 * spots(p, 8)));
   c = V.mix(c, C.sore, clamp(0.55 * spots(p, 9) + 0.25 * spots(p, 47) - 0.12));
   const vein = 1 - Math.abs(noise(p[0] * 26 + 2 * spots(p, 12), p[1] * 15, p[2] * 26)); c = V.mix(c, C.ink, 0.6 * smooth(0.9, 0.98, vein));
-  return V.mix(c, V.mix(C.ink, C.inkShine, clamp(wear)), ink(p));
+  const far = Math.hypot(p[0], p[1] - 1.55, p[2]) / 1.6; // from the heart: the glow in the veins runs outwards
+  return [...V.mix(c, V.mix(C.ink, C.inkShine, clamp(wear)), ink(p)), clamp(far)];
 };
 const rag = ({ p, wear, ao }) => V.mix(C.cloth, C.dust, clamp(0.75 * wear + 0.3 * spots(p, 16) + 0.25 * spots(p, 60) * ao));
 const bone = ({ p, ao }) => V.mix(C.toothDark, C.tooth, clamp(ao * 1.2 - 0.2 + 0.3 * spots(p, 70)));
@@ -60,9 +61,12 @@ const trunk = (() => {
     return smax(d, -(hole(x, y, z) - 0.008 * noise(x * 40, y * 40, 1)), 0.012);
   };
 })();
-put('trunk', 'skin', skinPaint(p => 0.92 * smooth(0.105, 0.06, Math.hypot(p[0], (p[1] - 1.555) * 0.62)) * smooth(0, 0.03, p[2])), 0.0045, trunk, ['hips', 'spine', 'chest', 'neck', 'head']);
+put('trunk', 'skin', skinPaint(p => 0.95 * smooth(0.15, 0.06, Math.hypot(p[0], (p[1] - 1.555) * 0.62)) * smooth(0, 0.03, p[2])), 0.0045, trunk, ['hips', 'spine', 'chest', 'neck', 'head']);
 put('ribs', 'skin', skinPaint(p => 0.35 * smooth(0.03, 0.0, Math.abs(p[0]))), 0.0026, mirrored(least([0, 1, 2, 3, 4].map(k => { const y = 1.632 - 0.042 * k, e = 0.012 + 0.008 * ((k * 7) % 3); return limb([[0.092, y + 0.022, 0.052, 0.0095], [0.062, y + 0.006, 0.088, 0.0085], [e + 0.012, y - 0.008, 0.103, 0.007], [e, y - 0.012 - 0.004 * (k % 2), 0.104, 0.003]], 0.006); }))), 'chest');
 put('heart', 'glow', light, 0.003, (x, y, z) => ball(0.006, 1.555, 0.034, 0.036, 0.05, 0.028)(x, y, z) - 0.009 * noise(x * 55, y * 55, z * 55), 'chest');
+
+// Thorns of dried ink along the spine
+put('thorns', 'horn', horn, 0.0028, least(Array.from({ length: 13 }, (_, i) => { const y = 1.2 + i * 0.047, r = noise(i * 2.7, 4, 4), s = i % 2 ? 1 : -1, z = -0.085 - 0.022 * Math.exp(-(((y - 1.58) / 0.14) ** 2)), l = (0.075 + 0.05 * r) * (0.6 + 0.9 * Math.exp(-(((y - 1.6) / 0.16) ** 2))); return limb([[0, y, z, 0.013], [0.02 * s, y + 0.25 * l, z - 0.55 * l, 0.0085], [0.045 * s + 0.02 * r, y + 0.85 * l, z - l, 0.0012]], 0.008); })), ['spine', 'chest'], 0.0008);
 
 // Legs: skin and bone, long feet
 const thigh = limb([[...HIP, 0.056], [0.09, 0.95, 0.004, 0.05], [0.094, 0.7, 0.012, 0.033], [...KNEE, 0.041], [0.098, 0.46, -0.004, 0.034], [0.1, 0.3, -0.014, 0.025], [...ANKLE, 0.024]], 0.03);
@@ -102,6 +106,14 @@ const faceInk = p => {
 };
 put('skull', 'skin', skinPaint(faceInk), 0.0024, skull, 'head', 0.0007);
 put('jaw', 'skin', skinPaint(faceInk), 0.0024, mirrored((() => { const bow = limb([[0.0575, 2.02, -0.014, 0.0115], [0.054, 1.965, 0.004, 0.0125], [0.036, 1.94, 0.058, 0.0115], [0.013, 1.926, 0.087, 0.0135], [0, 1.923, 0.09, 0.0135]], 0.012), floor = ball(0, 1.945, 0.036, 0.042, 0.0075, 0.05); return (x, y, z) => smin(bow(x, y, z), floor(x, y, z), 0.012) - 0.0012 * noise(x * 60, y * 60, z * 60); })()), 'jaw', 0.0007);
+// What it wrote with grew into it: antlers of dried ink, one of them broken off
+const branch = list => { const f = least(list.map(l => limb(l, 0.008))); return (x, y, z) => f(x, y, z) - 0.0024 * noise(x * 70, y * 45, z * 70) - 0.0014 * noise(x * 160, y * 90, z * 160); };
+put('antlers', 'horn', ({ p, wear }) => V.mix(C.ink, V.mix(C.inkShine, C.skinDark, smooth(2.3, 2.15, p[1])), clamp(wear + 0.3)), 0.0026, branch([
+  [[0.04, 2.15, -0.03, 0.017], [0.078, 2.235, -0.075, 0.0135], [0.145, 2.315, -0.085, 0.0115], [0.185, 2.42, -0.045, 0.0085], [0.17, 2.52, 0.005, 0.0014]], [[0.078, 2.235, -0.075, 0.009], [0.06, 2.33, -0.125, 0.0065], [0.075, 2.4, -0.15, 0.0012]], [[0.145, 2.315, -0.085, 0.0085], [0.215, 2.345, -0.09, 0.006], [0.27, 2.41, -0.065, 0.0012]],
+  [[0.185, 2.42, -0.045, 0.0065], [0.235, 2.475, -0.055, 0.0012]], [[0.06, 2.195, -0.05, 0.008], [0.085, 2.235, 0.005, 0.006], [0.075, 2.29, 0.04, 0.0012]],
+  [[-0.04, 2.15, -0.03, 0.017], [-0.085, 2.23, -0.07, 0.0135], [-0.15, 2.285, -0.095, 0.0115], [-0.168, 2.315, -0.095, 0.0095]], [[-0.085, 2.23, -0.07, 0.009], [-0.07, 2.32, -0.105, 0.006], [-0.1, 2.41, -0.115, 0.0012]], [[-0.12, 2.26, -0.085, 0.0075], [-0.185, 2.27, -0.05, 0.005], [-0.225, 2.32, -0.02, 0.0012]]]), 'head', 0.0008);
+// Ink drips from the jaw
+put('drips', 'horn', horn, 0.0017, least([[-0.03, 0.055], [-0.012, 0.11], [0.006, 0.07], [0.021, 0.14], [0.038, 0.05]].map(([x, l]) => { const z = 0.093 * Math.sqrt(1 - (x / 0.062) ** 2) - 0.004; return limb([[x, 1.922, z, 0.0055], [x, 1.922 - l * 0.55, z + 0.001, 0.0018], [x, 1.922 - l, z, 0.0032]], 0.004); })), 'jaw', 0.0005);
 put('throat', 'black', light, 0.005, ball(0, 2.0, 0.012, 0.045, 0.028, 0.052), 'head');
 put('eyes', 'eye', light, 0.0016, mirrored(ball(0.034, 2.073, 0.066, 0.0046)), 'head');
 const teeth = (count, x0, z0, rx, rz, y, dir, long) => least(Array.from({ length: count }, (_, i) => { const a = mix(-1.35, 1.35, i / (count - 1)), r = noise(i * 3.7, dir * 5.1, 2.2), l = long * (1 + 0.45 * r) * (0.65 + 0.35 * Math.cos(a)), p = [x0 + rx * Math.sin(a), y, z0 + rz * Math.cos(a)]; return cone(p, [p[0] * (1 + 0.05 * r) + 0.003 * r, y + dir * l, p[2] + 0.004 + 0.004 * r], 0.0042, 0.0007); }));
@@ -118,10 +130,10 @@ both('shackle', 'iron', iron, 0.0028, (() => { const A = arms[0], o = V.mix(A.E,
 // What is left of its robe: a cowl full of holes, a wrap round the hips
 const tatter = (x, y, z, f = 1) => 0.6 * noise(x * 17 * f, y * 11 * f, z * 17 * f) + 0.4 * noise(x * 41 * f, y * 27 * f, z * 41 * f);
 const upper = limb([[...arms[0].S, 0.042], [...V.mix(arms[0].S, arms[0].E, 0.6), 0.03]], 0.02);
-const cowl = (x, y, z) => { const a = Math.atan2(x, z + 0.02), low = smooth(1.8, 1.5, y); return smin(trunk(x, y, z), upper(Math.abs(x), y, z), 0.07) - 0.02 - 0.016 * low - 0.009 * low * (Math.sin(a * 9 + 3 * noise(a * 2, y * 5, 3)) + 0.7 * noise(a * 8, y * 9, 8)); };
+const cowl = (x, y, z) => { const a = Math.atan2(x, z + 0.02), low = smooth(1.8, 1.5, y); return smin(trunk(x, y, z), upper(Math.abs(x), y, z), 0.07) - 0.011 - 0.014 * low - 0.012 * low * (Math.sin(a * 9 + 3 * noise(a * 2, y * 5, 3)) + 0.7 * noise(a * 8, y * 9, 8)); };
 put('cowl', 'cloth', rag, 0.0048, (x, y, z) => {
-  const d = cowl(x, y, z), a = Math.atan2(x, z + 0.02), hem = 1.55 - 0.13 * smooth(1.2, 2.6, Math.abs(a)) + 0.08 * noise(a * 5, 4, 1) + 0.05 * noise(a * 17, 1, 7), open = (0.055 + 0.32 * (1.8 - y)) * smooth(0.0, 0.03, z) + 0.02 * noise(y * 22, x > 0 ? 3 : 9, 1);
-  return smax(smax(smax(smax(d, -(d + 0.0085), 0.004), Math.max(hem - y, y - 1.835 - 0.02 * noise(a * 6, 2, 2)), 0.004), z > 0 ? open - Math.abs(x) : -1, 0.005), (tatter(x, y, z) - 0.3 - 0.35 * smooth(1.6, 1.78, y)) * 0.04, 0.004);
+  const d = cowl(x, y, z), a = Math.atan2(x, z + 0.02), hem = 1.5 - 0.16 * smooth(1.2, 2.6, Math.abs(a)) + 0.08 * noise(a * 5, 4, 1) + 0.05 * noise(a * 17, 1, 7), open = (0.055 + 0.32 * (1.8 - y)) * smooth(0.0, 0.03, z) + 0.02 * noise(y * 22, x > 0 ? 3 : 9, 1);
+  return smax(smax(smax(smax(d, -(d + 0.0085), 0.004), Math.max(hem - y, y - 1.835 - 0.02 * noise(a * 6, 2, 2)), 0.004), z > 0 ? open - Math.abs(x) : -1, 0.005), (tatter(x, y, z) - 0.13 - 0.35 * smooth(1.62, 1.8, y)) * 0.04, 0.004);
 }, ['chest', 'neck', 'arm*'.replace('*', 'L'), 'armR']);
 put('wrap', 'cloth', rag, 0.0048, (x, y, z) => { const a = Math.atan2(x, z), d = trunk(x, y, z) - 0.012 - 0.005 * Math.sin((y + 0.03 * Math.sin(a * 2)) * 190 + noise(a * 3, y * 9, 1) * 2) - 0.004 * noise(a * 7, y * 20, 2); return smax(Math.max(smax(d, -(d + 0.012), 0.004), y - 1.17 - 0.03 * noise(a * 4, 1, 5), 1.0 - y), (tatter(x, y, z, 1.4) - 0.5) * 0.03, 0.004); }, ['hips', 'spine', 'thighL', 'thighR']);
 
@@ -129,9 +141,9 @@ put('wrap', 'cloth', rag, 0.0048, (x, y, z) => { const a = Math.atan2(x, z), d =
 export const chains = [], sheets = [];
 const curveAt = path => t => { const n = path.length - 1, s = clamp(t * n, 0, n - 1e-4), k = Math.floor(s), f = s - k, p = j => path[clamp(j, 0, n)]; return [0, 1, 2].map(c => { const [a, b, d, e] = [p(k - 1)[c], p(k)[c], p(k + 1)[c], p(k + 2)[c]]; return b + 0.5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a))); }); };
 /** A torn strip along `path`, `across` its direction in width. */
-function strip(name, anchor, kind, path, across, wide, { out = rag, lining = C.cloth, material, nu = 6, nt = 26, thick = 0.006, tear = 0.5, seed = 0, curl = 0.2 } = {}) {
+function strip(name, anchor, kind, path, across, wide, { out = rag, lining = C.cloth, material, nu = 6, nt = 26, thick = 0.006, tear = 0.5, seed = 0, curl = 0.2, own = true } = {}) {
   const at = curveAt(path), side = V.norm(across), face = V.norm(V.cross(side, V.sub(path.at(-1), path[0])));
-  chains.push({ name, anchor, points: path, kind });
+  if (own) chains.push({ name, anchor, points: path, kind }); // or goes along with the first one of that name
   const edge = (t, s) => 1 - tear * smooth(0.1, 1, t) * (0.5 + 0.5 * noise(t * 13 + seed * 7, s * 5 + seed, 1)) - 0.3 * tear * noise(t * 31, s * 3 + seed, 4) * smooth(0, 0.2, t);
   sheets.push({ nu, nt, thick, out, lining, material, wind: [name], across: () => 0, segments: path.length - 1, at: (u, t) => { const v = u * 2 - 1, end = 1 - 0.13 * tear * (1 + noise(u * 5, seed, 2)), c = at(t * end), w = 0.5 * wide * edge(t, Math.sign(v)) * v; return V.add(V.add(c, side, w), face, wide * curl * (v * v - 0.4) + 0.12 * wide * Math.sin(t * 9 + seed)); } });
 }
@@ -146,7 +158,8 @@ for (const [i, s] of sides.entries()) for (const [k, t] of [0.12, 0.45].entries(
 const HAIR = Array.from({ length: 18 }, (_, i) => [0.62 + i * (2 * Math.PI - 1.45) / 17, 0.6 + 0.24 * noise(i * 1.9, 2, 8)]);
 for (const [i, [a, long]] of HAIR.entries()) {
   const d = [Math.sin(a), 0, Math.cos(a)], q = (R, y) => [d[0] * (0.082 + R), y, -0.02 + d[2] * (0.102 + R)];
-  strip('hair' + i, 'head', 'hair', [[d[0] * 0.03, 2.212, -0.02 + d[2] * 0.045], q(0.004, 2.15), q(0.012, 2.15 - long * 0.33), q(0.02, 2.15 - long * 0.68), q(0.02, 2.15 - long)], [d[2], 0, -d[0]], 0.036, { out: ({ p, wear }) => V.mix(C.ink, C.inkShine, clamp(0.6 * noise(p[0] * 220, p[1] * 5, p[2] * 220))), lining: C.ink, material: 'hair', nt: 30, nu: 5, thick: 0.003, tear: 0.95, seed: 50 + i, curl: 0.18 });
+  for (let k = 0; k < 4; k++) { const e = (k - 1.5) * 0.105 + 0.04 * noise(i, k, 6), da = [Math.sin(a + e), 0, Math.cos(a + e)], l = long * (1 - 0.22 * k * (0.5 + 0.5 * noise(i * 3, k, 2))), q = (R, y) => [da[0] * (0.082 + R + 0.003 * k), y, -0.02 + da[2] * (0.102 + R + 0.003 * k)];
+  strip('hair' + i, 'head', 'hair', [[da[0] * 0.008, 2.219, -0.02 + da[2] * 0.02], q(0.003, 2.15), q(0.012, 2.15 - l * 0.33), q(0.02, 2.15 - l * 0.68), q(0.02 + 0.012 * noise(i, k, 9), 2.15 - l)], [da[2], 0, -da[0]], k ? 0.021 : 0.03, { out: ({ p, wear }) => V.mix(C.ink, C.inkShine, clamp(0.6 * noise(p[0] * 220, p[1] * 5, p[2] * 220))), lining: C.ink, material: 'hair', nt: 22, nu: 3, thick: 0.0026, tear: 0.95, seed: 50 + i + 31 * k, curl: 0.18, own: !k }); }
 }
 for (let i = 0; i < 9; i++) {
   const y = 1.25 + i * 0.062, m = i % 2 ? 1 : -1, long = 0.13 + 0.05 * noise(i * 1.7, 3, 3), z = -0.095 - 0.02 * Math.sin((y - 1.2) * 5), up = 0.35 + 0.4 * noise(i * 2.9, 7, 1);
@@ -157,6 +170,6 @@ for (let i = 0; i < 9; i++) {
 const next = { hips: [0, 1.2, -0.005], spine: 'chest', chest: [0, 1.74, -0.02], neck: 'head', head: [0, 2.18, 0], jaw: [0, 1.925, 0.09], thigh: 'shin', shin: 'foot', foot: 'toe', toe: [0.115, 0.02, 0.19] };
 for (const A of arms) { Object.assign(next, { [A.prefix + 'arm']: A.prefix + 'fore', [A.prefix + 'fore']: A.prefix + 'hand', [A.prefix + 'hand']: A.hand(0.085, 0) }); A.fingers.forEach((f, i) => Object.assign(next, { [`${A.prefix}f${i}a`]: `${A.prefix}f${i}b`, [`${A.prefix}f${i}b`]: f[4] })); }
 export const name = 'geist', head = [];
-export const looks = { skin: [0.56, 0, 'skin', 0.9, 5], cloth: [0.95, 0, 'weave', 0.6, 9], hair: [0.6, 0], horn: [0.22, 0], tooth: [0.35, 0], iron: [0.6, 0.85, 'grain', 0.35, 14], paper: [0.92, 0], black: [1, 0], glow: [1, 0], eye: [1, 0] };
+export const looks = { skin: [0.6, 0, 'skin', 1, 4, 'skin'], cloth: [0.95, 0, 'weave', 0.6, 7, 'weave'], hair: [0.6, 0], horn: [0.22, 0], tooth: [0.35, 0], iron: [0.7, 0.8, 'steel', 0.6, 8, 'steel'], paper: [0.92, 0], black: [1, 0], glow: [1, 0], eye: [1, 0] };
 export const shine = { glow: [[1, 0.2, 0.02], 2.2], eye: [[0.75, 0.92, 1], 5] };
-export const { joints, measure, make } = figure({ bones, parts, chains, sheets, next, room: [[-0.8, -0.02, -0.45], [0.8, 2.35, 0.35]] });
+export const { joints, measure, make } = figure({ bones, parts, chains, sheets, next, room: [[-0.8, -0.02, -0.45], [0.8, 2.58, 0.35]] });

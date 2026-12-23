@@ -182,7 +182,7 @@ public partial class EditorView : Node3D
         foreach (var goal in goals.Where(g => g.Visible))
             goal.Animate(dt, new Vector3(0, 0, 1000)); // nobody comes close
         foreach (var (_, figure) in starts.Where(s => s.place.Visible))
-            figure.Animate(dt, null, 0, 0, 0, 0, false, Vector2.Zero);
+            figure.Idle(dt, figure.GlobalPosition + new Vector3(0, 0.9f, 3), null);
     }
 
     // ---- The camera ----
