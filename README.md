@@ -46,11 +46,12 @@ Every key and controller button can be changed in the settings.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
   F hides under a table like in a wardrobe: you crawl there on hands and knees and can look all the way round; crouching behind furniture keeps you out of the ghost's sight.
 - The hunting ghost is a little faster than a running player, so on a straight way it wins. Break its sight round two or three corners: it goes to where it lost you, looks around there and hears nothing meanwhile.
+- Hunting from afar the ghost comes on all fours, close by it gets up; its face follows you.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
   until it sees you. It strides, listens, searches close to the floor, tears its hands away and screams, hunts, and grabs you. The picture
   follows the core's path softly, its legs go as far as it does.
 - The player is a hooded keeper of the library with a mended porcelain mask and a great book on the back (`PlayerFigure.cs`). It stands in the main
-  menu; looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
+  menu, breathes, shifts its weight and looks around, first with the head, then with the body (`PlayerIdle.cs`); looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
   `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
   `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
 - The mood (`Mood.cs`): cold mist creeps over the floor (`mist.gdshader`, off with the fog), dust hangs in the air and glitters in torch light and moonlight (`dust.gdshader`),
@@ -87,7 +88,7 @@ Every key and controller button can be changed in the settings.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
-  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
+  `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
