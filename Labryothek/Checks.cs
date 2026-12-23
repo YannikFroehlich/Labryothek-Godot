@@ -1783,11 +1783,11 @@ public partial class Main
         await Press(Key.F);
         Expect(relight >= 0, "F takes the lighter");
         int taken = 0;
-        foreach (float at in new[] { 0.3f, 0.75f, 1.07f, 1.45f, 1.8f, 2, 2.2f, 2.45f })
+        foreach (float at in new[] { 0.2f, 0.36f, 0.55f, 0.7f, 0.86f, 0.98f, 1.06f, 1.2f, 1.36f, 1.45f, 1.65f, 1.85f, 2, 2.2f, 2.4f, 2.6f })
         {
             while (relight >= 0 && relight < at)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            await Shot($"torch_light{taken++}");
+            await Shot($"torch_light{taken++:00}");
         }
         await Wait(1);
         Expect(relight < 0 && fuel > BurnSeconds - 3 && lantern.LightEnergy > 0.3f, "burns like new");
@@ -2063,11 +2063,41 @@ public partial class Main
             AmbientLightColor = new Color("8fa0b8"), AmbientLightEnergy = 0.35f, TonemapMode = Godot.Environment.ToneMapper.Aces, SsaoEnabled = true, SsaoRadius = 0.1f
         } });
         studio.AddChild(eye);
-        studio.AddChild(new SpotLight3D { Position = new Vector3(-1.2f, 1.9f, 1.6f), LightColor = new Color("ffd2a0"), LightEnergy = 5, SpotRange = 6, SpotAngle = 40, ShadowEnabled = true, RotationDegrees = new Vector3(-33, -37, 0) });
-        studio.AddChild(new OmniLight3D { Position = new Vector3(1.4f, 1.2f, -1.2f), LightColor = new Color("86b4ff"), LightEnergy = 1.6f, OmniRange = 4 });
-        studio.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = Vector2.One * 6 }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("3b342d") } });
+        var lights = new Node3D();
+        studio.AddChild(lights);
+        lights.AddChild(new SpotLight3D { Position = new Vector3(-1.2f, 1.9f, 1.6f), LightColor = new Color("ffd2a0"), LightEnergy = 5, SpotRange = 6, SpotAngle = 40, ShadowEnabled = true, RotationDegrees = new Vector3(-33, -37, 0) });
+        lights.AddChild(new OmniLight3D { Position = new Vector3(1.4f, 1.2f, -1.2f), LightColor = new Color("86b4ff"), LightEnergy = 1.6f, OmniRange = 4 });
+        studio.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(80, 6) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("3b342d") } });
         PlayerFigure player = new() { FirstPerson = false };
         GhostFigure other = new();
+        // A minute in the main menu: never still, never a jerk
+        studio.AddChild(player);
+        player.Rotation = new Vector3(0, Mathf.Pi, 0);
+        var bones = (Skeleton3D)player.FindChildren("*", "Skeleton3D", true, false)[0];
+        var seen = new List<(Vector3 Head, Vector3 Torch)>();
+        float slip = 0;
+        for (int i = 0; i < 3600; i++)
+        {
+            player.Rotation = new Vector3(0, Mathf.Pi - player.TurnedAway, 0);
+            player.Idle(1 / 60f, new Vector3(0.4f, 0.9f, 2), new Vector3(-0.3f, 0.9f, -1.5f));
+            var face = player.GlobalTransform * player.GetChild<Node3D>(0).Transform * bones.GetBoneGlobalPose(bones.FindBone("head"));
+            seen.Add((face * new Vector3(0, 0.1f, 0.12f), player.GlobalTransform * player.Torch.Fire));
+            slip = Math.Max(slip, player.TorchSlip);
+            if (i % 45 != 0 || i >= 45 * 32)
+                continue;
+            eye.Position = new Vector3(0.35f, 0.75f, 2.1f);
+            eye.LookAt(new Vector3(0, 0.5f, 0));
+            for (int n = 0; n < 2; n++)
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            studio.GetTexture().GetImage().SavePng($"{checkFolder}/idle{i / 45:00}.png");
+        }
+        float Jerk(Func<int, Vector3> at) => Enumerable.Range(61, 3538).Max(i => (at(i + 1) - 2 * at(i) + at(i - 1)).Length());
+        float Stiff(Func<int, Vector3> at) => Enumerable.Range(0, 58).Min(s => Enumerable.Range(s * 60, 60).Sum(i => at(i + 1).DistanceTo(at(i))));
+        float jerk = Math.Max(Jerk(i => seen[i].Head), Jerk(i => seen[i].Torch)), stiff = Math.Min(Stiff(i => seen[i].Head), Stiff(i => seen[i].Torch));
+        GD.Print($"idle: jerks {jerk * 1000:0.0} mm at most (head {Jerk(i => seen[i].Head) * 1000:0.0}), in the calmest second it moves {stiff * 1000:0.0} mm, torch out of the hand {slip * 1000:0.0} mm");
+        Expect(jerk < 0.004f && stiff > 0.002f && slip < 0.012f, $"alive in the menu: jerks {jerk:0.0000}, calmest second {stiff:0.0000}, torch slips {slip:0.000}");
+        studio.RemoveChild(player);
+
         foreach (var (who, one, tall) in new (string, Node3D, float)[] { ("hero", player, 1), ("ghost", other, 1.34f) })
         {
             studio.AddChild(one);
@@ -2085,6 +2115,26 @@ public partial class Main
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 studio.GetTexture().GetImage().SavePng($"{checkFolder}/{who}_{name}.png");
             }
+            if (one == other)
+                // Every mood of the ghost, seen from the side of the way it goes
+                foreach (var (name, mood, pace, prey) in new[] { ("stand", GhostMood.Wandering, 0f, 0f), ("stride", GhostMood.Wandering, 1, 0), ("listen", GhostMood.Listening, 0, 0), ("search", GhostMood.Searching, 0, 0), ("hunt", GhostMood.Hunting, 2.6f, 1.2f), ("crawl", GhostMood.Hunting, 2.6f, 5) })
+                {
+                    float way = 0, slow = name is "stand" or "listen" or "search" ? 0.6f : pace > 2 ? 0.066f : 0.13f;
+                    for (int i = 0, taken = 0; taken < 8; i++)
+                    {
+                        way += pace / 60;
+                        other.Prey = prey == 0 ? null : new Vector3(way + prey, 0.9f, 0.3f);
+                        other.Animate(1 / 60f, new Vector3(way, 0, 0), Mathf.Pi / 2, mood);
+                        if (i < 90 || i < 90 + taken * slow * 60)
+                            continue;
+                        lights.Position = new Vector3(way, 0, 0);
+                        eye.Position = new Vector3(way + 1.3f, 0.8f, 2.6f);
+                        eye.LookAt(new Vector3(way, 0.62f, 0));
+                        for (int n = 0; n < 2; n++)
+                            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                        studio.GetTexture().GetImage().SavePng($"{checkFolder}/ghost_{name}{taken++:00}.png");
+                    }
+                }
             one.Free();
         }
         studio.Free();

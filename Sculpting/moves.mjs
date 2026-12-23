@@ -18,7 +18,7 @@ export const still = (z = 0, x = 0, yaw = 0, pitch = 0) => ({ z, y: 0, pitch, x,
 const relaxed = (t, s) => ({ swing: 0.04 + 0.02 * wave(t / 3), out: 0.17, elbow: 0.3 + 0.02 * wave(t / 3 + 0.2), inward: 0.25, fist: 0.25 });
 export const clips = {
   Stehen: { time: 6, speed: 0, pose(t) {
-    const b = wave(t / 3), look = smooth(0.8, 1.6, t) * (1 - smooth(2.6, 3.4, t)) - smooth(3.4, 4.1, t) * (1 - smooth(5, 5.8, t)), w = wave(t / 6);
+    const b = wave(t / 3), look = 0.12 * wave(t / 6 + 0.3), w = 0.6 * wave(t / 6); // looking around comes from the game
     return { hips: { x: 0.018 * w, y: -0.012 + 0.002 * b, z: 0, rot: [0, 0.05 * look, -0.025 * w] }, spine: [0.015 - 0.01 * b, 0.06 * look, 0.03 * w], chest: [0.02 - 0.022 * b, 0.1 * look, 0.01 * w], neck: [0.02, 0.15 * look, 0], head: [0.04 + 0.01 * b, 0.36 * look, 0.05 * look], arms: [relaxed(t), relaxed(t + 0.4)], feet: [still(0.03, 0.02, 0.2), still(-0.03, 0.02, 0.24)] };
   } },
   Gehen: { time: 1.08, speed: 1.35, pose(t) {

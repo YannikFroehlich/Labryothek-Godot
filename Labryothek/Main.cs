@@ -55,6 +55,7 @@ public partial class Main : Node3D
     private Vector2 torchLag, torchLagSpeed, torchLook; // it has weight: comes after when the view turns, and swings a little beyond
     private float torchInSpeed;
     private float swingPhase; // of the steps, for hand and head: scraping along a wall the feet falter, these do not
+    private Vector2 torchPlace, torchGoing;              // where the player was, how it moves
     private float strafing;                              // -1..1, softly
     private readonly FastNoiseLite unrest = new() { Frequency = 1 };
     private (Vector3 At, float Much) grab; // what the left hand holds on to
@@ -348,8 +349,8 @@ public partial class Main : Node3D
         var turn = new Basis(Vector3.Up, -backdropYaw);
         hero.Visible = true;
         hero.FirstPerson = false;
-        (hero.Position, hero.Rotation) = (new Vector3(x, ground, z) + turn * new Vector3(0.24f, 0, -1.25f), new Vector3(0, -backdropYaw + Mathf.Pi - 0.45f, 0));
-        hero.Animate(dt, null, 0, 0, 0, 0, false, Vector2.Zero);
+        (hero.Position, hero.Rotation) = (new Vector3(x, ground, z) + turn * new Vector3(0.23f, 0, -1.12f), new Vector3(0, -backdropYaw + Mathf.Pi - 0.3f - hero.TurnedAway, 0));
+        hero.Idle(dt, camera.Position, figure == null ? null : new Vector3(x, ground + EyeHeight, z) + turn * new Vector3(-0.2f, 0, -2.1f));
         if (figure == null)
             return;
         figure.Visible = true;
@@ -712,7 +713,7 @@ public partial class Main : Node3D
             + nods * new Vector3(0.0035f * Mathf.Cos(2 * swingPhase), 0, -0.0045f * Mathf.Sin(swingPhase)) + options["headbob"] * new Vector3(0, 0, -0.012f * strafing);
         shake = Mathf.MoveToward(shake, 0, dt * 1.6f);
         float jolt = Math.Max(grip, shake * 0.45f) * options["shake"];
-        camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway + new Vector3(-0.55f * bow, -bowAside * bow, 0.035f * hands);
+        camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway + new Vector3(-0.55f * bow, -bowAside * bow, 0.035f * hands + 0.12f * bow * (0.4f - bowAside));
         FilmTurning((float)delta);
         // Held to the right, so corners throw visible shadows, and ahead of the body
         if (backdrop)
@@ -794,8 +795,9 @@ public partial class Main : Node3D
         // Looking down the head comes forward over the chest: otherwise there would be nothing but chest
         (hero.Position, hero.Rotation) = (new Vector3(x, ground, z), new Vector3(0, -heroYaw, 0));
         var inside = hero.Transform.AffineInverse();
-        hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * (new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y).Lerp(CrawlStick, crawl) + new Vector3(-0.42f, 0, 0.1f) * offer));
+        hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * (new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y).Lerp(CrawlStick, crawl) + new Vector3(-0.42f, 0, 0.1f) * offer + new Vector3(0.1f, 0, 0.3f) * flourish));
         hero.Reach = (inside * grab.At, grab.Much, locks.Busy ? locks.Hand.Turn : 0, locks.Busy ? new Vector3(0.55f, 0.3f, -1) : new Vector3(0.15f, 0, -1));
+        hero.Hold = relight >= 0 ? (lighterCurl, lighterThumb) : (0.95f, 0);
         var eyes = inside * camera.Position + new Vector3(0, 0, 0.03f + 0.12f * down + 0.03f * crouch - 0.4f * peer) * (1 - crawl); // at a lock the shoulder goes along with the arm
         hero.Animate(dt, eyes, Math.Max(crouch, bow), lean / LeanDistance, stepPhase, bob, sprinting, walkWay);
     }
@@ -847,6 +849,11 @@ public partial class Main : Node3D
         torchTilt = much * new Vector2(0.1f * Mathf.Sin(swingPhase), 0.13f * swing) + 3.2f * new Vector2(-torchLag.X, torchLag.Y);
         var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.1f, -0.05f, -0.33f), offer); // held out to the lighter
         var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, ground, z));
+        // Running it is held ahead and leans forward, sneaking low and close; near the ghost the hand trembles
+        float run = Mathf.Clamp((pace - 1) / 1.6f, 0, 1), sneak = Mathf.Clamp((1 - pace) / 0.6f, 0, 1), fear = chill * chill;
+        torchTilt.Y += (0.16f * run - 0.05f * sneak) * (1 - torchIn);
+        held += turn * ((1 - torchIn) * (new Vector3(-0.012f, 0.016f, -0.025f) * run * bob + new Vector3(-0.02f, -0.03f, 0.02f) * sneak) + new Vector3(-0.03f, 0.05f, -0.03f) * flourish
+            + 0.005f * fear * new Vector3(unrest.GetNoise1D(time * 90), unrest.GetNoise1D(time * 90 + 300), 0));
         held = held.Lerp(floor * (PlayerFigure.CrawlHand(false, crawlRound, floor.AffineInverse() * camera.Position) + CrawlStick * PlayerFigure.TorchLength), crawl);
         return held + turn * (much * new Vector3(0.012f * Mathf.Sin(swingPhase), 0.013f * Mathf.Cos(2 * swingPhase), -0.02f * swing) + (1 - 0.6f * torchIn) * (1 - crawl) * new Vector3(torchLag.X, torchLag.Y + 0.004f * Mathf.Sin(time * 1.5f - 0.6f), 0));
     }
@@ -856,6 +863,16 @@ public partial class Main : Node3D
     /// </summary>
     private void SwingTorch(float dt)
     {
+        // Setting off, stopping, stepping aside: it goes on for a moment
+        var place = new Vector2(x, z);
+        if (dt > 0)
+        {
+            var going = place.DistanceTo(torchPlace) > 0.5f ? torchGoing : torchGoing.Lerp((place - torchPlace) / dt, 1 - Mathf.Exp(-9 * dt));
+            var change = (going - torchGoing).Rotated(-yaw);
+            torchLagSpeed += new Vector2(-0.13f * change.X, 0.1f * change.Y);
+            torchGoing = going;
+        }
+        torchPlace = place;
         var turned = new Vector2(Mathf.AngleDifference(torchLook.X, yaw), pitch - torchLook.Y);
         torchLook = new Vector2(yaw, pitch);
         if (dt <= 0 || turned.Length() > 0.6f) // put somewhere else, not turned
@@ -1233,6 +1250,7 @@ public partial class Main : Node3D
             Rumble(1, 0.7f);
             return;
         }
+        figure.Prey = camera.Position;
         figure.Animate(dt, new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
         // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
         figure.Visible = Distance(figure) < 8 || InSight(figure.Position + Vector3.Up * EyeHeight);

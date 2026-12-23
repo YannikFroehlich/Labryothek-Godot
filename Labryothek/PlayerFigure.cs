@@ -69,6 +69,11 @@ public partial class PlayerFigure : Figure
     public (Vector3 At, float Much, float Turn, Vector3 Along) Reach { get; set; }
 
     /// <summary>
+    /// How far the fingers of the left hand are closed then, and how far its thumb is lifted (+) or pressed down (-).
+    /// </summary>
+    public (float Curl, float Thumb) Hold { get; set; } = (0.95f, 0);
+
+    /// <summary>
     /// How far the left hand is from what it grips, for the check.
     /// </summary>
     public float ReachSlip => (GetChild<Node3D>(0).Transform * (skeleton.GetBoneGlobalPose(left.Hand) * left.Grip)).DistanceTo(Reach.At);
@@ -178,6 +183,9 @@ public partial class PlayerFigure : Figure
                 pose[bone] = pose[bone].Normalized().Slerp(new Quaternion(Vector3.Right, 0.06f), Crawl.Much);
             pose[neck] = pose[neck].Normalized().Slerp(new Quaternion(Vector3.Right, -0.9f), Crawl.Much);
         }
+        if (idle)
+            Enliven(ref place);
+        Loose(dt);
         Pose(place);
 
         // The head has to be where the player looks from: the body tilts just as much as the view, or a shoulder gets into it; the rest is a step
@@ -214,7 +222,7 @@ public partial class PlayerFigure : Figure
         if (Crawl.Much > 0.01f && eyes is { } from)
             Grip(left, CrawlHand(true, Crawl.Round, from), new Vector3(0.12f, -0.12f, -1), new Vector3(1, 0, 0), 0.12f, Crawl.Much); // flat on the floor
         else
-            Grip(left, Reach.At, Reach.Along, Vector3.Up.Rotated(Vector3.Back, -Reach.Turn), 0.95f, Reach.Much);
+            Grip(left, Reach.At, Reach.Along, Vector3.Up.Rotated(Vector3.Back, -Reach.Turn), Hold.Curl, Reach.Much);
     }
 
     private static readonly Basis TorchUpright = Frame(Vector3.Up, Vector3.Forward).Transposed();
@@ -256,7 +264,7 @@ public partial class PlayerFigure : Figure
             for (int i = 0; i < 10; i++)
             {
                 float bend = curl * (1 + 0.05f * Mathf.Sin(time * 0.9f + i * 1.3f)); // never quite still
-                var fist = i >= 8 ? new Quaternion(arm.ThumbFold, bend * 0.45f) : new Quaternion(arm.Thumb, -arm.Side * bend * (i % 2 == 0 ? 0.8f : 1.1f));
+                var fist = i >= 8 ? new Quaternion(arm.ThumbFold, bend * 0.45f - (arm == left ? Hold.Thumb * 0.5f : 0)) : new Quaternion(arm.Thumb, -arm.Side * bend * (i % 2 == 0 ? 0.8f : 1.1f));
                 skeleton.SetBonePoseRotation(arm.Fingers[i], skeleton.GetBonePoseRotation(arm.Fingers[i]).Slerp(fist, much));
             }
         }

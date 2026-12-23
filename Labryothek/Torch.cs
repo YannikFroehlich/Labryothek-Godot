@@ -10,13 +10,14 @@ public partial class Main
 {
     private const float BurnSeconds = 120, WeakSeconds = 30; // how long it burns; how long before the end it gets weaker
     private const float LighterCells = 40, LighterReach = 0.85f; // cells per lighter; how close the player has to be
-    private const float RelightSeconds = 2.6f, SparkAt = 1.85f, DarkAmbient = 0.85f, Ambient = 0.05f, Ember = 0.09f;
+    private const float RelightSeconds = 2.7f, SparkAt = 1.85f, LidOpens = 0.82f, LidShuts = 2.3f, LidOpen = -1.9f, LidShut = 0, DarkAmbient = 0.85f, Ambient = 0.05f, Ember = 0.09f;
 
     private float fuel = BurnSeconds; // seconds left
     private float eyes;               // 0..1: used to the dark
     private float relight = -1;       // seconds since the player bent for a lighter; -1 = does not
     private static readonly float[] FlickAt = { 1.05f, 1.38f }; // the wheel is turned; the second time it burns
-    private float bow, bowAside, offer; // 0..1: down to the lighter, turned to it; the torch held out to it
+    private float bow, bowAside, offer, flourish; // 0..1: down to the lighter, turned to it; the torch held out to it; raised once it burns
+    private float lighterCurl = 0.95f, lighterThumb; // how the left hand holds the lighter
     private float caughtFire;         // how strong the torch still was when it was lit again
     private Node3D? taken;            // the lighter in the hand
     private Vector3 takenFrom;
@@ -38,7 +39,7 @@ public partial class Main
     private void LayLighters()
     {
         fuel = BurnSeconds;
-        (eyes, relight, taken, bow, offer) = (0, -1, null, 0, 0);
+        (eyes, relight, taken, bow, offer, flourish) = (0, -1, null, 0, 0, 0);
         lighters.Clear();
         lighterPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
         int count = Math.Max(2, Mathf.RoundToInt(game.Map.Count(c => c.Type != CellType.Wall) / LighterCells));
@@ -64,7 +65,9 @@ public partial class Main
         Part(new BoxMesh { Size = new Vector3(0.05f, 0.06f, 0.02f) }, Brass, new Vector3(0, 0.03f, 0));
         Part(new BoxMesh { Size = new Vector3(0.03f, 0.022f, 0.013f) }, Steel, new Vector3(-0.005f, 0.071f, 0)); // around the wick
         Part(new CylinderMesh { TopRadius = 0.008f, BottomRadius = 0.008f, Height = 0.01f, RadialSegments = 10 }, Steel, new Vector3(0.016f, 0.07f, 0)).Rotation = new Vector3(Mathf.Pi / 2, 0, 0);
-        Part(new BoxMesh { Size = new Vector3(0.05f, 0.026f, 0.02f) }, Brass, new Vector3(0.042f, 0.068f, 0)).Rotation = new Vector3(0, 0, -1.9f); // the lid hangs open
+        var lid = new Node3D { Name = "Lid", Position = new Vector3(0.025f, 0.06f, 0) }; // turns about its hinge
+        lighter.AddChild(lid);
+        lid.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.026f, 0.0205f) }, MaterialOverride = Brass, Position = new Vector3(-0.025f, 0.0135f, 0) });
         var glint = Part(new QuadMesh { Size = Vector2.One * 0.3f }, Glint, new Vector3(0.01f, 0.09f, 0));
         glint.Name = "Glint";
         glint.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -117,6 +120,7 @@ public partial class Main
         lighter.Scale = Vector3.One;
         var glint = lighter.GetNode<Node3D>("Glint");
         glint.Visible = true;
+        lighter.GetNode<Node3D>("Lid").Rotation = Vector3.Zero;
         lighter.GetNode<Node3D>("Flame").Visible = false;
     }
 
@@ -139,7 +143,7 @@ public partial class Main
     {
         if (taken != null)
             Rest(taken, takenFrom);
-        (relight, taken, grab.Much, bow, offer) = (-1, null, 0, 0, 0);
+        (relight, taken, grab.Much, bow, offer, flourish) = (-1, null, 0, 0, 0, 0);
     }
 
     /// <summary>
@@ -166,23 +170,32 @@ public partial class Main
         float before = relight;
         relight += dt;
         float Part(float from, float to) => Mathf.SmoothStep(from, to, relight);
-        bow = Part(0, 0.36f) * (1 - Part(0.46f, 0.9f));
-        bowAside = Mathf.Clamp(Mathf.AngleDifference(yaw, Mathf.Atan2(takenFrom.X - x, z - takenFrom.Z)), -0.7f, 0.7f);
-        offer = Part(0.6f, 1.05f) * (1 - Part(2.15f, 2.6f));
+        // Every part of it starts a little after the one before: the eyes, the knees, the arm, the fingers
+        float Swing(float from, float to) { float t = Mathf.Clamp((relight - from) / (to - from), 0, 1); return 1 - Mathf.Exp(-5.5f * t) * Mathf.Cos(7.5f * t) * (1 - t); } // goes beyond and comes back
+        bow = Part(0, 0.38f) * (1 - Part(0.47f, 0.98f));
+        bowAside = Mathf.Clamp(Mathf.AngleDifference(yaw, Mathf.Atan2(takenFrom.X - x, z - takenFrom.Z)), -1.3f, 1.3f);
+        offer = Part(1.45f, 1.85f) * (1 - Part(2.05f, RelightSeconds)) + 0.35f * Part(0.6f, 1) * (1 - Part(1.45f, 1.85f));
+        flourish = Part(2.02f, 2.3f) * (1 - Part(2.3f, RelightSeconds)); // up with it, now that it burns
         var turn = new Basis(Vector3.Up, -yaw);
-        float flick = FlickAt.Max(at => Mathf.SmoothStep(at - 0.09f, at, relight) * (1 - Mathf.SmoothStep(at, at + 0.12f, relight)));
-        Vector3 floor = takenFrom + Vector3.Up * 0.02f, chest = camera.Position + turn * new Vector3(-0.09f, -0.135f - 0.012f * flick, -0.3f),
+        float flick = FlickAt.Max(at => Mathf.SmoothStep(at - 0.1f, at, relight) * (1 - Mathf.SmoothStep(at, at + 0.14f, relight)));
+        float shaken = Mathf.Sin(Mathf.Clamp((relight - 1.12f) / 0.17f, 0, 1) * Mathf.Tau) * 0.8f; // did not light: a shake, once more
+        Vector3 floor = takenFrom + Vector3.Up * 0.02f, chest = camera.Position + turn * new Vector3(-0.085f + 0.008f * shaken, -0.125f - 0.012f * flick, -0.29f),
             fire = lantern.Position + turn * new Vector3(-0.045f, -0.045f, 0.045f), low = camera.Position + turn * new Vector3(-0.2f, -0.45f, -0.2f);
-        var hand = low.Lerp(floor, Part(0.05f, 0.36f)).Lerp(chest, Part(0.46f, 0.9f)).Lerp(fire, Part(1.5f, 1.8f)).Lerp(low, Part(2.1f, RelightSeconds));
-        float up = Part(0.38f, 0.5f);
+        var hand = low.Lerp(floor, Part(0.08f, 0.38f)).Lerp(chest, Swing(0.47f, 1.02f)).Lerp(fire, Part(1.5f, 1.82f)).Lerp(low, Part(2.24f, RelightSeconds));
+        hand += turn * new Vector3(-0.05f, 0.03f, 0.02f) * Mathf.Sin(Mathf.Pi * Mathf.Clamp((relight - 0.47f) / 0.45f, 0, 1)); // in an arc, not along a line
+        float up = Part(0.4f, 0.52f);
+        lighterCurl = 0.35f + 0.6f * Part(0.3f, 0.42f); // the fingers open on the way and close around it
+        lighterThumb = Part(LidOpens - 0.12f, LidOpens) * (1 - Part(LidOpens, LidOpens + 0.1f)) + FlickAt.Max(at => Part(at - 0.14f, at - 0.05f)) * (1 - Part(FlickAt[1] + 0.1f, FlickAt[1] + 0.25f)) - 1.6f * flick;
         taken.Position = takenFrom.Lerp(hand + turn * new Vector3(0.004f, -0.008f, -0.012f), up);
-        taken.Rotation = new Vector3(-0.25f * up * flick, Mathf.LerpAngle(taken.Rotation.Y, -yaw + 0.5f, up), -0.15f * up);
+        taken.Rotation = new Vector3((-0.25f * flick + 0.35f * shaken) * up, Mathf.LerpAngle(taken.Rotation.Y, -yaw + 0.5f - 0.5f * Part(1.5f, 1.82f), up), (-0.15f - 0.3f * Mathf.Sin(Mathf.Pi * Mathf.Clamp((relight - LidOpens + 0.1f) / 0.3f, 0, 1)) + 0.5f * Part(1.5f, 1.82f) * (1 - Part(2.05f, 2.2f))) * up);
+        // A flick of the wrist throws the lid open
+        taken.GetNode<Node3D>("Lid").Rotation = new Vector3(0, 0, LidOpen * Swing(LidOpens, LidOpens + 0.35f) * (relight < LidOpens ? 0 : 1) * (1 - Part(LidShuts - 0.07f, LidShuts)));
         taken.Scale = Vector3.One * Mathf.Lerp(1, 0.75f, up);
-        grab = (hand, Part(0.02f, 0.2f) * (1 - Part(2.35f, RelightSeconds)));
+        grab = (hand, Part(0.02f, 0.2f) * (1 - Part(2.45f, RelightSeconds)));
         taken.GetNode<Node3D>("Glint").Visible = up < 0.5f;
 
         var small = taken.GetNode<Node3D>("Flame");
-        float burns = Part(FlickAt[1], FlickAt[1] + 0.12f) * (1 - Part(2.12f, 2.22f));
+        float burns = Part(FlickAt[1], FlickAt[1] + 0.12f) * (1 - Part(LidShuts - 0.05f, LidShuts));
         small.Visible = burns > 0;
         LighterFire.SetShaderParameter("power", burns);
         LighterFire.SetShaderParameter("lean", Mathf.Clamp(torchLean, -0.5f, 0.5f));
@@ -200,7 +213,7 @@ public partial class Main
             return;
         // ponytail: a used lighter turns up somewhere else, so nobody is left in the dark for good
         Lay(taken);
-        (relight, taken, bow, offer) = (-1, null, 0, 0);
+        (relight, taken, bow, offer, flourish) = (-1, null, 0, 0, 0);
     }
 
     /// <summary>

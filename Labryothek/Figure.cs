@@ -65,6 +65,41 @@ public abstract partial class Figure : Node3D
         return move;
     }
 
+    private (int Bone, int Depth)[]? loose;
+    private Vector3 lastAt, lastGoing, swing, swingSpeed; // swing: x = forward, y = round it, z = to its right
+    private float lastTurn, lastTurning;
+
+    /// <summary>
+    /// Cloth, hair and paper stay behind when the figure starts, stops or turns, and swing on a little.
+    /// </summary>
+    protected void Loose(float dt)
+    {
+        loose ??= Enumerable.Range(0, pose.Length).Select(bone => (bone, name: skeleton.GetBoneName(bone)))
+            .Where(b => new[] { "skirt", "panel", "scarf", "hair", "strip", "sleeve", "page" }.Any(kind => b.name.StartsWith(kind))).Select(b => (b.bone, b.name[^1] - '0')).ToArray();
+        var at = GlobalPosition;
+        float turn = GlobalRotation.Y;
+        if (dt > 0 && at.DistanceTo(lastAt) < 0.5f)
+        {
+            var going = lastGoing.Lerp(GlobalBasis.Orthonormalized().Inverse() * (at - lastAt) / dt, 1 - Mathf.Exp(-18 * dt));
+            float turning = Mathf.Lerp(lastTurning, Mathf.Clamp(Mathf.AngleDifference(lastTurn, turn) / dt, -8, 8), 1 - Mathf.Exp(-18 * dt));
+            // It looks along -z, its bones along +z
+            swingSpeed += new Vector3(lastGoing.Z - going.Z, lastTurning - turning, lastGoing.X - going.X) * new Vector3(-0.9f, 0.35f, -0.9f);
+            for (float left = dt; left > 0; left -= 0.01f)
+            {
+                float step = Math.Min(left, 0.01f);
+                swingSpeed += (-60 * swing - 6 * swingSpeed) * step;
+                swing = (swing + swingSpeed * step).Clamp(Vector3.One * -0.35f, Vector3.One * 0.35f);
+            }
+            (lastGoing, lastTurning) = (going, turning);
+        }
+        (lastAt, lastTurn) = (at, turn);
+        if (swing.LengthSquared() < 0.000001f)
+            return;
+        Quaternion root = Quaternion.FromEuler(swing * new Vector3(0.5f, 1, 0.5f)), on = Quaternion.FromEuler(swing * new Vector3(0.45f, 0.2f, 0.45f));
+        foreach (var (bone, depth) in loose)
+            pose[bone] = (depth == 0 ? root : on) * pose[bone].Normalized();
+    }
+
     protected void Pose(Vector3 place)
     {
         for (int bone = 0; bone < pose.Length; bone++)

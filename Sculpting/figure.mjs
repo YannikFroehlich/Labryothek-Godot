@@ -112,9 +112,9 @@ export function rig({ bones, joints, chains }) {
         for (const s of ['L', 'R']) low = Math.min(low, V.add(body.P.get('foot' + s), Q.rot(body.R.get('foot' + s), V.sub([J('toe' + s)[0], 0, J('toe' + s)[2]], J('foot' + s))))[1]);
       }
       times.push(clip.time); hips.push(...hips.slice(0, 3)); // closes the loop
-      let jump = 0;
-      for (const [n, q] of turns) { const a = q.slice(-4), b = q.slice(0, 4); jump = Math.max(jump, 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, v, i) => s + v * b[i], 0))))); q.push(...b); for (let i = 4; i < q.length; i += 4) if (q[i] * q[i - 4] + q[i + 1] * q[i - 3] + q[i + 2] * q[i - 2] + q[i + 3] * q[i - 1] < 0) for (let c = 0; c < 4; c++) q[i + c] *= -1; }
-      console.log(`${name}: ${clip.time} s, lowest toe ${low.toFixed(3)} m, largest turn over the loop ${(jump * 57.3).toFixed(0)} deg`);
+      let jump = 0, what = '';
+      for (const [n, q] of turns) { const a = q.slice(-4), b = q.slice(0, 4); const by = 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)))); if (by > jump) [jump, what] = [by, n]; q.push(...b); for (let i = 4; i < q.length; i += 4) if (q[i] * q[i - 4] + q[i + 1] * q[i - 3] + q[i + 2] * q[i - 2] + q[i + 3] * q[i - 1] < 0) for (let c = 0; c < 4; c++) q[i + c] *= -1; }
+      console.log(`${name}: ${clip.time} s, lowest toe ${low.toFixed(3)} m, largest turn over the loop ${(jump * 57.3).toFixed(0)} deg (${what})`);
       return { name, times, hips, turns };
     });
   }

@@ -19,6 +19,13 @@ public partial class GhostFigure : Figure
     private const float StepWalk = 1.72f * Size, StepHunt = 2.32f * Size; // cells it gets ahead in one round (two steps) of the move
     private static readonly Vector3 Face = new(0, 0.1f, 0.1f); // from the joint of the head
 
+    /// <summary>
+    /// The eyes of whom it hunts, in the world: from afar it comes on all fours, close by it gets up, and it never looks away.
+    /// </summary>
+    public Vector3? Prey { get; set; }
+
+    private float low;     // 0..1: on all fours
+    private Vector2 stare; // how far it turns its head to its prey: left, down
     private readonly Node3D model;
     private readonly int head;
     private readonly Dictionary<string, float> weights = new(); // how much of each move is in the pose
@@ -117,7 +124,8 @@ public partial class GhostFigure : Figure
     /// </summary>
     public void Forget()
     {
-        alarm = scream = rage = speed = 0;
+        alarm = scream = rage = speed = low = 0;
+        stare = Vector2.Zero;
         placed = false;
         lastMood = GhostMood.Wandering;
         foreach (string name in moves.Keys)
@@ -167,22 +175,25 @@ public partial class GhostFigure : Figure
         embers.Emitting = rage > 0.5f;
 
         float moving = Mathf.Clamp((speed - 0.15f) / 0.4f, 0, 1);
+        float away = Prey is { } prey ? Position.DistanceTo(prey with { Y = Position.Y }) : 0;
+        low = Mathf.MoveToward(low, running && away > (low > 0.5f ? 1.9f : 2.6f) ? 1 : 0, dt * (away < 1.9f ? 3.2f : 2));
+        float bent = Mathf.SmoothStep(0, 1, low);
         stood = moving > 0.9f ? 0 : stood + dt;
         string still = mood == GhostMood.Listening ? "Lauschen" : mood == GhostMood.Searching ? "Suchen" : "Dastehen";
         foreach (string name in moves.Keys)
         {
             float goal = exact ? name == "Packen" ? 1 : 0
                        : alarm > 0 ? name == "Entdeckt" ? 1 : 0
-                       : hunting ? name == "Jagen" ? 1 : 0
+                       : hunting ? name == "Jagen" ? 1 - bent : name == "Rasen" ? bent : 0
                        : name == "Schreiten" ? moving : name == still ? 1 - moving : 0;
             weights[name] = placed ? Mathf.Lerp(weights[name], goal, 1 - Mathf.Exp((exact || alarm > 0 ? -25 : -8) * dt)) : goal;
         }
         placed = true;
         Twitch(dt);
         if (Visible)
-            Show(name => name switch
+            Show(dt, name => name switch
             {
-                "Schreiten" or "Jagen" => stride,
+                "Schreiten" or "Jagen" or "Rasen" => stride,
                 "Lauschen" => (0.4f + stood * 1.2f) / moves[name].Length,
                 "Entdeckt" => (0.42f + screamed) / moves[name].Length,
                 "Packen" => (grabbed < 0.9f ? 0.7f + grabbed : 1 + (grabbed - 0.9f) % 0.6f) / moves[name].Length, // holds on
@@ -208,17 +219,42 @@ public partial class GhostFigure : Figure
     /// Mixes the moves and puts the lights to the face.
     /// </summary>
     /// <param name="at">How far each move is, 1 = once through.</param>
-    private void Show(Func<string, float> at)
+    private void Show(float step, Func<string, float> at)
     {
         Array.Clear(pose);
         var place = Vector3.Zero;
         foreach (var (name, weight) in weights)
             Mix(name, at(name), weight, ref place);
         pose[head] = pose[head].Normalized() * Quaternion.FromEuler(headTurn);
+        Loose(step);
         Pose(place);
+        Stare(step);
         model.Basis = new Basis(Vector3.Back, bank) * new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * Size); // it looks along +z, the game along -z
         sight.Position = FacePlace + new Vector3(0, 0, -0.08f);
         faceLight.Position = FacePlace + new Vector3(0, 0.02f, -0.15f);
+    }
+
+    /// <summary>
+    /// Hunting, its face follows the prey, wherever the body goes.
+    /// </summary>
+    private void Stare(float dt)
+    {
+        var goal = Vector2.Zero;
+        if (Prey is { } prey && !exact && rage > 0.4f)
+        {
+            var way = Transform.AffineInverse() * prey - FacePlace; // the figure looks along -z
+            goal = new Vector2(Mathf.Clamp(Mathf.Atan2(-way.X, -way.Z), -1.1f, 1.1f), Mathf.Clamp(Mathf.Atan2(-way.Y, new Vector2(way.X, way.Z).Length()), -0.5f, 0.5f));
+        }
+        stare = stare.Lerp(goal, 1 - Mathf.Exp(-9 * dt));
+        if (stare.LengthSquared() < 0.0001f)
+            return;
+        foreach (string name in new[] { "neck", "head" })
+        {
+            int bone = skeleton.FindBone(name);
+            var parent = skeleton.GetBoneGlobalPose(skeleton.GetBoneParent(bone)).Basis.GetRotationQuaternion();
+            var turn = Quaternion.FromEuler(new Vector3(stare.Y, stare.X, 0) * 0.5f);
+            skeleton.SetBonePoseRotation(bone, parent.Inverse() * turn * parent * skeleton.GetBonePoseRotation(bone));
+        }
     }
 
     private Vector3 FacePlace => model.Transform * (skeleton.GetBoneGlobalPose(head) * Face);
