@@ -1,6 +1,6 @@
 """Creates all sounds of the game except those of the ghost (make_ghost_sounds.py): menu, steps, doors, keys,
 the room itself and the golden book. All of them stand in the same empty hall and none of them is friendly.
-The steps are the recordings in footsteps/, reworked; everything else is made from nothing.
+The steps and the key in the lock are recordings (footsteps/, lock/), reworked; everything else is made from nothing.
 Pure standard library. Usage: python make_room_sounds.py <Labryothek/Sounds folder>"""
 import math, os, random, struct, sys, wave
 from multiprocessing import Pool
@@ -143,8 +143,8 @@ def menu():
 
 
 def recorded(name):
-    """One of the real footsteps, from the moment it begins."""
-    w = wave.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "footsteps", name + ".wav"))
+    """A real sound, from the moment it begins."""
+    w = wave.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".wav"))
     x = [s / 32768 for s in struct.unpack(f"<{w.getnframes()}h", w.readframes(w.getnframes()))]
     top = max(abs(s) for s in x)
     return x[max(0, next(i for i, s in enumerate(x) if abs(s) > 0.05 * top) - 200):]
@@ -154,7 +154,7 @@ def steps():
     """Real shoes, made softer. Invented steps do not work here: noise that starts at once sounds like a shot,
     tones sound like knocking on wood."""
     random.seed(21)
-    shoes = [recorded(f"footstep{k}") for k in (1, 2, 3)]
+    shoes = [recorded(f"footsteps/footstep{k}") for k in (1, 2, 3)]
     # speed of the tape (lower = heavier), highest frequency, seconds to fade in, loudness
     for gait, speed, dull, soft, loudness in (("walk", 0.88, 1800, 0.006, -26), ("run", 0.98, 2600, 0.004, -23), ("sneak", 0.78, 700, 0.03, -35)):
         for k in range(1, 6):
@@ -181,23 +181,14 @@ def doors():
     random.seed(8)
     iron = ((1130, 0.45, 45), (1790, 0.4, 60), (3040, 0.25, 85), (4730, 0.12, 120))
     # The weight of both lies above 150 Hz: small speakers play nothing below, and the door seemed to be silent
-    # Timed to Locks.cs from KeyThere on: in until 0.25 s, turned from 0.32 to 0.65 s, open at 0.95 s. Clicks alone are too short
-    # to be noticed: every blow rings on in the lock (metal) and in the leaf of the door (wood)
-    lock = ((540, 0.7, 16), (870, 0.7, 19), (1390, 0.55, 24), (2210, 0.4, 32), (3350, 0.2, 45))
-    leaf = ((165, 0.7, 17), (310, 0.8, 21), (480, 0.5, 28))
-    x = silence(2.4)
-    rustle(x, 0, 0.24, 2600, 1.2, 2, 0.8) # it scrapes in
-    for t, g in ((0.03, 0.25), (0.1, 0.3), (0.16, 0.35)):
-        ring(x, t, lock, g)
-    ring(x, 0.23, lock, 0.8) # and strikes the end
-    ring(x, 0.23, leaf, 0.7, 0.0015)
-    creak(x, 0.32, 0.3, 24, 40, 1.4, (720, 1180, 1900, 2900)) # rusty wards
-    for t, g in ((0.36, 0.4), (0.45, 0.5), (0.53, 0.55)):
-        ring(x, t, lock, g)
-    ring(x, 0.62, lock, 1.2) # the bolt springs back
-    ring(x, 0.622, leaf, 1.5, 0.0015)
-    ring(x, 0.7, lock, 0.5)
-    write("door_unlock", [hall(x, 0.6, 1.4)], -10)
+    # A real key in the lock of a wooden door (invented ones only click): in, turned from 0.3 s, the bolt at 0.68 and 0.79 s, see Locks.cs.
+    # Recorded at 48000 Hz and played at 44100: a little slower and deeper, the lock of a larger door
+    x = [s * (1 + 0.8 * max(0, 1 - i / (0.6 * RATE))) for i, s in enumerate(recorded("lock/key_turn"))] # going in is quieter than the bolt
+    top = max(abs(s) for s in x)
+    x = [math.tanh(3.5 * s / top) for s in x] # rounds off the short peaks: they would keep everything else quiet
+    fade = int(0.15 * RATE)
+    x = [s * min(1, (len(x) - i) / fade) for i, s in enumerate(x)] + silence(1.2)
+    write("door_unlock", [hall(x, 0.3, 1.2)], -10)
 
     x = silence(3.4) # the latch gives way; the heavy door groans on dry hinges while it swings (1 s) and knocks against the wall
     ring(x, 0.002, iron, 0.7)

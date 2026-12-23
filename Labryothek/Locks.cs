@@ -14,7 +14,7 @@ public partial class Locks : Node3D
     private const float KeyholeX = -0.034f, KeyholeHeight = 0.88f, KeyScale = 0.5f; // the lock of the left leaf
 
     // Unlocking, in seconds: the key is at the lock, in it, turns, the door swings
-    private const float KeyThere = 0.65f, KeyIn = 0.9f, TurnFrom = 0.97f, TurnTo = 1.3f, Unlocked = 1.6f;
+    private const float KeyThere = 0.65f, KeyIn = 0.9f, TurnFrom = 0.95f, TurnTo = 1.45f, Unlocked = 1.75f; // as in the sound door_unlock, which begins at KeyThere
 
     private sealed class Door
     {
