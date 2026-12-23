@@ -398,6 +398,23 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void AThrownBook_LuresItAwayWhileItSearches()
+        {
+            var game = CreateGame(Corridor);
+            var ghost = CreateGhost(game);
+            double home = ghost.X, side = home > 6 ? -1 : 1;
+            for (int i = 0; i < 600 && ghost.Mood != GhostMood.Hunting; i++) // until it has turned to the player
+                ghost.Update(1 / 60.0, home + 2 * side, 1.5, false);
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood);
+            Assert.IsFalse(ghost.Hear(home, 1.5, 100, lure: true), "it sees the player");
+            Run(ghost, 0.02, 50, 50);
+            Assert.AreEqual(GhostMood.Searching, ghost.Mood);
+            Assert.IsFalse(ghost.Hear(home, 1.5, 100), "steps");
+            Assert.IsTrue(ghost.Hear(home, 1.5, 100, lure: true), "a book");
+            Assert.AreEqual(GhostMood.Listening, ghost.Mood);
+        }
+
+        [TestMethod]
         public void Reset_GoesBackAndForgets()
         {
             var game = CreateGame(Corridor);

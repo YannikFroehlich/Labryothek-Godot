@@ -487,7 +487,13 @@ public partial class Main : Node3D
         level.QueueFree();
         level = new Node3D();
         AddChild(level);
-        maze = new MazeMesh(game, cells, level);
+        maze = BuildMaze(generated: chosen == null);
+        maze.Decor.Struck += at =>
+        {
+            if (caughtTime < 0)
+                game.Ghost?.Hear(at.X, at.Z, Ghost.BookNoise, lure: true);
+        };
+        throwing = -1;
         locks = new Locks(game);
         level.AddChild(locks);
         locks.DoorOpens += place =>
@@ -639,6 +645,8 @@ public partial class Main : Node3D
             NewMaze(test: testMaze, learn: learning);
         else if (input.IsActionPressed("hide"))
             Interact();
+        else if (input.IsActionPressed("throw"))
+            ThrowBook();
         else if (input.IsActionPressed("hint"))
             ShowHint(hintWay == null);
         else if (input.IsActionPressed("graphics"))
@@ -701,6 +709,10 @@ public partial class Main : Node3D
                 UpdateGhost(dt);
             if (caughtTime < 0 && wonTime < 0)
                 BurnTorch(dt);
+            if (wonTime < 0)
+                CarryBook(dt);
+            if (caughtTime < 0 && wonTime < 0)
+                ShiftShelves(dt);
         }
 
         ground = FloorAt(x, z);
@@ -799,7 +811,7 @@ public partial class Main : Node3D
     {
         if (locks.Busy)
             grab = (locks.Hand.At, locks.Hand.Much);
-        else if ((hideTime < 0 || hideout.Doors == null) && relight < 0)
+        else if ((hideTime < 0 || hideout.Doors == null) && relight < 0 && (!HandFree || !maze.Decor.Carries && throwing < 0))
             grab.Much = Mathf.MoveToward(grab.Much, 0, 5 * dt);
         float down = Mathf.Clamp(-pitch / MaxPitch, 0, 1);
         float off = Mathf.AngleDifference(heroYaw, yaw), most = 0.45f * (1 - Math.Max(bob, down));
@@ -1077,6 +1089,10 @@ public partial class Main : Node3D
             prompt.Show((keys, "Hide under the table"));
         else if (LighterNear() != null)
             prompt.Show((keys, "Light the torch"));
+        else if (BookAhead() != null)
+            prompt.Show((keys, "Take the book"));
+        else if (maze.Decor.Carries && throwing < 0 && carried < 6)
+            prompt.Show((new[] { Controls.Name(options, "throw", Controls.UsingPad) }, "Throw the book, the ghost goes to look"));
         else
             prompt.Show();
     }
@@ -1146,6 +1162,8 @@ public partial class Main : Node3D
             {
                 if (LighterNear() is { } lighter)
                     TakeLighter(lighter);
+                else if (BookAhead() is { } book)
+                    TakeBook(book);
                 return;
             }
         }

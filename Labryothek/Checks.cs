@@ -663,7 +663,163 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["throw"] = CheckThrow, ["shift"] = CheckShift };
+
+    /// <summary>
+    /// A book out of the shelf, thrown down a corridor: the ghost goes there. Then the same book from the floor.
+    /// </summary>
+    private async Task CheckThrow()
+    {
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        // A straight corridor of four cells, with a loose book beside its first one
+        var (cell, way) = (from c in game.Map.Where(c => c.Type == CellType.Path && game.IsPassable(c) && !maze.Wardrobes.ContainsKey((c.X, c.Y)))
+                           from w in new[] { (x: 0, y: -1), (x: 1, y: 0), (x: 0, y: 1), (x: -1, y: 0) }
+                           where Enumerable.Range(1, 3).All(i => cells.TryGetValue((c.X + i * w.x, c.Y + i * w.y), out var next) && game.IsPassable(next))
+                              && Beside(c) != null
+                           select (c, w)).First();
+        float? Beside(Cell c)
+        {
+            for (int i = 0; i < 48; i++)
+            {
+                var (sin, cos) = (Mathf.Sin(i * Mathf.Tau / 48), Mathf.Cos(i * Mathf.Tau / 48));
+                if (maze.Decor.BookNear(new Vector3(c.X + 0.5f, EyeHeight, c.Y + 0.5f), new Vector3(sin, 0, -cos), p => cells[((int)p.X, (int)p.Z)] == c) != null)
+                    return i * Mathf.Tau / 48;
+            }
+            return null;
+        }
+        game.MovePlayerTo(cell.X, cell.Y);
+        (x, z, yaw, pitch, black.Visible) = (cell.X + 0.5f, cell.Y + 0.5f, Beside(cell)!.Value, 0, false);
+        notice.Stop();
+        await Wait(0.3f);
+        Expect(BookAhead() != null, "a book within reach");
+        await Shot("throw_shelf");
+        await Press(Key.F);
+        await Wait(0.15f);
+        await Shot("throw_take");
+        await Wait(0.5f);
+        Expect(maze.Decor.Carries, "takes it");
+        yaw = Mathf.Atan2(way.x, -way.y);
+        await Wait(0.4f);
+        await Shot("throw_hold");
+        pitch = -1.1f;
+        await Wait(0.3f);
+        await Shot("throw_down");
+        pitch = 0;
+        await Wait(0.3f);
+        Vector3? struck = null;
+        maze.Decor.Struck += at => struck = at;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+        for (int i = 0; i < 7; i++)
+        {
+            await Shot($"throw_fly{i}");
+            await Wait(0.09f);
+        }
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false });
+        await Wait(1.5f);
+        Expect(!maze.Decor.Carries && !maze.Decor.Flies && struck != null, "thrown and landed");
+        var lies = maze.Decor.LastThrown;
+        var middle = lies * new Vector3(0.5f, 0.5f, -0.5f);
+        float far = new Vector2(middle.X - x, middle.Z - z).Length();
+        GD.Print($"throw: {far:0.0} cells, {middle.Y:0.00} above the floor, tilt {Mathf.Abs(lies.Basis.X.Normalized().Y):0.00}");
+        Expect(far > 1.8f && middle.Y < 0.06f && Mathf.Abs(lies.Basis.X.Normalized().Y) > 0.99f && cells[((int)middle.X, (int)middle.Z)].Type != CellType.Wall, "lies flat on the floor down the corridor");
+
+        // From the floor again, and thrown at a wall right in front: it must stay in the maze
+        (x, z) = (middle.X - 0.45f * way.x, middle.Z - 0.45f * way.y);
+        (x, z) = (Mathf.Lerp(x, (int)x + 0.5f, Mathf.Abs(way.y)), Mathf.Lerp(z, (int)z + 0.5f, Mathf.Abs(way.x)));
+        game.MovePlayerTo((int)x, (int)z);
+        (yaw, pitch) = (Mathf.Atan2(middle.X - x, z - middle.Z), -Mathf.Atan2(EyeHeight, new Vector2(middle.X - x, middle.Z - z).Length()));
+        await Wait(0.4f);
+        await Shot("throw_floor");
+        await Press(Key.F);
+        await Wait(0.6f);
+        Expect(maze.Decor.Carries, "picks it up again");
+        pitch = 0;
+        for (int i = 0; i < 6; i++)
+        {
+            yaw += 1;
+            await Wait(0.3f);
+            ThrowBook();
+            await Wait(1.9f);
+            middle = maze.Decor.LastThrown * new Vector3(0.5f, 0.5f, -0.5f);
+            Expect(!maze.Decor.Flies && cells[((int)middle.X, (int)middle.Z)].Type != CellType.Wall && middle.Y < 0.06f, $"stays in the maze, throw {i}");
+            pitch = -Mathf.Atan2(EyeHeight, new Vector2(middle.X - x, middle.Z - z).Length());
+            yaw = Mathf.Atan2(middle.X - x, z - middle.Z);
+            await Wait(0.2f);
+            if (BookAhead() is not { } again)
+                break; // too far away by now
+            TakeBook(again);
+            await Wait(0.4f);
+            pitch = 0;
+        }
+        game.Ghost = ghost;
+    }
+
+    /// <summary>
+    /// The bookcases move, again and again: never in view, and the way to the goal stays.
+    /// </summary>
+    private async Task CheckShift()
+    {
+        NewMaze();
+        Play();
+        black.Visible = false;
+        Expect(shifting is { Standing.Count: >= 2 }, "some stand in the maze");
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        async Task Look(Cell cell, string name, float away)
+        {
+            var before = (x, z, yaw, game.Player.X, game.Player.Y);
+            var (dx, dy) = shifting!.Passage(cell)!.Value;
+            (x, z, yaw, pitch) = (cell.X + 0.5f - dx * away, cell.Y + 0.5f - dy * away, Mathf.Atan2(dx, -dy), 0);
+            game.MovePlayerTo((int)x, (int)z);
+            await Wait(0.3f);
+            await Shot(name);
+            Expect(!Free(cell.X + 0.5f - dx * 0.6f, cell.Y + 0.5f - dy * 0.6f) || cell.Type != CellType.Wall, "nobody walks through it");
+            game.MovePlayerTo(before.Item4, before.Item5);
+            (x, z, yaw) = (before.x, before.z, before.yaw);
+        }
+        nextShift = 1000;
+        await Look(shifting!.Standing[0], "shift_stands", 1.3f);
+        int moved = 0;
+        for (int i = 0; i < 60 && moved < 8; i++)
+        {
+            var was = shifting.Standing.ToList();
+            ulong start = Time.GetTicksUsec();
+            bool one = ShiftOne();
+            float took = (Time.GetTicksUsec() - start) / 1000f;
+            if (one)
+            {
+                moved++;
+                var (from, to) = (was.Except(shifting.Standing).Single(), shifting.Standing.Except(was).Single());
+                GD.Print($"shift: {from.X},{from.Y} -> {to.X},{to.Y} in {took:0.0} ms");
+                Expect(game.GetPathToGoal() != null, "the way to the goal stays");
+                Expect(bookcases[to].Position.DistanceTo(new Vector3(x, ground, z)) > ShiftNear, "not beside the player");
+                if (moved == 1)
+                    await Shot("shift_notice");
+                if (moved < 3)
+                {
+                    await Look(from, $"shift_{moved}open", 1.3f);
+                    await Look(to, $"shift_{moved}closed", 1.3f);
+                }
+            }
+            // somewhere else
+            var next = game.GetPathToGoal()![Math.Min(3, game.GetPathToGoal()!.Count - 1)];
+            if (next.Type == CellType.Path && game.IsPassable(next))
+            {
+                game.MovePlayerTo(next.X, next.Y);
+                (x, z) = (next.X + 0.5f, next.Y + 0.5f);
+            }
+            yaw += 1.3f;
+            await Wait(0.05f);
+        }
+        Expect(moved >= 4, $"they move: {moved}");
+        options["shift"] = 0;
+        nextShift = 0;
+        await Wait(0.3f);
+        Expect(nextShift == 0, "switched off");
+        options.Reset("shift");
+        game.Ghost = ghost;
+    }
 
     /// <summary>
     /// Every page in every language: each text is translated, has all its letters and fits.

@@ -306,6 +306,21 @@ def books():
         write(f"book_fall{k}", [hall(x, 0.7, 1.4)], -16)
 
 
+def shelf():
+    """Somewhere a bookcase grinds over the stone floor, all by itself, and stands still with a thump."""
+    random.seed(77)
+    x = silence(3.4)
+    rustle(x, 0, 1.9, 95, 0.9, 5)
+    rustle(x, 0.05, 1.8, 240, 1.2, 2.2)
+    for k in range(9): # it catches on the joints of the slabs
+        rustle(x, 0.1 + 0.19 * k + random.uniform(0, 0.06), 0.16, random.uniform(150, 420), 2, random.uniform(1.2, 2.4), 2)
+    creak(x, 0.1, 1.7, 6, 17, 0.8, (190, 330, 610, 1050))
+    ring(x, 1.95, ((47, 1.6, 9), (83, 1.1, 14), (151, 0.6, 24), (290, 0.2, 40)), 1.3, 0.003)
+    for i in range(3): # the books settle
+        ring(x, 2.05 + 0.09 * i, ((170 + 40 * i, 0.3, 40), (390, 0.1, 60)), 0.7, 0.002)
+    write("shelf_move", [hall(x, 0.8, 1.6)], -12)
+
+
 def bells(x, start, freq, gain, decay=2.4):
     """Glass: a soft strike with the out-of-tune overtones of a small bell."""
     ring(x, start, ((freq, 1, decay), (freq * 1.003, 0.5, decay), (freq * 2.01, 0.3, decay * 2), (freq * 2.76, 0.22, decay * 3), (freq * 5.4, 0.07, decay * 6)), gain, 0.004)
@@ -363,4 +378,4 @@ def run(make):
 
 if __name__ == "__main__":
     with Pool(6) as pool:
-        pool.map(run, (menu, steps, doors, books, torch, room, book), 1)
+        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf), 1)

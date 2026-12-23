@@ -431,6 +431,29 @@ public partial class MazeMesh
         carpenter.Box(Wood, at, new(-0.005f, Top, -0.005f), new(Depth + 0.025f, Height, Depth + 0.025f), 0, shade, 0.012f);
     }
 
+    private bool moves; // the bookcase being built is one that moves
+
+    /// <summary>
+    /// A bookcase that fills a whole cell of a corridor: books on two sides, on its z axis. Its foot is at the origin.
+    /// </summary>
+    public Node3D Block()
+    {
+        (carpenter, books, moves) = (new Carpenter(random), new Books(), true);
+        foreach (var at in new[] { new Transform3D(Basis.Identity, new Vector3(-0.5f, 0, 0.5f)), new Transform3D(new Basis(Vector3.Up, Mathf.Pi), new Vector3(0.5f, 0, -0.5f)) })
+        {
+            float shade = Between(0.85f, 1.1f);
+            carpenter.Box(Wood, at, new(0, 0, -0.06f), new(1, Plinth, 0.015f), 0, shade * 0.9f);
+            carpenter.Box(Wood, at, new(0, Top, -0.06f), new(1, Top + 0.06f, 0.02f), 0, shade, 0.008f);
+            carpenter.Box(Wood, at, new(0, Top + 0.05f, -0.06f), new(1, Height, 0.045f), 0, shade, 0.012f);
+            Bookcase(at, 0, 1, shade, -1);
+        }
+        moves = false;
+        var block = new Node3D();
+        block.AddChild(new MeshInstance3D { Mesh = carpenter.Build() });
+        block.AddChild(books.Build());
+        return block;
+    }
+
     private void Bookcase(Transform3D at, float left, float right, float shade, int candleShelf)
     {
         Case(at, left, right, shade);
@@ -450,7 +473,7 @@ public partial class MazeMesh
                     from = gap + 0.18f;
                 }
                 FillShelf(at, from, to, y);
-                if (random.Next(100) < ShelfWebPercent)
+                if (!moves && random.Next(100) < ShelfWebPercent)
                 {
                     bool toLeft = random.Next(2) == 0;
                     float size = Between(0.14f, 0.26f);
