@@ -95,7 +95,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $nsis = "${env:ProgramFiles(x86)}/NSIS/makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress | Out-Null }
-          & $nsis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=${{ steps.version.outputs.version }}" "-DGAME=$PWD/publish/Labryothek.exe" "-DICON=$PWD/Labryothek/icon.ico" "-DOUT_FILE=$PWD/publish/Labryothek-Setup.exe" tools/installer.nsi
+          & $nsis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=${{ steps.version.outputs.version }}" "-DGAME=$PWD\publish\Labryothek.exe" "-DICON=$PWD\Labryothek\icon.ico" "-DOUT_FILE=$PWD\publish\Labryothek-Setup.exe" tools/installer.nsi
           if ($LASTEXITCODE) { exit 1 }
           $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Labryothek'
           foreach ($time in 1, 2) { # the second time over the first, as an update does
