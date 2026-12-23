@@ -89,6 +89,7 @@ namespace Labryothek.Test
                 var map = MazeGenerator.Generate(size, new Random(seed), locks: locks, halls: halls);
                 var game = new GameLogic(map, furnished: true);
                 found += game.Furniture.Count;
+                Assert.IsTrue(game.HallCells.Count >= 9 * game.Furniture.Count, "one piece per hall");
                 Assert.IsTrue(map.Where(c => game.HallCells.ContainsKey((c.X, c.Y))).All(c => c.Type == CellType.Path), "goal, keys and doors are elsewhere");
                 Assert.IsTrue(map.Any(c => c.Type == CellType.Door));
                 Assert.IsNotNull(game.GetPathToGoal());

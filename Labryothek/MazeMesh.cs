@@ -112,7 +112,8 @@ public class MazeMesh
                         Railing(cell, dx, dz);
                 }
                 if (game.Furniture.TryGetValue((cell.X, cell.Y), out var piece))
-                    Furnish(new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f), piece, parent, (game.TopOf(cell) - cell.Level) * Height);
+                    Furnish(new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f), piece, parent, (game.TopOf(cell) - cell.Level) * Height,
+                        large: Enumerable.Range(0, 25).All(i => game.HallCells.ContainsKey((cell.X - 2 + i % 5, cell.Y - 2 + i / 5)) && cells[(cell.X - 2 + i % 5, cell.Y - 2 + i / 5)].Level == cell.Level));
                 if (game.HidingSpots.ContainsKey((cell.X, cell.Y)))
                     Wardrobe(cell, parent);
                 else if (!model && cell.Stairs == null)
@@ -562,7 +563,7 @@ public class MazeMesh
     private static readonly StandardMaterial3D Iron = new() { AlbedoColor = new Color("1b1a1a"), Metallic = 0.7f, Roughness = 0.6f };
     public const float TableHeight = 0.42f, TableWidth = 0.84f;
 
-    private void Furnish(Vector3 middle, Furniture piece, Node3D parent, float roof)
+    private void Furnish(Vector3 middle, Furniture piece, Node3D parent, float roof, bool large)
     {
         var at = new Transform3D(Basis.Identity, middle);
         MeshInstance3D Put(Mesh mesh, Vector3 place)
@@ -581,18 +582,20 @@ public class MazeMesh
         switch (piece)
         {
             case Furniture.Table:
-                Flat("carpet", 1.95f);
+                float rug = large ? 3.7f : 1.95f; // in a large hall everything around the table is larger
+                Flat("carpet", rug).SetShaderParameter("size", rug);
                 Table(at);
                 if (model)
                     break;
                 // Above it hangs an iron ring with candles
-                const float ring = 0.3f, hangs = 1.75f;
-                Put(new TorusMesh { InnerRadius = ring - 0.012f, OuterRadius = ring + 0.012f, Rings = 32, RingSegments = 8, Material = Iron }, Vector3.Up * hangs);
+                float ring = large ? 0.8f : 0.3f, hangs = large ? 2.1f : 1.75f;
+                int candles = large ? 14 : 6;
+                Put(new TorusMesh { InnerRadius = ring - 0.012f, OuterRadius = ring + 0.012f, Rings = 48, RingSegments = 8, Material = Iron }, Vector3.Up * hangs);
                 foreach (float turn in new[] { 0, Mathf.Pi / 2 })
                     Put(new BoxMesh { Size = new Vector3(2 * ring, 0.012f, 0.016f), Material = Iron }, Vector3.Up * hangs).Rotation = new Vector3(0, turn, 0);
                 Put(new CylinderMesh { TopRadius = 0.006f, BottomRadius = 0.006f, Height = roof - hangs, RadialSegments = 6, Material = Iron }, Vector3.Up * (roof + hangs) / 2);
-                Decor.Candles(Enumerable.Range(0, 6).Where(_ => random.Next(6) > 0).Select(i => Mathf.Tau * i / 6 + 0.4f)
-                    .Select(a => (middle + new Vector3(ring * Mathf.Cos(a), hangs + 0.012f, ring * Mathf.Sin(a)), Between(0.05f, 0.11f))).ToList(), middle + Vector3.Up * (hangs + 0.2f), 2.4f);
+                Decor.Candles(Enumerable.Range(0, candles).Where(_ => random.Next(6) > 0).Select(i => Mathf.Tau * i / candles + 0.4f)
+                    .Select(a => (middle + new Vector3(ring * Mathf.Cos(a), hangs + 0.012f, ring * Mathf.Sin(a)), Between(0.05f, 0.11f))).ToList(), middle + Vector3.Up * (hangs + 0.2f), large ? 4.2f : 2.4f);
                 break;
 
             case Furniture.Altar:

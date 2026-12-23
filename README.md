@@ -37,7 +37,7 @@ Every key and controller button can be changed in the settings.
   (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
-  and a wrecked one with a heap of books. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
+  and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
 - Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.

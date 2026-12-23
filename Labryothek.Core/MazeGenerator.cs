@@ -122,11 +122,8 @@ namespace Labryothek.Core
                 inHall.UnionWith(area);
                 for (int y = top; y < top + high; y++)
                     for (int x = left; x < left + wide; x++)
-                    {
                         open[x, y] = true;
-                        if (x % 2 == 0 && y % 2 == 0)
-                            furniture.Add((x, y));
-                    }
+                furniture.Add((left + wide / 2, top + high / 2)); // where Halls puts it
                 halls--;
             }
             return (furniture, inHall);
