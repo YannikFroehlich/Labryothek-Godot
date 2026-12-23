@@ -537,6 +537,7 @@ public partial class Main
     {
         const float frame = 1 / 60f;
         NewMaze(test: MazeGenerator.Generate(21, new Random(8), locks: 0, halls: 3));
+        Play();
         game.Ghost = null;
         figure!.Visible = false;
         await Wait(0.2f);
@@ -576,14 +577,55 @@ public partial class Main
             GD.Print($"{name}: torch jerks {worst:0.0} mm at most, {all.Count(i => Jerk(i) > 3)} times over 3 in {all.Count} frames, usually {all.Select(Jerk).Order().ElementAt(all.Count / 2):0.00}; head {nod:0.0} mm; in a wall {notes.Count(n => n.Contains("True"))}");
             foreach (int i in all.OrderByDescending(Jerk).Take(2))
                 GD.Print($"  {i}: {Jerk(i):0.0} mm, {notes[i - 1]} -> {notes[i]} -> {notes[i + 1]}");
-            Expect(all.Count > 200 && worst < 12 && !notes.Any(n => n.Contains("True")) && nod < 8, $"no jerks when it goes at a {name}: torch {worst:0.0} mm, head {nod:0.0} mm, {all.Count} frames");
+            Expect(all.Count > 200 && bob > 0.9f && worst < 12 && !notes.Any(n => n.Contains("True")) && nod < 8, $"no jerks when it goes at a {name}: torch {worst:0.0} mm, head {nod:0.0} mm, {all.Count} frames");
         }
         NewMaze(test: testMaze);
         await Wait(0.2f);
     }
 
+    /// <summary>
+    /// The mood: mist and dust in a corridor, and what the picture does while the ghost comes closer.
+    /// </summary>
+    private async Task CheckMood()
+    {
+        NewMaze(test: MazeGenerator.Generate(21, new Random(8), locks: 0, halls: 3));
+        var ghost = game.Ghost;
+        game.Ghost = null; // stands still
+        var (deltaX, deltaY) = (0, 0);
+        var start = cells.Values.First(c => c.Type == CellType.Path && new[] { (1, 0), (0, 1), (-1, 0), (0, -1) }.Any(d => Enumerable.Range(1, 5).All(n => Walkable(c.X + 0.5f + d.Item1 * n, c.Y + 0.5f + d.Item2 * n)) && ((deltaX, deltaY) = d) == d));
+        game.MovePlayerTo(start.X, start.Y);
+        (x, z, yaw, pitch) = (start.X + 0.5f, start.Y + 0.5f, Mathf.Atan2(deltaX, -deltaY), -0.12f);
+        figure!.Visible = false;
+        figure.Position = Vector3.One * 99;
+        notice.Stop();
+        await Wait(3);
+        await Shot("mood_alone");
+        Expect(chill < 0.3f, $"alone it is not cold: {chill:0.00}");
+        pitch = -0.55f;
+        await Wait(1);
+        await Shot("mood_floor");
+        pitch = 0;
+        float cold = chill;
+        foreach (float far in new[] { 4.5f, 2.6f, 1.5f })
+        {
+            for (float until = time + 1.6f; time < until;)
+            {
+                figure.Visible = true;
+                figure.Animate(1 / 60f, new Vector3(x + deltaX * far, ground, z + deltaY * far), yaw + Mathf.Pi, far > 4 ? GhostMood.Searching : GhostMood.Hunting);
+                spotted = far > 4 ? 0 : 0.5f;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            await Shot($"mood_ghost{far:0}");
+        }
+        Expect(chill > cold + 0.2f, $"beside the ghost it is cold: {chill:0.00}");
+        spotted = 0;
+        game.Ghost = ghost;
+        NewMaze(test: testMaze);
+        await Wait(0.2f);
+    }
+
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.

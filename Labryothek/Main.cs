@@ -54,6 +54,7 @@ public partial class Main : Node3D
     private Vector3 torchWas;
     private Vector2 torchLag, torchLagSpeed, torchLook; // it has weight: comes after when the view turns, and swings a little beyond
     private float torchInSpeed;
+    private float swingPhase; // of the steps, for hand and head: scraping along a wall the feet falter, these do not
     private float strafing;                              // -1..1, softly
     private readonly FastNoiseLite unrest = new() { Frequency = 1 };
     private (Vector3 At, float Much) grab; // what the left hand holds on to
@@ -174,6 +175,7 @@ public partial class Main : Node3D
         heart.Play();
         AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { CeilingDb = -1 }); // loud, but never painful
 
+        CreateMood();
         lensScreen.Material = lens;
         lensScreen.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         var lensLayer = new CanvasLayer { Layer = 0 }; // below everything that is written on the screen
@@ -372,7 +374,7 @@ public partial class Main : Node3D
 
         lens.SetShaderParameter("film", options["film"]);
         lens.SetShaderParameter("gamma", options["gamma"]);
-        environment.VolumetricFogEnabled = options["fog"] > 0;
+        environment.VolumetricFogEnabled = mistPlace.Visible = options["fog"] > 0;
         int cells = options["fog"] > 1 ? 128 : 64; // finer shafts of light
         RenderingServer.EnvironmentSetVolumetricFogVolumeSize(cells, cells);
         environment.SsaoEnabled = options["ssao"] > 0;
@@ -688,13 +690,14 @@ public partial class Main : Node3D
 
         ground = FloorAt(x, z);
         crouch = Mathf.Lerp(crouch, sneaking ? 1 : 0, Math.Min(1, 8 * dt));
+        swingPhase = Mathf.Abs(stepPhase - swingPhase) > 2 ? stepPhase : Mathf.Lerp(swingPhase, stepPhase, 1 - Mathf.Exp(-25 * dt));
         // Up over the standing leg and softly down again, the weight from one foot to the other
-        float nods = options["headbob"] * bob * Mathf.Lerp(1, pace, 0.35f), lift = nods * 0.036f * Mathf.Pow(Mathf.Sin(stepPhase), 2);
+        float nods = options["headbob"] * bob * Mathf.Lerp(1, pace, 0.35f), lift = nods * 0.036f * Mathf.Pow(Mathf.Sin(swingPhase), 2);
         strafing = Mathf.Lerp(strafing, bob * walkWay.X, 1 - Mathf.Exp(-7 * dt));
         float leaning = lean / LeanDistance; // -1..1
         camera.Position = new Vector3(Head.X, ground + EyeHeight - CrouchDrop * crouch - LeanDrop * Mathf.Abs(leaning) + lift - dip, Head.Y);
         peer = Mathf.Lerp(peer, locks.Busy ? 0.3f : 0, Math.Min(1, 6 * dt));
-        camera.Position += new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw)) * 0.011f * nods * Mathf.Sin(stepPhase);
+        camera.Position += new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw)) * 0.011f * nods * Mathf.Sin(swingPhase);
         camera.Position += new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * peer + Vector3.Up * 0.35f * peer;
         // On all fours the head goes from one arm to the other, on one knee it bends for the lighter
         float hands = crawl * Mathf.Sin(crawlRound * Mathf.Tau);
@@ -706,7 +709,7 @@ public partial class Main : Node3D
         float Drift(float pace) => 0.6f * Mathf.Sin(time * pace) + 0.4f * Mathf.Sin(time * pace * 1.73f + 1);
         camera.Position += alive * new Vector3(0.007f * Drift(0.61f) * Mathf.Cos(yaw), 0.006f * Mathf.Sin(time * 1.5f), 0.007f * Drift(0.61f) * Mathf.Sin(yaw));
         var sway = alive * new Vector3(0.011f * Drift(0.83f), 0.015f * Drift(0.52f), 0.006f * Drift(0.43f))
-            + nods * new Vector3(0.0035f * Mathf.Cos(2 * stepPhase), 0, -0.0045f * Mathf.Sin(stepPhase)) + options["headbob"] * new Vector3(0, 0, -0.012f * strafing);
+            + nods * new Vector3(0.0035f * Mathf.Cos(2 * swingPhase), 0, -0.0045f * Mathf.Sin(swingPhase)) + options["headbob"] * new Vector3(0, 0, -0.012f * strafing);
         shake = Mathf.MoveToward(shake, 0, dt * 1.6f);
         float jolt = Math.Max(grip, shake * 0.45f) * options["shake"];
         camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway + new Vector3(-0.55f * bow, -bowAside * bow, 0.035f * hands);
@@ -743,6 +746,7 @@ public partial class Main : Node3D
         torchWas = lantern.Position;
         torchLean = Mathf.Lerp(torchLean, Mathf.Clamp(-0.3f * blown.Dot(camera.Basis.X), -0.8f, 0.8f), 1 - Mathf.Exp(-9 * dt));
         hero.Burn(lantern.LightEnergy / 1.6f, torchLean);
+        AnimateMood(dt, figure == null || backdrop ? 0 : Mathf.Clamp(1 - Distance(figure) / 6, 0, 1));
         lantern.LightEnergy += Ember * eyes; // glows on without a flame
         lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
 
@@ -839,12 +843,12 @@ public partial class Main : Node3D
         // The arm swings with the steps: once to and fro for two of them, and down with each
         pace = Mathf.Lerp(pace, sprinting ? 2.6f : sneaking ? 0.4f : 1, 1 - Mathf.Exp(-7 * dt));
         SwingTorch(dt);
-        float much = pace * bob * (1 - 0.7f * torchIn), swing = Mathf.Sin(stepPhase + 0.5f);
-        torchTilt = much * new Vector2(0.1f * Mathf.Sin(stepPhase), 0.13f * swing) + 3.2f * new Vector2(-torchLag.X, torchLag.Y);
+        float much = pace * bob * (1 - 0.7f * torchIn), swing = Mathf.Sin(swingPhase + 0.9f);
+        torchTilt = much * new Vector2(0.1f * Mathf.Sin(swingPhase), 0.13f * swing) + 3.2f * new Vector2(-torchLag.X, torchLag.Y);
         var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.1f, -0.05f, -0.33f), offer); // held out to the lighter
         var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, ground, z));
         held = held.Lerp(floor * (PlayerFigure.CrawlHand(false, crawlRound, floor.AffineInverse() * camera.Position) + CrawlStick * PlayerFigure.TorchLength), crawl);
-        return held + turn * (much * new Vector3(0.012f * Mathf.Sin(stepPhase), 0.013f * Mathf.Cos(2 * stepPhase), -0.02f * swing) + (1 - 0.6f * torchIn) * (1 - crawl) * new Vector3(torchLag.X, torchLag.Y + 0.004f * Mathf.Sin(time * 1.5f - 0.6f), 0));
+        return held + turn * (much * new Vector3(0.012f * Mathf.Sin(swingPhase), 0.013f * Mathf.Cos(2 * swingPhase), -0.02f * swing) + (1 - 0.6f * torchIn) * (1 - crawl) * new Vector3(torchLag.X, torchLag.Y + 0.004f * Mathf.Sin(time * 1.5f - 0.6f), 0));
     }
 
     /// <summary>
