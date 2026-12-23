@@ -69,7 +69,8 @@ function solve(pose) {
     const v = V.add(V.add([0, 0, 0], u, cos(a.elbow)), f, sin(a.elbow)), g = V.add(V.add([0, 0, 0], f, cos(a.elbow)), u, -sin(a.elbow));
     place('arm' + s, Q.mul(chest, Q.aim(d0, [0, 0, 1], u, f))); place('fore' + s, Q.mul(chest, Q.aim(e0, [0, 0, 1], v, g)));
     place('hand' + s, Q.mul(R.get('fore' + s), Q.axis([0, 0, 1], side * -0.08)));
-    place('fingers' + s, Q.mul(R.get('hand' + s), Q.axis(V.norm(V.add([0, 0, 1], e0, -e0[2])), -side * a.fist * 1.1)));
+    const across = V.norm(V.add([0, 0, 1], e0, -e0[2])), palm = V.cross(e0, across).map(v => v * side), thumb = V.norm(V.sub(J('f4b' + s), J('f4a' + s))), fold = V.norm(V.cross(thumb, V.add(palm, across, -0.7)));
+    for (let f = 0; f < 5; f++) for (const [k, n] of ['a', 'b'].entries()) b.place(`f${f}${n}${s}`, Q.mul(R.get(k ? `f${f}a${s}` : 'hand' + s), f === 4 ? Q.axis(fold, a.fist * 0.45) : Q.axis(across, -side * a.fist * (k ? 1.1 : 0.8) * (1 + 0.07 * f))));
     leg(b, s, pose.feet[i]);
   }
   return b;

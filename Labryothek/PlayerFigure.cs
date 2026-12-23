@@ -23,7 +23,7 @@ public partial class PlayerFigure : Figure
     /// <summary>
     /// The bones of an arm; a hand at rest points Along, its thumb is at Thumb.
     /// </summary>
-    private sealed record Arm(int Upper, int Fore, int Hand, int Fingers, Vector3 ToElbow, Vector3 ToWrist, float Side)
+    private sealed record Arm(int Upper, int Fore, int Hand, int[] Fingers, Vector3 ThumbFold, Vector3 ToElbow, Vector3 ToWrist, float Side)
     {
         public Vector3 Along => ToWrist.Normalized();
         public Vector3 Thumb => (Vector3.Back - Along * Along.Z).Normalized();
@@ -113,7 +113,10 @@ public partial class PlayerFigure : Figure
         Arm Find(string side)
         {
             int Bone(string name) => skeleton.FindBone(name + side);
-            return new Arm(Bone("arm"), Bone("fore"), Bone("hand"), Bone("fingers"), skeleton.GetBoneRest(Bone("fore")).Origin, skeleton.GetBoneRest(Bone("hand")).Origin, side == "L" ? 1 : -1);
+            // The thumb folds across the palm
+            Vector3 rest = skeleton.GetBoneRest(Bone("hand")).Origin.Normalized(), up = (Vector3.Back - rest * rest.Z).Normalized();
+            var fold = skeleton.GetBoneRest(Bone("f4b")).Origin.Cross(rest.Cross(up) * (side == "L" ? 1 : -1) - 0.7f * up).Normalized();
+            return new Arm(Bone("arm"), Bone("fore"), Bone("hand"), Enumerable.Range(0, 10).Select(i => Bone($"f{i / 2}{"ab"[i % 2]}")).ToArray(), fold, skeleton.GetBoneRest(Bone("fore")).Origin, skeleton.GetBoneRest(Bone("hand")).Origin, side == "L" ? 1 : -1);
         }
         (left, right) = (Find("L"), Find("R"));
         FindFeet();
@@ -133,6 +136,10 @@ public partial class PlayerFigure : Figure
     {
         if (paint.ResourceName != "ceramic") // the maze is darker than the studio it was made in, and has no sky for brass to mirror
             (paint.AlbedoColor, paint.Metallic) = (paint.AlbedoColor * 1.2f, paint.Metallic * 0.7f);
+        if (paint.ResourceName == "cloth") // fibres catch the light at the edges
+            (paint.RimEnabled, paint.Rim, paint.RimTint) = (true, 0.35f, 0.7f);
+        if (paint.ResourceName == "feather")
+            paint.MetallicSpecular = 0.3f;
     }
 
     /// <param name="eyes">Where the eyes are, relative to the figure's place on the floor; null = just stands there.</param>
@@ -246,8 +253,12 @@ public partial class PlayerFigure : Figure
             Turn(arm.Upper, Frame(one, -elbow) * Frame(arm.ToElbow, Vector3.Back).Transposed());
             Turn(arm.Fore, Frame(two, -elbow) * Frame(arm.ToWrist, Vector3.Back).Transposed());
             Turn(arm.Hand, hand);
-            var fist = new Quaternion(arm.Thumb, -arm.Side * curl * 1.1f);
-            skeleton.SetBonePoseRotation(arm.Fingers, skeleton.GetBonePoseRotation(arm.Fingers).Slerp(fist, much));
+            for (int i = 0; i < 10; i++)
+            {
+                float bend = curl * (1 + 0.05f * Mathf.Sin(time * 0.9f + i * 1.3f)); // never quite still
+                var fist = i >= 8 ? new Quaternion(arm.ThumbFold, bend * 0.45f) : new Quaternion(arm.Thumb, -arm.Side * bend * (i % 2 == 0 ? 0.8f : 1.1f));
+                skeleton.SetBonePoseRotation(arm.Fingers[i], skeleton.GetBonePoseRotation(arm.Fingers[i]).Slerp(fist, much));
+            }
         }
         stretch = Mathf.Lerp(1, stretch, much);
         skeleton.SetBonePosePosition(arm.Fore, arm.ToElbow * stretch);

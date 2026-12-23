@@ -22,7 +22,9 @@ public partial class GhostFigure : Figure
     private readonly Node3D model;
     private readonly int head;
     private readonly Dictionary<string, float> weights = new(); // how much of each move is in the pose
-    private StandardMaterial3D eyes = null!, heart = null!;
+    private StandardMaterial3D eyes = null!;
+    private readonly ShaderMaterial skin = new() { Shader = GD.Load<Shader>("res://ghost.gdshader") }, heart = new() { Shader = GD.Load<Shader>("res://heart.gdshader") };
+    private float pulse; // counts the beats of its heart
     private readonly OmniLight3D faceLight = new() { OmniRange = 0.5f, LightVolumetricFogEnergy = 0.2f };
     private readonly OmniLight3D glow = new() { Position = new Vector3(0, 0.9f, -0.6f), OmniRange = 2.5f, LightEnergy = 0.2f };
     private readonly SpotLight3D sight = new()
@@ -68,9 +70,17 @@ public partial class GhostFigure : Figure
         {
             if (material.ResourceName == "eye")
                 eyes = (StandardMaterial3D)material;
-            else if (material.ResourceName == "glow")
-                heart = (StandardMaterial3D)material;
+            else if (material.ResourceName == "skin")
+            {
+                skin.SetShaderParameter("tint", material.AlbedoColor);
+                foreach (var (name, picture) in new[] { ("bright", material.AlbedoTexture), ("rough", material.RoughnessTexture), ("bumps", material.NormalTexture), ("veins", material.EmissionTexture) })
+                    skin.SetShaderParameter(name, picture);
+            }
         });
+        foreach (var part in model.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
+            for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
+                if (part.Mesh.SurfaceGetMaterial(i)?.ResourceName is "skin" or "glow")
+                    part.SetSurfaceOverrideMaterial(i, part.Mesh.SurfaceGetMaterial(i).ResourceName == "skin" ? skin : heart);
         model.Scale = Vector3.One * Size;
         Rig(model);
         head = skeleton.FindBone("head");
@@ -183,8 +193,12 @@ public partial class GhostFigure : Figure
         var color = new Color(0.35f, 0.8f, 1).Lerp(new Color(1, 0.16f, 0.05f), rage); // cold eyes turn red when it hunts
         eyes.Emission = color;
         eyes.EmissionEnergyMultiplier = 1.4f * flare;
-        float beat = Mathf.PosMod(time * (0.8f + 1.4f * rage), 1);
-        heart.EmissionEnergyMultiplier = (1 + rage) * (0.6f + Mathf.Exp(-9 * beat) + 0.7f * Mathf.Exp(-9 * Mathf.PosMod(beat - 0.25f, 1)));
+        pulse = Mathf.PosMod(pulse + dt * (0.8f + 1.4f * rage), 1);
+        foreach (var flesh in new[] { skin, heart })
+        {
+            flesh.SetShaderParameter("pulse", pulse);
+            flesh.SetShaderParameter("rage", Mathf.Clamp(rage + 0.5f * scream, 0, 1.4f));
+        }
         foreach (var light in new Light3D[] { faceLight, glow, sight })
             light.LightColor = color.Lerp(Colors.White, 0.15f);
         faceLight.LightEnergy = 0.035f * flare;

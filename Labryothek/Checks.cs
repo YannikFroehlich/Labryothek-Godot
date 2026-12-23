@@ -625,7 +625,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures };
 
     /// <summary>
     /// "--only=hero,torch": just these parts of the check of the menus, for working on them.
@@ -2047,6 +2047,47 @@ public partial class Main
         }
         ghost.Free();
         Expect(still <= 2 && most < 0.2f && place < 0.06f, $"the ghost moves smoothly (still {still} of 179 frames, head and hand at most {most:0.000} m, moves at most {place:0.000})");
+    }
+
+    /// <summary>
+    /// Both figures in a studio of their own, without the filters of the game: all round and close up.
+    /// </summary>
+    private async Task CheckFigures()
+    {
+        var studio = new SubViewport { Size = new Vector2I(960, 1080), OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        var eye = new Camera3D { Fov = 30, Near = 0.02f };
+        AddChild(studio);
+        studio.AddChild(new WorldEnvironment { Environment = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("2a2622"), AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color("8fa0b8"), AmbientLightEnergy = 0.35f, TonemapMode = Godot.Environment.ToneMapper.Aces, SsaoEnabled = true, SsaoRadius = 0.1f
+        } });
+        studio.AddChild(eye);
+        studio.AddChild(new SpotLight3D { Position = new Vector3(-1.2f, 1.9f, 1.6f), LightColor = new Color("ffd2a0"), LightEnergy = 5, SpotRange = 6, SpotAngle = 40, ShadowEnabled = true, RotationDegrees = new Vector3(-33, -37, 0) });
+        studio.AddChild(new OmniLight3D { Position = new Vector3(1.4f, 1.2f, -1.2f), LightColor = new Color("86b4ff"), LightEnergy = 1.6f, OmniRange = 4 });
+        studio.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = Vector2.One * 6 }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("3b342d") } });
+        PlayerFigure player = new() { FirstPerson = false };
+        GhostFigure other = new();
+        foreach (var (who, one, tall) in new (string, Node3D, float)[] { ("hero", player, 1), ("ghost", other, 1.34f) })
+        {
+            studio.AddChild(one);
+            one.Rotation = new Vector3(0, Mathf.Pi, 0);
+            for (int i = 0; i < 90; i++) // comes to rest
+                if (one == player)
+                    player.Animate(1 / 60f, null, 0, 0, 0, 0, false, Vector2.Zero);
+                else
+                    other.Animate(1 / 60f, Vector3.Zero, Mathf.Pi, GhostMood.Wandering);
+            foreach (var (name, turn, far, high, height) in new[] { ("front", 0.35f, 2.3f, 0.5f, 0.55f), ("side", 1.6f, 2.3f, 0.5f, 0.55f), ("back", 2.75f, 2.3f, 0.5f, 0.6f), ("face", 0.25f, 0.62f, who == "hero" ? 0.9f : 0.87f, 0.9f), ("chest", -0.45f, 0.95f, 0.72f, 0.78f), ("legs", 0.5f, 1.05f, 0.25f, 0.4f) })
+            {
+                eye.Position = new Vector3(Mathf.Sin(turn) * far, height, Mathf.Cos(turn) * far) * tall;
+                eye.LookAt(new Vector3(0, high * tall, 0));
+                for (int i = 0; i < 3; i++)
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                studio.GetTexture().GetImage().SavePng($"{checkFolder}/{who}_{name}.png");
+            }
+            one.Free();
+        }
+        studio.Free();
     }
 
     private void FinishCheck(bool arrived)
