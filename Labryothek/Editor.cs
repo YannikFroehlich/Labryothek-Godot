@@ -44,7 +44,7 @@ public partial class Editor : Control
     private int tool = 1;            // in Tools
     private int side;                // of new wardrobes, as seen on the screen: 0 = up, then clockwise
     private int? look;               // of new starts, the same way; null = down the first open way
-    private readonly KeyCaps keys = new(21, across: true) { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, SizeFlagsVertical = SizeFlags.ShrinkEnd };
+    private readonly KeyCaps keys = new(19, across: true) { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, SizeFlagsVertical = SizeFlags.ShrinkEnd };
     private readonly HBoxContainer colorRow = new();
     private readonly Label hint = new() { VerticalAlignment = VerticalAlignment.Center };
     private KeyColor color;
@@ -136,10 +136,11 @@ public partial class Editor : Control
         panel.AddChild(title);
 
         var sizeRow = Row();
-        var sizeText = new Label { CustomMinimumSize = new Vector2(110, 0) };
-        void ShowSize(double value) => sizeText.Text = $"Size {value:0}";
+        var sizeText = new Label { CustomMinimumSize = new Vector2(34, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        void ShowSize(double value) => sizeText.Text = $"{value:0}";
         ShowSize(size.Value);
         size.ValueChanged += ShowSize;
+        sizeRow.AddChild(new Label { Text = "Size" });
         sizeRow.AddChild(sizeText);
         sizeRow.AddChild(size);
         sizeRow = Row();
@@ -161,7 +162,7 @@ public partial class Editor : Control
             int number = toolButtons.Count;
             var button = new Button
             {
-                Text = name, TooltipText = $"{text} (key {KeyOf(number)})", ToggleMode = true, ButtonGroup = group, ButtonPressed = number == tool, CustomMinimumSize = new Vector2(0, 98),
+                Text = name, TooltipText = text, ToggleMode = true, ButtonGroup = group, ButtonPressed = number == tool, CustomMinimumSize = new Vector2(0, 98),
                 ExpandIcon = true, IconAlignment = HorizontalAlignment.Center, VerticalIconAlignment = VerticalAlignment.Top
             };
             button.AddThemeFontSizeOverride("font_size", 15);
@@ -287,11 +288,11 @@ public partial class Editor : Control
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Show($"The draft could not be kept: {e.Message}", false);
+            Show(Languages.Say("The draft could not be kept: {0}", e.Message), false);
         }
     }
 
-    private void Choose(int number)
+    public void Choose(int number)
     {
         tool = number;
         var (_, type, _, text) = Tools[tool];
@@ -485,7 +486,7 @@ public partial class Editor : Control
     {
         var dialog = new FileDialog
         {
-            FileMode = mode, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { "*.json;Maze files" },
+            FileMode = mode, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { "*.json;" + parent.Tr("Maze files") },
             CurrentDir = Folder
         };
         parent.AddChild(dialog);
@@ -507,12 +508,12 @@ public partial class Editor : Control
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Show($"Could not save: {e.Message}", false);
+            Show(Languages.Say("Could not save: {0}", e.Message), false);
             return;
         }
         title.Text = Path.GetFileNameWithoutExtension(file);
         bool listed = Path.GetFullPath(Path.GetDirectoryName(file)!) == Path.GetFullPath(Folder);
-        Show(listed ? "Saved. You find it under Play > Custom." : $"Saved. Only mazes in {Folder} are shown under Play > Custom.", true);
+        Show(listed ? "Saved. You find it under Play > Custom." : Languages.Say("Saved. Only mazes in {0} are shown under Play > Custom.", Folder), true);
     }
 
     public void LoadFrom(string file)

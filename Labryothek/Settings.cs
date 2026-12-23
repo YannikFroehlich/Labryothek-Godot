@@ -79,6 +79,7 @@ public partial class Menu
         switch (Tabs[tab])
         {
             case "Game":
+                Language();
                 Slider("Field of view", "view", value => $"{value:0}°");
                 Choice("Head movement", "headbob", OffOn);
                 Slider("Camera shake", "shake", Percent);
@@ -101,7 +102,7 @@ public partial class Menu
                 break;
             case "Controller":
                 var pads = Input.GetConnectedJoypads();
-                Text(pads.Count == 0 ? "No controller connected" : $"Connected: {Input.GetJoyName(pads[0])}", 24, pads.Count == 0 ? Frame : Gold);
+                Text(pads.Count == 0 ? "No controller connected" : Languages.Say("Connected: {0}", Input.GetJoyName(pads[0])), 24, pads.Count == 0 ? Frame : Gold);
                 Slider("Look speed", "padlook", Factor);
                 Choice("Invert up/down", "invertpad", OffOn);
                 Choice("Walk with", "swapsticks", new[] { "Left stick", "Right stick" });
@@ -118,7 +119,7 @@ public partial class Menu
                 Cycle("Window size", sizes, Math.Min((int)options["size"], sizes.Length - 1), i => options["size"] = i);
                 int screens = DisplayServer.GetScreenCount();
                 if (screens > 1)
-                    Cycle("Screen", Enumerable.Range(0, screens + 1).Select(i => i == 0 ? "Main screen" : $"Screen {i}").ToArray(), Math.Min((int)options["screen"] + 1, screens), i => options["screen"] = i - 1);
+                    Cycle("Screen", Enumerable.Range(0, screens + 1).Select(i => i == 0 ? "Main screen" : Languages.Say("Screen {0}", i)).ToArray(), Math.Min((int)options["screen"] + 1, screens), i => options["screen"] = i - 1);
                 Choice("VSync", "vsync", new[] { "Off", "On", "Adaptive" });
                 Cycle("Frame limit", Options.FpsLimits.Select(f => f == 0 ? "None" : $"{f} FPS").ToArray(), (int)options["fpslimit"], i => options["fpslimit"] = i);
                 GammaTest();
@@ -168,7 +169,7 @@ public partial class Menu
                     options["aa"] = value;
                     Compare();
                 });
-                Cycle("Shadows", new[] { "Hard", "Soft, low", "Soft, medium", "Soft, high" }, (int)options["shadows"], value =>
+                Cycle("Shadows", new[] { "Hard edges", "Soft, low", "Soft, medium", "Soft, high" }, (int)options["shadows"], value =>
                 {
                     options["shadows"] = value;
                     Compare();
@@ -200,10 +201,36 @@ public partial class Menu
         tabs.GetChild<Button>(tab).GrabFocus();
     }
 
+    /// <summary>
+    /// Every language by its own name, so everybody finds back to theirs.
+    /// </summary>
+    private void Language()
+    {
+        var row = Row("Language");
+        row.GetChild<Label>(0).VerticalAlignment = VerticalAlignment.Top;
+        var all = new GridContainer { Columns = 4, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (string gap in new[] { "h_separation", "v_separation" })
+            all.AddThemeConstantOverride(gap, 10);
+        row.AddChild(all);
+        for (int i = 0; i < Languages.All.Length; i++)
+        {
+            int number = i;
+            var button = new Button { Text = Languages.All[i].name, ToggleMode = true, ButtonPressed = i == Languages.Current(options), CustomMinimumSize = new Vector2(0, 50), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            Sounding(button);
+            button.Pressed += () =>
+            {
+                Languages.Choose(options, number);
+                Open(Page.Settings); // some texts are put together there
+                column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == Languages.All[number].name).GrabFocus();
+            };
+            all.AddChild(button);
+        }
+    }
+
     private static string Percent(double value) => $"{value * 100:0} %";
     private static string Factor(double value) => $"{value:0.00}x";
 
-    private void ShowTab(int number)
+    public void ShowTab(int number)
     {
         tab = Mathf.PosMod(number, Tabs.Length);
         Open(Page.Settings);
