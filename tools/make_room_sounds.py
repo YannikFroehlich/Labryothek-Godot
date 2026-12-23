@@ -181,15 +181,23 @@ def doors():
     random.seed(8)
     iron = ((1130, 0.45, 45), (1790, 0.4, 60), (3040, 0.25, 85), (4730, 0.12, 120))
     # The weight of both lies above 150 Hz: small speakers play nothing below, and the door seemed to be silent
-    x = silence(2.4) # the key slides in, turns past the wards, the bolt springs back and the whole door sighs
-    rustle(x, 0.02, 0.22, 2300, 1.5, 1.6, 1.5)
-    for t, g in ((0.05, 0.35), (0.12, 0.4), (0.24, 0.7), (0.36, 0.6), (0.47, 0.75)):
-        ring(x, t, iron, g)
-        ring(x, t + 0.003, ((390, 0.4, 60), (720, 0.3, 75)), g)
-    ring(x, 0.63, iron, 1.2)
-    ring(x, 0.632, ((84, 0.4, 15), (163, 0.9, 20), (297, 0.8, 26), (520, 0.5, 38)), 1.1, 0.0015)
-    creak(x, 0.8, 0.8, 6, 15, 0.6, (290, 520, 910, 1500))
-    write("door_unlock", [hall(x, 0.6, 1.4)], -13)
+    # Timed to Locks.cs from KeyThere on: in until 0.25 s, turned from 0.32 to 0.65 s, open at 0.95 s. Clicks alone are too short
+    # to be noticed: every blow rings on in the lock (metal) and in the leaf of the door (wood)
+    lock = ((540, 0.7, 16), (870, 0.7, 19), (1390, 0.55, 24), (2210, 0.4, 32), (3350, 0.2, 45))
+    leaf = ((165, 0.7, 17), (310, 0.8, 21), (480, 0.5, 28))
+    x = silence(2.4)
+    rustle(x, 0, 0.24, 2600, 1.2, 2, 0.8) # it scrapes in
+    for t, g in ((0.03, 0.25), (0.1, 0.3), (0.16, 0.35)):
+        ring(x, t, lock, g)
+    ring(x, 0.23, lock, 0.8) # and strikes the end
+    ring(x, 0.23, leaf, 0.7, 0.0015)
+    creak(x, 0.32, 0.3, 24, 40, 1.4, (720, 1180, 1900, 2900)) # rusty wards
+    for t, g in ((0.36, 0.4), (0.45, 0.5), (0.53, 0.55)):
+        ring(x, t, lock, g)
+    ring(x, 0.62, lock, 1.2) # the bolt springs back
+    ring(x, 0.622, leaf, 1.5, 0.0015)
+    ring(x, 0.7, lock, 0.5)
+    write("door_unlock", [hall(x, 0.6, 1.4)], -10)
 
     x = silence(3.4) # the latch gives way; the heavy door groans on dry hinges while it swings (1 s) and knocks against the wall
     ring(x, 0.002, iron, 0.7)

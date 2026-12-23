@@ -266,6 +266,43 @@ public partial class Main
     }
 
     /// <summary>
+    /// Records what really comes out while a door is unlocked and opens, on the way through all volumes and effects.
+    /// </summary>
+    private async Task CheckDoorSound()
+    {
+        NewMaze(learn: true);
+        var door = game.Map.Single(c => c.Type == CellType.Door);
+        game.MovePlayerTo(4, 5); // the key
+        await Wait(4); // it has been heard
+        game.MovePlayerTo(door.X - 1, door.Y);
+        (x, z, yaw) = (door.X - 0.5f, door.Y + 0.5f, Mathf.Pi / 2);
+        var tape = new AudioEffectRecord();
+        AudioServer.AddBusEffect(0, tape);
+        await Wait(1);
+        tape.SetRecordingActive(true);
+        await Wait(1); // the room alone
+        await Press(Key.F);
+        Expect(locks.Busy, "unlocks");
+        await Wait(4);
+        tape.SetRecordingActive(false);
+        var heard = tape.GetRecording();
+        heard.SaveToWav(Path.Combine(checkFolder!, "door.wav"));
+        float Loudness(float from, float to) // in dB
+        {
+            int rate = heard.MixRate * (heard.Stereo ? 2 : 1);
+            var part = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(heard.Data)[(int)(from * rate)..(int)(to * rate)];
+            double sum = 0;
+            foreach (short s in part)
+                sum += (double)s * s;
+            return (float)(10 * Math.Log10(sum / part.Length / 32768 / 32768));
+        }
+        float room = Loudness(0, 0.9f), key = Loudness(1.75f, 2.5f), opening = Loudness(2.8f, 3.6f);
+        GD.Print($"room {room:0} dB, key {key:0} dB, opening {opening:0} dB");
+        Expect(key > -20 && opening > -22, "the key and the door can be heard clearly");
+        AudioServer.RemoveBusEffect(0, AudioServer.GetBusEffectCount(0) - 1);
+    }
+
+    /// <summary>
     /// The same view with each kind of graphics, still and while it turns, and how fast it is. On its own: "--only=graphics".
     /// </summary>
     private async Task CheckGraphics()
@@ -626,7 +663,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial };
 
     /// <summary>
     /// Every page in every language: each text is translated, has all its letters and fits.
