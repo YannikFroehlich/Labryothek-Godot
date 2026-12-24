@@ -16,6 +16,7 @@ public partial class Intro : ColorRect
     private readonly List<(Line2D line, Vector2[] points, int page, float from, float to)> strokes = new();
     private readonly AudioStreamPlayer sound = new() { Bus = Sounds.Effects };
     private readonly Func<bool> loading;
+    private readonly ColorRect cover = new() { Color = Dark, MouseFilter = MouseFilterEnum.Ignore }; // fades the logos: each stroke on its own would shine through the next
     private Control dot = null!, title = null!, glow = null!;
     private int page;
     private float age;
@@ -42,7 +43,7 @@ public partial class Intro : ColorRect
         for (int i = 0; i < pages.Length; i++)
         {
             // Its origin is the middle of the screen
-            pages[i] = new Control { Modulate = Colors.Transparent, MouseFilter = MouseFilterEnum.Ignore };
+            pages[i] = new Control { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
             pages[i].SetAnchorsPreset(LayoutPreset.Center);
             AddChild(pages[i]);
         }
@@ -55,23 +56,20 @@ public partial class Intro : ColorRect
 
         // The strokes of Sculpting/yf-apps-logo.svg, written one after the other
         var white = new Color("f0efea");
-        Vector2 Put(float px, float py) => (new Vector2(px, py) - new Vector2(96, 37)) * 5;
+        Vector2 Put(float px, float py) => (new Vector2(px, py) - new Vector2(97, 37)) * 5;
         void Write(float from, float to, params Vector2[] points) => Stroke(1, points.Select(p => Put(p.X, p.Y)).ToArray(), 30, white, from, to);
-        Vector2[] Ring(float middle) => Enumerable.Range(0, 49).Select(i => new Vector2(middle + 9 * Mathf.Cos(i * Mathf.Tau / 48), 39 - 9 * Mathf.Sin(i * Mathf.Tau / 48))).ToArray();
+        // Half a circle from the top to the bottom, to the left (-1) or to the right (1)
+        IEnumerable<Vector2> Bow(float px, float top, float radius, int side) => Enumerable.Range(0, 25).Select(i => new Vector2(px + side * radius * Mathf.Sin(i * Mathf.Pi / 24), top + radius - radius * Mathf.Cos(i * Mathf.Pi / 24)));
         Write(0.1f, 0.25f, new(15, 18), new(28.4f, 33));
         Write(0.2f, 0.4f, new(34, 18), new(22, 50));
         Write(0.4f, 0.65f, Curve(new(50, 16), new(44, 16), new(41, 19), new(41, 25)).Append(new(41, 48)).ToArray());
         Write(0.6f, 0.75f, new(29.5f, 30), new(49, 30));
-        Write(0.7f, 0.95f, Ring(72));
-        Write(0.9f, 1.05f, new(81, 30), new(81, 48));
-        Write(0.95f, 1.1f, new(93, 30), new(93, 58));
-        Write(1.0f, 1.25f, Ring(102));
-        Write(1.15f, 1.3f, new(123, 30), new(123, 58));
-        Write(1.2f, 1.45f, Ring(132));
-        Write(1.35f, 1.6f, Curve(new(164, 33), new(162.5f, 31), new(160, 30), new(157.5f, 30)).Concat(Curve(new(157.5f, 30), new(154, 30), new(151.5f, 31.8f), new(151.5f, 34.5f)))
-            .Concat(Curve(new(151.5f, 34.5f), new(151.5f, 41), new(164.5f, 37), new(164.5f, 43.5f))).Concat(Curve(new(164.5f, 43.5f), new(164.5f, 46.5f), new(161.5f, 48), new(158, 48)))
-            .Concat(Curve(new(158, 48), new(155, 48), new(152.5f, 47), new(151, 45))).ToArray());
-        dot = new Control { Position = Put(176, 47) };
+        // Every letter is one stroke
+        Write(0.7f, 1, Bow(72, 30, 9, -1).Prepend(new(81, 30)).Append(new(81, 48)).Append(new(81, 30)).ToArray());
+        Write(0.9f, 1.2f, Bow(103, 30, 9, 1).Prepend(new(94, 30)).Prepend(new(94, 58)).Append(new(94, 48)).ToArray());
+        Write(1.1f, 1.4f, Bow(134, 30, 9, 1).Prepend(new(125, 30)).Prepend(new(125, 58)).Append(new(125, 48)).ToArray());
+        Write(1.3f, 1.6f, Bow(159.5f, 30, 4.5f, -1).Prepend(new(167, 30)).Concat(Bow(163, 39, 4.5f, 1)).Append(new(155.5f, 48)).ToArray());
+        dot = new Control { Position = Put(178, 47) };
         dot.AddChild(new Polygon2D { Color = new Color("22c55e"), Antialiased = true, Polygon = Enumerable.Range(0, 40).Select(i => Vector2.FromAngle(i * Mathf.Tau / 40) * 20).ToArray() });
         pages[1].AddChild(dot);
         Say(1, "presents", 30, 160, Wheat with { A = 0.6f });
@@ -94,7 +92,8 @@ public partial class Intro : ColorRect
             pages[2].AddChild(new Polygon2D { Color = side < 0 ? Gold : Gold.Lightened(0.12f), Antialiased = true, Polygon = edge.Select(p => Icon(p.X + 0.5f * side, p.Y)).ToArray() });
         }
         title = Say(2, "Labryothek", 130, 130, Wheat);
-        SetProcess(true);
+        cover.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(cover);
     }
 
     private static IEnumerable<Vector2> Curve(Vector2 a, Vector2 b, Vector2 c, Vector2 d) => Enumerable.Range(0, 17).Select(i => a.BezierInterpolate(b, c, d, i / 16f));
@@ -147,17 +146,18 @@ public partial class Intro : ColorRect
             leaving = true;
         if (age >= end)
         {
-            pages[page].Modulate = Colors.Transparent;
-            if (last)
+            pages[page].Visible = false;
+            if (last) // straight into the menu behind it
             {
-                QueueFree();
+                Modulate = Colors.White with { A = 1 - (age - end) / Fade };
+                if (age >= end + Fade)
+                    QueueFree();
                 return;
             }
             (page, age, was) = (page + 1, 0, -1);
         }
-        pages[page].Modulate = Colors.White with { A = Mathf.SmoothStep(0, Fade, age) * (leaving ? 1 : 1 - Mathf.SmoothStep(Seconds[page] - Fade, Seconds[page], age)) };
-        if (leaving) // straight into the menu behind it
-            Modulate = Colors.White with { A = 1 - Mathf.SmoothStep(end - Fade, end, age) };
+        pages[page].Visible = true;
+        cover.Color = Dark with { A = 1 - Mathf.SmoothStep(0, Fade, age) * (1 - Mathf.SmoothStep(Seconds[page] - Fade, Seconds[page], age)) };
         if (page > 0)
             pages[page].Scale = Vector2.One * (1 + 0.012f * age); // slowly closer
         foreach (var (line, points, on, from, to) in strokes)
