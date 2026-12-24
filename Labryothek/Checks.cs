@@ -962,7 +962,7 @@ public partial class Main
         await Until(() => intro.Page == 1, 5, "the second logo");
         System.Threading.Thread.Sleep(3000); // everything stands still, and somebody gets impatient
         Input.ParseInputEvent(new InputEventKey { Keycode = Key.Space, PhysicalKeycode = Key.Space, Pressed = true });
-        await Wait(1.9f);
+        await Wait(2.5f);
         Expect(intro.Page == 1 && intro.Written, "the second one is written to its end");
         await Shot("intro_yf");
         await Until(() => intro.Page == 2, 5, "the title");

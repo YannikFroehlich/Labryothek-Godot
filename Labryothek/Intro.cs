@@ -9,7 +9,7 @@ namespace Labryothek;
 public partial class Intro : ColorRect
 {
     private const float Fade = 0.45f;
-    private static readonly float[] Seconds = { 2.4f, 3.2f, 4.2f };
+    private static readonly float[] Seconds = { 2.4f, 3.8f, 4.2f };
     private static readonly Color Dark = new("0d0906"), Wheat = new("f3e2b8");
 
     private readonly Control[] pages = new Control[3];
@@ -17,6 +17,7 @@ public partial class Intro : ColorRect
     private readonly AudioStreamPlayer sound = new() { Bus = Sounds.Effects };
     private readonly Func<bool> loading;
     private readonly ColorRect cover = new() { Color = Dark, MouseFilter = MouseFilterEnum.Ignore }; // fades the logos: each stroke on its own would shine through the next
+    private const float Pace = 1.4f; // of the writing of YF Apps, as in its sound (make_room_sounds.py)
     private const float Found = 2.6f; // when the thread is through the labyrinth
     private Control dot = null!, goal = null!;
     private int page;
@@ -57,7 +58,7 @@ public partial class Intro : ColorRect
         // The strokes of Sculpting/yf-apps-logo.svg, written one after the other
         var white = new Color("f0efea");
         Vector2 Put(float px, float py) => (new Vector2(px, py) - new Vector2(97, 37)) * 5;
-        void Write(float from, float to, params Vector2[] points) => Stroke(1, points.Select(p => Put(p.X, p.Y)).ToArray(), 30, white, from, to);
+        void Write(float from, float to, params Vector2[] points) => Stroke(1, points.Select(p => Put(p.X, p.Y)).ToArray(), 30, white, from * Pace, to * Pace);
         // Half a circle from the top to the bottom, to the left (-1) or to the right (1)
         IEnumerable<Vector2> Bow(float px, float top, float radius, int side) => Enumerable.Range(0, 25).Select(i => new Vector2(px + side * radius * Mathf.Sin(i * Mathf.Pi / 24), top + radius - radius * Mathf.Cos(i * Mathf.Pi / 24)));
         Write(0.1f, 0.25f, new(15, 18), new(28.4f, 33));
@@ -74,33 +75,34 @@ public partial class Intro : ColorRect
 
         // The logo of the game (Sculpting/labryothek-logo.svg): the letters are corridors that all hang together, and a golden thread finds the way through.
         // First every wall, then the floor over it: so the corridors are open where they meet
-        const float Size = 27, Gap = 1.9f, C = 0.95f; // of a unit in pixels, between two letters, of the cut corners
+        const float Size = 27, Gap = 1.9f, C = 0.95f, Low = 4.6f, Tall = 7; // a unit in pixels, between two letters, the cut corners, the height of an a and of an L
         var letters = new (float Wide, Vector2[][] Lines)[]
         {
-            (2.7f, new[] { new Vector2[] { new(0, -6), new(0, 0), new(2.7f, 0) } }), // L
-            (3, new[] { new Vector2[] { new(3, 0), new(3, -4), new(C, -4), new(0, C - 4), new(0, -C), new(C, 0), new(3, 0) } }), // a
-            (3, new[] { new Vector2[] { new(0, -6), new(0, 0), new(3 - C, 0), new(3, -C), new(3, C - 4), new(3 - C, -4), new(0, -4) } }), // b
-            (2, new[] { new Vector2[] { new(0, 0), new(0, -4), new(1.3f, -4), new(2, -3.3f) } }), // r
-            (3, new[] { new Vector2[] { new(0, -4), new(0, -C), new(C, 0), new(3, 0) }, new Vector2[] { new(3, -4), new(3, 2 - C), new(3 - C, 2), new(0.4f, 2) } }), // y
-            (3.4f, new[] { new Vector2[] { new(C, 0), new(0, -C), new(0, C - 4), new(C, -4), new(3.4f - C, -4), new(3.4f, C - 4), new(3.4f, -C), new(3.4f - C, 0) } }), // o
-            (2.3f, new[] { new Vector2[] { new(0.7f, -5.6f), new(0.7f, -C), new(0.7f + C, 0), new(2.3f, 0) }, new Vector2[] { new(0, -4), new(2.3f, -4) } }), // t
-            (3, new[] { new Vector2[] { new(0, -6), new(0, 0) }, new Vector2[] { new(0, -4), new(3 - C, -4), new(3, C - 4), new(3, 0) } }), // h
-            (3, new[] { new Vector2[] { new(0, -2), new(3, -2), new(3, C - 4), new(3 - C, -4), new(C, -4), new(0, C - 4), new(0, -C), new(C, 0), new(2.8f, 0) } }), // e
-            (2.8f, new[] { new Vector2[] { new(0, -6), new(0, 0) }, new Vector2[] { new(2.8f, -4), new(0.8f, -2), new(2.8f, 0) }, new Vector2[] { new(0, -2), new(0.8f, -2) } }) // k
+            (2.6f, new[] { new Vector2[] { new(0, -Tall), new(0, -C), new(C, 0), new(2.6f, 0) } }), // L
+            (3, new[] { new Vector2[] { new(3, 0), new(3, -Low), new(C, -Low), new(0, C - Low), new(0, -C), new(C, 0), new(3, 0) } }), // a
+            (3, new[] { new Vector2[] { new(0, -Tall), new(0, 0), new(3 - C, 0), new(3, -C), new(3, C - Low), new(3 - C, -Low), new(0, -Low) } }), // b
+            (2.1f, new[] { new Vector2[] { new(0, 0), new(0, -Low), new(2.1f - C, -Low), new(2.1f, C - Low) } }), // r
+            (3, new[] { new Vector2[] { new(0, -Low), new(0, -C), new(C, 0), new(3, 0) }, new Vector2[] { new(3, -Low), new(3, 2.3f - C), new(3 - C, 2.3f), new(0.3f, 2.3f) } }), // y
+            (3.4f, new[] { new Vector2[] { new(C, 0), new(0, -C), new(0, C - Low), new(C, -Low), new(3.4f - C, -Low), new(3.4f, C - Low), new(3.4f, -C), new(3.4f - C, 0) } }), // o
+            (2.3f, new[] { new Vector2[] { new(0.7f, 0.5f - Tall), new(0.7f, -C), new(0.7f + C, 0) }, new Vector2[] { new(0, -Low), new(2.3f, -Low) } }), // t
+            (3, new[] { new Vector2[] { new(0, -Tall), new(0, 0) }, new Vector2[] { new(0, -Low), new(3 - C, -Low), new(3, C - Low), new(3, 0) } }), // h
+            (3, new[] { new Vector2[] { new(0, -Low / 2), new(3, -Low / 2), new(3, C - Low), new(3 - C, -Low), new(C, -Low), new(0, C - Low), new(0, -C), new(C, 0) } }), // e
+            (2.8f, new[] { new Vector2[] { new(0, -Tall), new(0, -C), new(-C, 0) }, new Vector2[] { new(2.8f, -Low), new(0.7f, -Low / 2), new(2.8f, 0) }, new Vector2[] { new(0, -Low / 2), new(0.7f, -Low / 2) } }), // k
         };
         float[] starts = letters.Select((_, i) => letters.Take(i).Sum(l => l.Wide + Gap)).ToArray();
         float o = starts[5], k = starts[9];
-        Vector2 Place(Vector2 p) => (p - new Vector2((k + 2.8f) / 2, -2)) * Size;
+        Vector2 Place(Vector2 p) => (p - new Vector2((k + 2.8f) / 2, -2.35f)) * Size;
         foreach (var (wide, color) in new[] { (1.56f, Wheat), (1, Dark) })
         {
             void Corridor(float from, float to, IEnumerable<Vector2> points) => Stroke(2, points.Select(Place).ToArray(), wide * Size, color, from, to);
-            Corridor(0.1f, 1, new Vector2[] { new(0, 0), new(k, 0) });
+            Corridor(0.1f, 1, new Vector2[] { new(C, 0), new(k - C, 0) });
             for (int i = 0; i < letters.Length; i++)
                 foreach (var way in letters[i].Lines)
                     Corridor(0.1f + 0.08f * i, 0.65f + 0.08f * i, way.Select(p => p + new Vector2(starts[i], 0)));
         }
-        Stroke(2, letters[0].Lines[0].Take(2).Concat(letters[5].Lines[0].Select(p => p + new Vector2(o, 0))).Append(new(k, 0)).Append(new(k, -6)).Select(Place).ToArray(), 0.27f * Size, new Color("e8b04a"), 1.3f, Found);
-        goal = Dot(2, Place(new(k, -6)), 0.4f * Size, new Color("e8b04a"));
+        Stroke(2, new[] { new Vector2(o + 1.7f, -0.64f), new Vector2(o + 1.7f, 0.64f) }.Select(Place).ToArray(), 0.28f * Size, Wheat, 1, 1.2f); // no short cut below the o
+        Stroke(2, letters[0].Lines[0].Take(3).Concat(letters[5].Lines[0].Select(p => p + new Vector2(o, 0))).Append(new(k - C, 0)).Append(new(k, -C)).Append(new(k, -Tall)).Select(Place).ToArray(), 0.27f * Size, new Color("e8b04a"), 1.3f, Found);
+        goal = Dot(2, Place(new(k, -Tall)), 0.4f * Size, new Color("e8b04a"));
         cover.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(cover);
     }
@@ -170,6 +172,8 @@ public partial class Intro : ColorRect
         if (age >= end)
         {
             pages[page].Visible = false;
+            if (page == 1)
+                sound.Stop();
             if (last) // straight into the menu behind it
             {
                 Modulate = Colors.White with { A = 1 - (age - end) / Fade };
@@ -188,9 +192,9 @@ public partial class Intro : ColorRect
                 line.Points = Part(points, Mathf.SmoothStep(from, to, age));
         if (page == 1)
         {
-            Pop(dot, 1.6f);
-            if (was < 1.6f && age >= 1.6f)
-                Play("menu_click");
+            if (was < 0)
+                Play("logo_writing");
+            Pop(dot, 1.6f * Pace);
         }
         if (page == 2)
         {

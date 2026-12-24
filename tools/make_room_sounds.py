@@ -372,10 +372,37 @@ def book():
     write("victory", [hall(x, 0.8, 3, 3 * ear) for ear in (0, 1)], -15)
 
 
+def writing():
+    """The logo of YF Apps is written with a felt pen. The times are those of Intro.cs: every stroke (from, to), then the dot."""
+    random.seed(12)
+    pace, x = 1.4, silence(4)
+    strokes = ((0.1, 0.25), (0.2, 0.4), (0.4, 0.65), (0.6, 0.75), (0.7, 1), (0.9, 1.2), (1.1, 1.4), (1.3, 1.6))
+    for k, ((start, end), note) in enumerate(zip(strokes, (293.7, 349.2, 440, 523.3, 587.3, 698.5, 880, 1046.5))):
+        start, long = start * pace, (end - start) * pace
+        ring(x, start, ((190, 0.5, 60), (420, 0.3, 90), (1500, 0.1, 160)), 0.5) # the tip meets the paper
+        n = int(0.9 * long * RATE) # so that every stroke is heard on its own
+        for freq, q, gain in ((1500 + 90 * k, 1.6, 0.6), (3600 + 150 * k, 2, 0.22)):
+            for i, s in enumerate(resonate([random.uniform(-1, 1) for _ in range(n)], freq, q)):
+                t = i / n
+                # Fastest in the middle, and the felt judders a little
+                x[int(start * RATE) + i] += gain * s * math.sin(math.pi * t ** 0.7) ** 2.2 * (0.8 + 0.2 * math.sin(TAU * 47 * i / RATE))
+        ring(x, start + 0.02, ((note, 0.2, 5), (2 * note, 0.07, 8), (3.01 * note, 0.025, 14)), 1, 0.004)
+    # The dot: a drop, and all the tones at once
+    at = 1.6 * pace
+    phase = 0
+    for i in range(int(0.12 * RATE)):
+        t = i / RATE
+        phase += TAU * (330 + 5200 * t) / RATE
+        x[int(at * RATE) + i] += 0.9 * math.sin(phase) * min(1, t / 0.002) * math.exp(-26 * t)
+    for f, g in ((293.7, 0.24), (587.3, 0.2), (880, 0.16), (1174.7, 0.16), (1760, 0.05)):
+        ring(x, at + 0.03, ((f, g, 3), (2 * f, g / 5, 6)), 1, 0.004)
+    write("logo_writing", [hall(x, 0.22, 1.2, 3 * ear) for ear in (0, 1)], -19)
+
+
 def run(make):
     make()
 
 
 if __name__ == "__main__":
     with Pool(6) as pool:
-        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf), 1)
+        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, writing), 1)
