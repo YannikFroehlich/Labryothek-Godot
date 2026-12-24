@@ -372,10 +372,107 @@ def book():
     write("victory", [hall(x, 0.8, 3, 3 * ear) for ear in (0, 1)], -15)
 
 
+def writing():
+    """The logo of YF Apps is written with a felt pen, and the strokes play its little tune. The times are those of Intro.cs:
+    every stroke (from, to), then the dot. It is the only friendly sound here: the labyrinth has not begun yet."""
+    random.seed(12)
+    pace, sides = 1.4, (silence(4.6), silence(4.6))
+    end = 1.6 * pace
+
+    def both(make, side):
+        """make: puts a sound into a channel. side: -1 left to 1 right."""
+        x = silence(4.6)
+        make(x)
+        for channel, share in zip(sides, (1 - side, 1 + side)):
+            gain = math.sqrt(share / 2)
+            for i, s in enumerate(x):
+                channel[i] += gain * s
+
+    def pluck(x, start, f, gain, long=5):
+        """A soft wooden key, like that of a kalimba."""
+        ring(x, start, ((f, 1, long), (2 * f, 0.22, 2 * long), (3 * f, 0.1, 3 * long), (5.4 * f, 0.09, 26), (1.003 * f, 0.4, long)), gain, 0.003)
+
+    def pen(x, start, long, size):
+        """Felt on paper: the faster it goes, the louder and brighter."""
+        low = band = grain = 0.0
+        for i in range(int(long * RATE)):
+            t = i / (long * RATE)
+            speed = 4 * t * (1 - t) # the drawing goes by a smooth step, this is how fast
+            grain += 0.02 * (random.uniform(-1, 1) - grain) # the paper is never even
+            f = 2 * math.sin(math.pi * (700 + 2300 * speed) * size / RATE)
+            low += f * band
+            band += f * (random.uniform(-1, 1) - low - 0.75 * band)
+            x[int(start * RATE) + i] += 0.34 * band * speed ** 1.3 * max(0.2, 1 + 7 * grain)
+        ring(x, start, ((170, 0.6, 55), (390, 0.35, 80), (1250, 0.12, 150)), 0.3) # the tip meets the paper
+
+    # from, to, where on the way from left to right, the tone: D major, upwards; it comes to rest with the dot
+    for k, (start, stop, place, note) in enumerate(((0.1, 0.25, 22, 293.7), (0.2, 0.4, 28, 440), (0.4, 0.65, 43, 587.3), (0.6, 0.75, 39, 659.3),
+                                                   (0.7, 1, 72, 740), (0.9, 1.2, 101, 880), (1.1, 1.4, 132, 987.8), (1.3, 1.6, 162, 1108.7))):
+        side, start, stop = (place - 97) / 110, start * pace, stop * pace
+        both(lambda x: pen(x, start, stop - start, 1 + 0.04 * k), side)
+        both(lambda x: pluck(x, start + 0.015, note, 0.16 + 0.008 * k), 0.7 * side)
+
+    def swell(x):
+        """Warm air that rises until the dot is set."""
+        for f, g in ((73.4, 0.1), (146.8, 0.09), (220, 0.05), (293.7, 0.03)):
+            for i in range(int((end + 0.25) * RATE)):
+                t = i / RATE
+                x[i] += g * min(1, t / end) ** 2 * min(1, (end + 0.25 - t) / 0.25) * math.sin(TAU * f * t + 0.8 * math.sin(TAU * 0.7 * t))
+    both(swell, 0)
+
+    def dot(x):
+        phase = 0
+        for i in range(int(0.14 * RATE)): # a drop falls into the picture
+            t = i / RATE
+            phase += TAU * (420 + 5600 * t) / RATE
+            x[int(end * RATE) + i] += 0.3 * math.sin(phase) * min(1, t / 0.002) * math.exp(-24 * t)
+        ring(x, end, ((73.4, 0.34, 3.2), (146.8, 0.2, 2.6)), 1, 0.006)
+    both(dot, 0.6)
+    for k, (f, g) in enumerate(((293.7, 0.13), (440, 0.11), (587.3, 0.13), (740, 0.1), (1174.7, 0.15))): # the chord, as if stroked over
+        both(lambda x: pluck(x, end + 0.012 * k, f, g, 1.7), (k - 2) * 0.25)
+    for k, f in enumerate((2349.3, 2960, 3520, 4698.6)): # and it glitters
+        both(lambda x: ring(x, end + 0.12 + 0.07 * k, ((f, 0.022, 5),), 1, 0.004), (-0.6, 0.6, -0.3, 0.8)[k])
+    write("logo_writing", [hall(x, 0.2, 1.4, 3 * ear) for ear, x in enumerate(sides)], -18)
+
+
+def thread():
+    """The logo of the game: walls push up out of the ground (0.1 to 1.4), a burning thread runs through them (1.3 to 2.6) and lights the goal.
+    The times are those of Intro.cs. The music begins at the same moment, in D minor like this."""
+    random.seed(31)
+    left, right = silence(5), silence(5)
+    ground = silence(5)
+    for k in range(10): # one letter after the other, stone on stone
+        rustle(ground, 0.1 + 0.08 * k, 0.5, 150 + 12 * k, 1.2, 0.5, 1.4)
+        ring(ground, 0.62 + 0.08 * k, ((62 + 3 * k, 0.16, 16), (143 + 5 * k, 0.07, 26)), 1, 0.004)
+    low = band = 0.0
+    start, long = 1.3, 1.3
+    for i in range(int(long * RATE)):
+        t = i / (long * RATE)
+        way, speed = t * t * (3 - 2 * t), 4 * t * (1 - t)
+        f = 2 * math.sin(math.pi * (1500 + 2600 * speed) / RATE)
+        low += f * band
+        band += f * (random.uniform(-1, 1) - low - 0.8 * band)
+        s = 0.34 * band * (0.15 + speed) * min(1, t * 20) * (0.75 + 0.25 * math.sin(TAU * 31 * t * long)) # like a fuse
+        s += 0.09 * speed * math.sin(TAU * (220 * t * long + 170 * way * t * long)) # and a tone that climbs with it
+        j = int(start * RATE) + i
+        left[j] += s * math.sqrt(1 - way * 0.85)
+        right[j] += s * math.sqrt(0.15 + way * 0.85)
+    for _ in range(26): # crackling, most of it where it is fastest
+        t = random.triangular(0, 1)
+        rustle(left if random.random() > t else right, start + t * long, 0.012, random.uniform(2200, 5200), 1.6, random.uniform(0.3, 0.8))
+    # The goal: a flame takes hold, a deep blow, and bells
+    rustle(ground, 2.58, 0.8, 300, 0.6, 0.45, 2.6)
+    rustle(ground, 2.58, 0.5, 1300, 0.7, 0.3, 2.4)
+    ring(ground, 2.6, ((36.7, 0.28, 2), (73.4, 0.24, 2.2), (110, 0.12, 2.6)), 1, 0.008)
+    for k, f in enumerate((587.3, 880, 1174.7, 1396.9)):
+        bells(left if k % 2 else right, 2.6 + 0.035 * k, f, 0.13, 2.2)
+    write("logo_thread", [hall([a + 0.7 * b for a, b in zip(x, ground)], 0.4, 2, 3 * ear) for ear, x in enumerate((left, right))], -18)
+
+
 def run(make):
     make()
 
 
 if __name__ == "__main__":
     with Pool(6) as pool:
-        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf), 1)
+        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, writing, thread), 1)

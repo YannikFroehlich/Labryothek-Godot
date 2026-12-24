@@ -13,13 +13,16 @@ public class Options
     public static readonly Vector2I[] Sizes = { new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440), new(3840, 2160) };
     public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
 
-    // What low, medium, high and ultra mean
+    // What low, medium, high and ultra mean. 8x MSAA and "Soft, high" shadows are only for the player to choose: they made ultra a fifth
+    // slower and cannot be told from ultra without them ("--only=cost")
     private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "glow" };
-    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 4, 3, 2, 2, 1, 1 } };
+    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 2, 2, 1, 1 } };
+    private static readonly string[] Upscaling = { "fsr", "scale" };
 
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
-        ["own"] = (0, 2, 1, 0), ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 1, 1, 1),
+        ["own"] = (0, 4, 1, 0), // own = the kind of maze: normal, by the player, tower, daily, by code
+        ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 2, 1, 1), // ghost 2 = the blind one
         // Game
         ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
         ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
@@ -32,7 +35,7 @@ public class Options
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2
         ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 1, 1, 0), ["glow"] = (0, 1, 1, 1),
         // Audio
-        ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
+        ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["music"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };
 
     private readonly ConfigFile file = new();
@@ -70,13 +73,15 @@ public class Options
 
     /// <summary>
     /// 0 = low (for laptops without a graphics card of their own), 1 = medium, 2 = high, 3 = ultra (only for fast cards), -1 = the player's own mixture.
+    /// Upscaling depends on the screen: only low brings its own, the others leave the player's choice alone.
     /// </summary>
     public int Preset
     {
-        get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => Mathf.IsEqualApprox(this[p.First], p.Second)));
+        get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => preset != Presets[0] && Upscaling.Contains(p.First) || Mathf.IsEqualApprox(this[p.First], p.Second)));
         set
         {
-            foreach (string part in Parts)
+            bool keep = value > 0 && this["graphics"] > 0;
+            foreach (string part in Parts.Where(p => !keep || !Upscaling.Contains(p)))
                 SetText(Section, part, null);
             this["graphics"] = value;
         }
@@ -129,7 +134,7 @@ public class Options
         return before;
     }
 
-    private string RecordKey(string maze) => maze + (this["ghost"] > 0 ? "-ghost" : "");
+    private string RecordKey(string maze) => maze + (this["ghost"] switch { > 1 => "-blind", > 0 => "-ghost", _ => "" });
 
     private void Save()
     {

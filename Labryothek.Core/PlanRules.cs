@@ -10,7 +10,12 @@ namespace Labryothek.Core
         /// <summary>
         /// Which way one goes through it (or steps out of the wardrobe): (cos, sin).
         /// </summary>
-        public double Turn { get; init; }
+        public double Turn
+        {
+            get => turn;
+            init => (turn, Way) = (value, new(Math.Cos(value), Math.Sin(value)));
+        }
+        private readonly double turn;
         public double Wide { get; init; } // to each side
         public double Deep { get; init; } // from its middle to its front
 
@@ -31,7 +36,7 @@ namespace Labryothek.Core
 
         public const double Passage = 0.56; // half of the opening of a door
 
-        public Spot Way => new(Math.Cos(Turn), Math.Sin(Turn));
+        public Spot Way { get; private init; } = new(1, 0);
 
         /// <summary>
         /// How far a place is from it; negative inside.
@@ -187,7 +192,7 @@ namespace Labryothek.Core
             foreach (int i in Enumerable.Range(1, Math.Max(0, line.Count - 2)).OrderBy(i => Math.Abs(i - line.Count / 2)))
             {
                 var at = line[i];
-                if (half[i] > 1.3 || (at - from).Length < 1.2 || (at - to).Length < 1.2 || Rooms.Any(r => r.Distance(at) < 0.7) || (at - Start).Length < 2 || (at - Goal).Length < 1.5)
+                if (half[i] > 1.3 || (at - from).Length < 1.2 || (at - to).Length < 1.2 || Rooms.Any(r => r.Distance(at) < 0.7) || (at - Start).Length < 2 || (at - Goal).Length < 1.5 || OnStairs(at, 0.9))
                     continue;
                 var way = line[i + 1] - line[i - 1];
                 way *= 1 / way.Length;
@@ -258,7 +263,7 @@ namespace Labryothek.Core
                        let middle = (a + b) * 0.5 let out1 = new Spot(a.Z - b.Z, b.X - a.X) * (1 / (b - a).Length)
                        let outwards = Bare(middle.X + out1.X * 0.2, middle.Z + out1.Z * 0.2) > 0 ? out1 * -1 : out1
                        let nook = new Nook(middle, middle + outwards * 0.42)
-                       where Distance(nook.Front.X, nook.Front.Z) < -0.38 && !Blocks.Any(block => block.Distance(middle) < 0.6) && !Pillars.Any(p => p.Distance(middle) < (b - a).Length / 2 + 0.15) select nook).OrderBy(_ => random.Next()).ToList();
+                       where Distance(nook.Front.X, nook.Front.Z) < -0.38 && !OnStairs(middle, 0.6) && !Blocks.Any(block => block.Distance(middle) < 0.6) && !Pillars.Any(p => p.Distance(middle) < (b - a).Length / 2 + 0.15) select nook).OrderBy(_ => random.Next()).ToList();
             for (int i = 0; i < Keys.Count; i++)
             {
                 var (at, color) = Keys[i];
@@ -293,7 +298,7 @@ namespace Labryothek.Core
                     outwards *= -1;
                 double Off(double aside, double ahead) => Bare(middle.X + along.X * aside + outwards.X * ahead, middle.Z + along.Z * aside + outwards.Z * ahead);
                 if (new[] { -half, half }.Any(s => Off(s, -0.12) < 0.02 || Off(s, 0.12) > 0.02) // a wall behind all of it, nothing in front
-                    || Off(0, 0.85) > -0.36 || new[] { -half, 0, half }.Any(s => Off(s, 1.45) > -0.05) || Occupied(middle, 2) || Wardrobes.Any(w => (w.At - middle).Length < 6.5))
+                    || Off(0, 0.85) > -0.36 || new[] { -half, 0, half }.Any(s => Off(s, 1.45) > -0.05) || Occupied(middle, 2) || OnStairs(middle, 1) || Wardrobes.Any(w => (w.At - middle).Length < 6.5))
                     continue;
                 var wardrobe = new Block { At = middle + outwards * (deep + 0.05), Turn = Math.Atan2(outwards.Z, outwards.X), Wide = half, Deep = deep };
                 if (Parts(wardrobe.At, 2.4, wardrobe) > Parts(wardrobe.At, 2.4))
@@ -378,8 +383,10 @@ namespace Labryothek.Core
         public List<Spot> WayOn(Spot from, Func<KeyColor, bool> held)
         {
             bool Through(Block block) => block.Color is { } color && held(color);
-            var way = Way(from, Goal, Through);
-            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? way;
+            var shared = Again(ref onFoot, held);
+            shared.Locked = true;
+            var way = Way(from, Goal, Through, double.MaxValue, shared);
+            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through, double.MaxValue, shared)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? way;
         }
     }
 }

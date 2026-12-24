@@ -18,9 +18,9 @@ public partial class Main
     private Action? afterwards;
     private int looks, piecesDone;
     private readonly List<string> slowPieces = new(); // for the check
-    private (float, string?, float, float) made; // which options the current maze was made with
+    private (float, string?, float, float, MapCode?) made; // which options the current maze was made with
 
-    private (float, string?, float, float) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"]);
+    private (float, string?, float, float, MapCode?) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"], menu.Fixed);
 
     /// <summary>
     /// Nothing can be played yet.
@@ -50,7 +50,7 @@ public partial class Main
     /// </summary>
     private void Uncover(Action then)
     {
-        (afterwards, looks) = (then, Looks);
+        (afterwards, looks) = (then, Looks + 2); // two pictures of the loading screen alone, so it is there before anything takes long
         menu.Visible = editor.Visible = hud.Visible = false;
         loading.Open();
     }
@@ -58,7 +58,14 @@ public partial class Main
     /// <returns>True while there is nothing else to do in this frame.</returns>
     private bool KeepLoading(double delta)
     {
+        if (IsInstanceValid(intro) && intro!.Arriving)
+            return true;
         loading.Animate((float)delta, making == null ? 1 : 0.95f * (1 - Mathf.Exp(-2 * piecesDone / UsualPieces)));
+        if (looks > Looks)
+        {
+            looks--;
+            return true;
+        }
         if (making != null)
         {
             var spent = System.Diagnostics.Stopwatch.StartNew();

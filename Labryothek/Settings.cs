@@ -194,7 +194,7 @@ public partial class Menu
                     options.SetText("audio", "device", devices[i]);
                     options["volume"] = options["volume"]; // applies it
                 });
-                Defaults("volume", "ambience", "effects", "voices", "interface", "mute");
+                Defaults("volume", "music", "ambience", "effects", "voices", "interface", "mute");
                 break;
         }
         into = column;
@@ -203,11 +203,11 @@ public partial class Menu
     }
 
     /// <summary>
-    /// Every volume, with something to hear when it is moved (the ambience never stops anyway).
+    /// Every volume, with something to hear when it is moved (ambience and music play anyway).
     /// </summary>
     private void Volumes()
     {
-        foreach (var (text, option, bus, heard) in new[] { ("Everything", "volume", Sounds.Effects, "step_walk1"), ("Ambience", "ambience", "", ""), ("Steps and doors", "effects", Sounds.Effects, "step_walk1"),
+        foreach (var (text, option, bus, heard) in new[] { ("Everything", "volume", Sounds.Effects, "step_walk1"), ("Music", "music", "", ""), ("Ambience", "ambience", "", ""), ("Steps and doors", "effects", Sounds.Effects, "step_walk1"),
                      ("Ghost", "voices", Sounds.Ghost, "ghost_step1"), ("Menu", "interface", Sounds.Interface, "menu_click") })
             Slider(text, option, Percent, () =>
             {

@@ -43,6 +43,7 @@ public partial class Main
         (eyes, relight, taken, bow, offer, flourish) = (0, -1, null, 0, 0, 0);
         lighters.Clear();
         fronts.Clear();
+        diaryPage = null;
         lighterPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
         int count = Math.Max(2, Mathf.RoundToInt((plan == null ? game.Map.Count(c => c.Type != CellType.Wall) : plan.Corridors.Count * 3) / LighterCells));
         for (int i = 0; i < count; i++)
@@ -103,7 +104,7 @@ public partial class Main
                 if (cells.TryGetValue(next, out var cell) && cells[at].Joins(cell) && (behindDoors ? cell.Type != CellType.Wall : game.IsPassable(cell)) && reached.Add(next))
                     way.Enqueue(next);
 
-        bool Free(MazeMesh.Nook nook) => locks.Keys.All(k => k.Front.DistanceTo(nook.Front) > 0.3f) && lighters.All(l => FrontOf(l).DistanceTo(nook.Front) > 0.3f)
+        bool Free(MazeMesh.Nook nook) => (diaryPage == null || FrontOf(diaryPage).DistanceTo(nook.Front) > 0.3f) && locks.Keys.All(k => k.Front.DistanceTo(nook.Front) > 0.3f) && lighters.All(l => FrontOf(l).DistanceTo(nook.Front) > 0.3f)
             && (plan != null || reached.Contains(((int)nook.Front.X, (int)nook.Front.Z)));
         var others = lighters.Where(l => l != lighter).Select(FrontOf).Append(new Vector3(x, 0, z)).ToList();
         // The best of a few: spread out, but not the same place every time

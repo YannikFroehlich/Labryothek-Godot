@@ -47,6 +47,31 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void WhatASearchRemembersIsForgottenWhenSomethingMoves()
+        {
+            foreach (int seed in new[] { 3, 4 })
+            {
+                var plan = PlanGenerator.Generate(40, new Random(seed), PlanGenerator.Styles[seed], 3);
+                var random = new Random(seed);
+                for (int i = 0; i < 24; i++)
+                {
+                    if (i % 3 == 2)
+                        plan.MoveShelf(plan.Shelves.Keys.First(), random.Next(plan.Corridors.Count));
+                    if (i % 8 == 7)
+                        plan.Doors[i / 8].Open = true;
+                    bool Held(KeyColor color) => plan.Doors.Any(d => d.Color == color && d.Open);
+                    bool Through(Block block) => block.Color is { } color && Held(color);
+                    Spot from = plan.Place(random.Next(plan.Places)), to = plan.Place(random.Next(plan.Places));
+                    CollectionAssert.AreEqual(plan.Way(from, to, b => b.Color != null), plan.WayThroughDoors(from, to), $"seed {seed}, {i}: the ghost's way");
+                    var fresh = plan.Way(from, plan.Goal, Through);
+                    if (fresh.Count == 0)
+                        fresh = plan.Keys.Where(k => !Held(k.Color)).Select(k => plan.Way(from, k.At, Through)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? fresh;
+                    CollectionAssert.AreEqual(fresh, plan.WayOn(from, Held), $"seed {seed}, {i}: the player's way");
+                }
+            }
+        }
+
+        [TestMethod]
         [DynamicData(nameof(StylesAndSizes))]
         public void NothingStandsInAnythingElse(string style, int size)
         {

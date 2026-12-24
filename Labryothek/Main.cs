@@ -9,7 +9,7 @@ namespace Labryothek;
 /// </summary>
 /// <remarks>Started with "-- --check=folder" it walks to the goal by itself, saves screenshots to the folder, prints the
 /// frame rate and exits with 1 if it did not arrive. "--seed=5" picks another maze for it, "--poses=1" stops after
-/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze, "--tower=1" makes it a tower.</remarks>
+/// the pictures of wardrobe and ghost. "--fps=60" limits the frame rate. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze, "--tower=1" makes it a tower.</remarks>
 public partial class Main : Node3D
 {
     // Movement
@@ -69,6 +69,7 @@ public partial class Main : Node3D
     private float wonTime = -1; // seconds since the player reached the goal; -1 = not yet
     private const float WinSeconds = 1.9f;
     private readonly Minimap minimap = new();
+    private Intro? intro;
     private HintPath hint = null!;
     private List<Cell>? hintWay; // null = the hint is off
 
@@ -91,7 +92,8 @@ public partial class Main : Node3D
     private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
     private readonly ColorRect lensScreen = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
-    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, doorSound = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
+    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, doorSound = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience }, music = new() { Bus = Sounds.Music, VolumeDb = Silence };
+    private const float Silence = -50, MusicDb = -7;
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
     private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
@@ -125,7 +127,15 @@ public partial class Main : Node3D
     private Editor editor = null!;
     private bool InMenu => menu.Visible || editor.Visible;
     private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
-    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}";
+    private string RecordName => fixedRecord ?? (mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? (plan != null ? PlanRecord((int)options["difficulty"], tower) : $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}"));
+
+    private MapCode? code; // of a generated maze
+    private string? fixedRecord; // the best time of a daily maze or one by code
+
+    /// <summary>
+    /// The towers of cells had best times of their own.
+    /// </summary>
+    public static string PlanRecord(int difficulty, bool tower) => $"{(tower ? "plantower" : "plan")}{difficulty}";
 
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
@@ -140,7 +150,7 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         checkFolder = Argument("check");
-        autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons", "only" }.All(c => Argument(c) == null);
+        autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons", "examples", "only" }.All(c => Argument(c) == null);
         Sounds.CreateBuses();
 
         AddChild(new WorldEnvironment
@@ -165,10 +175,11 @@ public partial class Main : Node3D
         AddChild(hero);
         lantern.AddChild(heroLight);
         AddChild(camera);
-        foreach (var player in new[] { steps, effects, doorSound, ambience, heart, scare, chime })
+        foreach (var player in new[] { steps, effects, doorSound, ambience, heart, scare, chime, music })
             AddChild(player);
         ambience.Stream = Sounds.Loop("room");
         ambience.VolumeDb = -8;
+        music.Stream = Sounds.Song("menu_music");
         ambience.Play();
         heart.Stream = Sounds.Loop("heartbeat");
         heart.VolumeDb = -80;
@@ -202,6 +213,8 @@ public partial class Main : Node3D
         if (checkFolder != null)
         {
             options["vsync"] = 0; // measure what the PC can do
+            if (Argument("fps") is { } most) // or spare it
+                options["fpslimit"] = Math.Max(0, Array.IndexOf(Options.FpsLimits, int.Parse(most)));
             options.SetText("options", "language", Argument("language") ?? "en"); // not that of the PC
         }
         Languages.Load();
@@ -210,6 +223,8 @@ public partial class Main : Node3D
             options["graphics"] = int.Parse(asked);
         if (Argument("difficulty") is { } level)
             options["difficulty"] = int.Parse(level);
+        if (Argument("ghost") is { } who)
+            options["ghost"] = int.Parse(who);
         if (Argument("tower") != null)
             options["own"] = 2;
         ApplyOptions();
@@ -234,6 +249,8 @@ public partial class Main : Node3D
         if (!Menu.WithBuilder && options["own"] == 1)
             options["own"] = 0;
         menu = new Menu(options);
+        if (options["own"] == 4 && menu.Fixed == null) // the code is of an older version
+            options["own"] = 0;
         menu.Start += () =>
         {
             if (backdrop && testMaze == null && !learning && made == Wanted)
@@ -280,6 +297,8 @@ public partial class Main : Node3D
         AddChild(loadingLayer);
         loadingLayer.AddChild(loading);
         loading.Theme = menu.Theme;
+        if (checkFolder == null || Argument("only") == "intro")
+            loadingLayer.AddChild(intro = new Intro(() => Loading, menu.Theme));
         editor.VisibilityChanged += () =>
         {
             if (editor.Visible)
@@ -319,6 +338,14 @@ public partial class Main : Node3D
             CheckOnly(Argument("only")!);
         else if (Argument("icons") != null)
             TakeIcons();
+        else if (Argument("examples") != null)
+        {
+            Menu.DrawExamples();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            menu.Open(Menu.Page.NewGame);
+            GD.Print($"the page to choose a maze: {watch.ElapsedMilliseconds} ms");
+            GetTree().Quit();
+        }
         else if (Argument("maps") != null)
             CheckMaps();
         else if (Argument("editor") != null)
@@ -435,7 +462,7 @@ public partial class Main : Node3D
         view.FsrSharpness = 2 * (1 - options["sharp"]); // there 0 is the sharpest
         view.Scaling3DScale = fsr == 0 ? 1 : options["scale"];
 
-        foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface") })
+        foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface"), (Sounds.Music, "music") })
             AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
         string device = options.Text("audio", "device") ?? "Default";
         if (!AudioServer.GetOutputDeviceList().Contains(device)) // unplugged
@@ -504,8 +531,7 @@ public partial class Main : Node3D
     private IEnumerable<int> MakeMaze(string? map, List<Cell>? test, bool learn)
     {
         made = Wanted;
-        var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
-        int difficulty = (int)options["difficulty"];
+
         testMaze = test;
         menu.Testing = test != null;
         menu.Learning = learning = learn;
@@ -514,12 +540,18 @@ public partial class Main : Node3D
         var chosen = learn ? Tutorial.Map() : test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
         if (chosen == null)
             mapFile = null;
-        tower = chosen == null && options["own"] == 2;
+        // A daily maze or one by code, or a new one; the checks always get the same
+        code = chosen != null ? null : menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random()) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3")));
+        fixedRecord = chosen == null && menu.Fixed != null ? menu.FixedRecord((int)options["difficulty"]) : null;
+        var random = code is { } known ? new Random(known.Seed) : new Random();
+        int difficulty = code?.Difficulty ?? (int)options["difficulty"];
+        tower = code?.Tower == true;
+        menu.Code = code;
         // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
-        bool free = chosen == null && !tower && (checkFolder == null || Argument("plan") != null), high = tower;
+        bool free = chosen == null && (checkFolder == null || Argument("plan") != null), high = tower;
         var thinking = System.Threading.Tasks.Task.Run(() =>
         {
-            var plan = free ? GeneratePlan(difficulty, random) : null;
+            var plan = !free ? null : high ? GenerateTowerPlan(difficulty, random) : GeneratePlan(difficulty, random);
             return (plan, cells: plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random));
         });
         while (!thinking.Wait(2))
@@ -530,8 +562,8 @@ public partial class Main : Node3D
             chosen = thinking.Result.cells;
         game = new GameLogic(thinking.Result.cells, furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
-        floors = game.Map.Any(c => c.Level > 0);
-        game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
+        floors = plan?.Storeys.Count > 1 || game.Map.Any(c => c.Level > 0);
+        game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random, options["ghost"] > 1) : Ghost.Create(game, random, options["ghost"] > 1) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
         caughtScreen.Stop();
@@ -579,7 +611,7 @@ public partial class Main : Node3D
 
         var end = game.Map.First(c => c.Type == CellType.End);
         yield return 0;
-        goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, 0, (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
+        goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, (float)plan.FloorAt(plan.Goal.X, plan.Goal.Z), (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
         level.AddChild(goal);
         wonTime = -1;
 
@@ -594,6 +626,7 @@ public partial class Main : Node3D
         PutPlayerAtStart();
         yield return 0;
         LayLighters();
+        LayPage();
         yield return 0;
         StartLessons();
         SayWhatToDo();
@@ -604,7 +637,7 @@ public partial class Main : Node3D
         if (learning)
             notice.Stop();
         else
-            notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            notice.Show("Find the golden book", game.Ghost?.Blind == true ? "Tilda is blind, but she hears every step" : tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -670,6 +703,7 @@ public partial class Main : Node3D
             };
         }
         figure = ghostFigure;
+        figure.Blind = ghost.Blind;
         figure.Forget();
         spotted = calmFor = 0;
         AddChild(figure);
@@ -741,8 +775,24 @@ public partial class Main : Node3D
         pitch = Mathf.Clamp(pitch - (inverted ? -turn.Y : turn.Y), -most, most);
     }
 
+    /// <summary>
+    /// The music belongs to the main menu, from the title on; in a maze one has to hear the ghost. It also plays in the settings, for its slider.
+    /// </summary>
+    private void PlayMusic(float dt)
+    {
+        bool wanted = backdrop ? !IsInstanceValid(intro) || intro!.Page == 2 : menu.Visible && menu.Current == Menu.Page.Settings;
+        if (wanted && !music.Playing)
+            music.Play();
+        // It comes in 1.5 seconds and goes in 2.5; as loudness, not in dB, or the end would be cut off
+        float loud = Mathf.MoveToward(Mathf.DbToLinear(music.VolumeDb), Mathf.DbToLinear(wanted ? MusicDb : Silence), dt * Mathf.DbToLinear(MusicDb) / (wanted ? 1.5f : 2.5f));
+        music.VolumeDb = Mathf.LinearToDb(loud);
+        if (!wanted && music.VolumeDb <= Silence + 0.1f)
+            music.Stop();
+    }
+
     public override void _Process(double delta)
     {
+        PlayMusic((float)Math.Min(delta, 0.1));
         if (Loading && KeepLoading(delta))
             return;
         bool playing = !InMenu; // the world stands still in the pause menu
@@ -1098,7 +1148,7 @@ public partial class Main : Node3D
             game.TakeKey(cells[cell].KeyColor);
         if (hintWay != null)
             ShowHint(true); // the hint follows the player
-        else if (cells[cell].Level != shownLevel)
+        else if ((plan?.LevelAt(x, z) ?? cells[cell].Level) != shownLevel)
             ShowHint(false); // another level on the map
         if (!goalReached)
             return;
@@ -1140,7 +1190,7 @@ public partial class Main : Node3D
         menu.OpenVictory(MapName, played, testMaze == null && !learning ? options.RecordTime(RecordName, played) : null, caught);
     }
 
-    private float FloorAt(float atX, float atZ) => cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
+    private float FloorAt(float atX, float atZ) => plan != null ? (float)plan.FloorAt(atX, atZ) : cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
 
     /// <param name="over">Also over a railing, where the floor lies lower: for a head or a torch.</param>
     private bool Walkable(float atX, float atZ, bool over = false) =>
@@ -1179,6 +1229,8 @@ public partial class Main : Node3D
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
         else if (KeyNear() != null)
             prompt.Show((keys, "Take the key"));
+        else if (PageNear() != null)
+            prompt.Show((keys, "Take the page"));
         else if (WardrobeNear() != null && !(learning && lesson > Lesson.Hide)) // that is learnt
             prompt.Show((keys, "Hide in the wardrobe"));
         else if (TableAhead() != null)
@@ -1197,6 +1249,8 @@ public partial class Main : Node3D
         {
             if (KeyNear() is { } key)
                 (taking, takes) = (0, key);
+            else if (PageNear() is { } page)
+                TakePage(page);
             else
                 ToggleHide();
         }
@@ -1468,7 +1522,7 @@ public partial class Main : Node3D
             Rumble(1, 0.7f);
             return;
         }
-        figure.Prey = camera.Position;
+        figure.Prey = ghost.Blind ? null : camera.Position;
         figure.Animate(dt, new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
         // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
         figure.Visible = Distance(figure) < 8 || InSight(figure.Position + Vector3.Up * EyeHeight);

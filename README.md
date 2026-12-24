@@ -23,6 +23,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 
 ## Credits
 
+- Godot logo (`Pictures/godot.svg`): © Andrea Calabró, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Key in the lock: [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin (BigSoundBank), CC0.
 - Footsteps: three recordings from the first version of the game; their author is not known any more. If they are yours, please open an issue.
 
@@ -32,7 +33,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines)
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -41,6 +42,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   a plank ceiling on beams, wardrobes with louvred doors. Wood and stone are noise textures, so there are no picture files for them.
 - `Decor.cs`: flickering candles on shelves and in corners (they nearly go out beside the ghost), cobwebs (`cobweb.gdshader`) under the ceiling,
   across corridors and in shelves, and books that fall out of the shelves by themselves, more often when the ghost is near. The ghost does not hear them.
+- `Intro.cs`: the logos when the game starts (Godot, YF Apps, Labryothek); the first maze is made behind the first one, which does not move, so no animation is held up. The logos as files: `Sculpting/labryothek-logo.svg`, `Sculpting/yf-apps-logo.svg`.
 - `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then it is really dark: candles, moonlight and a faint glow are all that is left. In the dark the ghost sees the player
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
   (one per 40 cells, they twinkle: `glint.gdshader`) lie in gaps between the books; F takes one and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
@@ -57,7 +59,14 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
-- Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
+- Towers (Play > Tower, `PlanTower.cs` in the core): 3 or 4 floors, each a ground plan of free shapes in a style of its own, joined by wide stairs (`PlanStairs.cs`). The golden book lies at the top. The floors lie beside each other,
+  each one level higher, never one above the other: a tower is a flat plan whose places have a height (`Plan.FloorAt`); the stairs fill the gaps between the floors (`Flight`). The map darkens the other levels.
+- Daily mazes (Play > Daily): the same three for everybody on the same day, each with a best time of its own.
+- Map codes (`MapCode.cs` in the core): every generated maze has a code of eight letters (victory screen, or "Copy map code" in the pause menu). Play > By code makes the same maze again. A change to the generators that gives other mazes for the same seed
+  must count up `MapCode.Version`; `MapCodeTests` notices it.
+- The archivist's diary (`Diary.cs`): twelve pages, one lies in a bookcase of each generated maze until all are found. They come in their order and can be read again in the main menu.
+- The blind ghost (Play > Ghost > Blind, `Ghost.Blind`): Tilda, the archivist's apprentice. She sees nothing, hears much farther and hunts noises; whoever sneaks or stands still is safe unless she runs into them. Best times against her are kept apart.
+- Towers of cells (`Tower.cs` in the core), only in the level builder and its checks by now: wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has an altar, a wheel of candles, chains and a cage.
   Paintings: four portraits whose eyes follow you are painted by `portrait.gdshader`, twelve more come from `Pictures/gemaelde.png`: scenes rendered in Blender and turned into brush strokes. None hangs twice before all of them were there.
@@ -92,6 +101,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
   controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
   RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, Start menu; in menus A picks, B goes back, LB/RB change the page.
+- The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
 - Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
@@ -111,9 +121,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
-  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
+  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--ghost=0` to `2`: asleep, awake, blind; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
-  `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
+  `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.

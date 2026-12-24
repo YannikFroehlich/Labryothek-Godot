@@ -151,6 +151,8 @@ public partial class Main
 
     private async Task Shot(string name)
     {
+        if (DisplayServer.GetName() == "headless") // nothing is drawn
+            return;
         shotAgo = 0; // saving the picture takes a while: does not count
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(checkFolder!, name + ".png"));
@@ -321,6 +323,224 @@ public partial class Main
     }
 
     /// <summary>
+    /// The blind ghost: does not mind who stands before it, comes when they walk. With "--only=blind --plan=any".
+    /// </summary>
+    private async Task CheckBlind()
+    {
+        options["ghost"] = 2;
+        NewMaze();
+        Play();
+        await Shot("blind_start");
+        var ghost = game.Ghost!;
+        Expect(ghost.Blind && figure!.Blind, "the blind ghost");
+        // Where it goes from here, a little ahead of it, but not in its way
+        Vector2 Ahead(float far) => new((float)(ghost.X + Math.Sin(ghost.Facing) * far), (float)(ghost.Z - Math.Cos(ghost.Facing) * far));
+        for (int i = 0; i < 2000 && (i < 100 || !new[] { 0.6f, 1.2f, 1.7f }.All(f => Free(Ahead(f).X, Ahead(f).Y))); i++)
+            ghost.Update(0.02, -9, -9, false);
+        var ahead = Ahead(1.7f);
+        Expect(Free(ahead.X, ahead.Y), "room ahead of it");
+        (x, z, pitch) = (ahead.X, ahead.Y, 0);
+        ground = FloorAt(x, z);
+        yaw = Mathf.Atan2((float)ghost.X - x, z - (float)ghost.Z);
+        game.MovePlayerTo((int)x, (int)z);
+        notice.Stop();
+        spotted = 0.6f; // it stands still meanwhile
+        await Wait(0.4f);
+        await Shot("blind_near");
+        Expect(ghost.Mood == GhostMood.Wandering && !ghost.Sees(x, z, false), "does not see who stands before it");
+        ghost.Hear(x, z, Ghost.WalkNoise);
+        Expect(ghost.Mood == GhostMood.Hunting, "hunts a step nearby");
+        await Wait(0.5f);
+        await Shot("blind_hunts");
+        await Wait(2.5f);
+        Expect(caught == 1, "and catches whoever stays there");
+        await Wait(CaughtSeconds);
+        await Press(Key.Escape);
+        await Click("Main menu");
+        await Click("Play");
+        await Wait(0.2f);
+        await Shot("blind_menu");
+        options["ghost"] = 1;
+    }
+
+    /// <summary>
+    /// A page of the diary: lies in the maze, is taken and read, and stays in the main menu. With "--only=diary --plan=any".
+    /// </summary>
+    private async Task CheckDiary()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            NewMaze();
+            Play();
+            game.Ghost = null;
+            figure!.Visible = false;
+            Expect(diaryPage != null, "a page lies in the maze");
+            var (at, front) = (diaryPage!.Position, FrontOf(diaryPage));
+            (x, z, ground, pitch) = (front.X, front.Z, front.Y, Mathf.Atan2(at.Y + 0.1f - front.Y - EyeHeight, 0.7f));
+            yaw = Mathf.Atan2(at.X - x, z - at.Z);
+            game.MovePlayerTo((int)x, (int)z);
+            notice.Stop();
+            await Wait(0.5f);
+            await Shot($"diary_lies{i}");
+            Expect(plan!.Way(plan.Start, new(front.X, front.Z), b => b.Color != null).Count > 0, "one can get there, maybe with a key");
+            await Press(Key.F);
+            await Wait(0.3f);
+            await Shot($"diary_read{i}");
+            Expect(menu.Visible && menu.Current == Menu.Page.Diary && Diary.Found(options) == i + 1 && diaryPage == null, "the page is taken and read");
+            double before = played;
+            await Wait(0.3f);
+            Expect(played == before, "time stands still meanwhile");
+            await Press(Key.Escape);
+            Expect(!menu.Visible, "back in the maze");
+        }
+        await Press(Key.Escape);
+        await Click("Main menu");
+        await Shot("diary_menu");
+        await Click("Diary");
+        await Click("Previous page");
+        for (int i = 0; i < Languages.All.Length; i++)
+        {
+            Languages.Choose(options, i);
+            menu.OpenDiary(9);
+            await Wait(0.2f);
+            await Shot($"diary_{Languages.All[i].code}");
+        }
+        Languages.Choose(options, 0);
+        while (Diary.Found(options) < Diary.Pages.Length)
+            Diary.Find(options);
+        NewMaze();
+        Expect(diaryPage == null, "no page once all are found");
+        options.SetText("story", "pages", null);
+    }
+
+    /// <summary>
+    /// The daily maze and mazes by code, from the menu to the best time. With "--only=codes --plan=any".
+    /// </summary>
+    private async Task CheckCodes()
+    {
+        string Look() => $"{plan!.Wide} {plan.Rooms.Count} {plan.Corridors.Count} {plan.Things.Sum(t => t.At.X + 3 * t.At.Z):0.000} {plan.Start} {plan.Goal}";
+        async Task WinPlan()
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+            played = 61;
+            wonTime = 0;
+            await Wait(WinSeconds + 2.2f);
+            Expect(menu.Current == Menu.Page.Victory, "victory");
+        }
+        (options["own"], options["difficulty"]) = (0, 0);
+        NewMaze();
+        ShowBackdrop();
+        await Click("Play");
+        await Click("Daily");
+        await Click("Medium");
+        await Wait(0.3f);
+        await Shot("daily");
+        await Click("Start game");
+        Expect(code == MapCode.Daily(DateOnly.FromDateTime(DateTime.Now), 1) && !tower, "the maze of today");
+        string daily = Look(), shared = code.ToString()!;
+        await WinPlan();
+        await Shot("daily_victory");
+        Expect(options.Best($"daily{DateTime.Now:yyyyMMdd}-1") is > 0 && options.Best("plan1") == null, "a best time of its own");
+        await Click("Same maze again");
+        Expect(Look() == daily, "the same maze again");
+        await Press(Key.Escape);
+        await Wait(0.2f);
+        await Shot("daily_pause");
+        await Click("Main menu");
+
+        await Click("Play");
+        await Click("By code");
+        var field = menu.FindChildren("code", "LineEdit", true, false).Cast<LineEdit>().First();
+        void Type(string text)
+        {
+            field.Text = text;
+            field.EmitSignal(LineEdit.SignalName.TextChanged, text);
+        }
+        Type("no code");
+        await Wait(0.2f);
+        await Shot("code_wrong");
+        options["difficulty"] = 0;
+        Type(shared.ToLowerInvariant());
+        await Wait(0.2f);
+        await Shot("code_right");
+        await Click("Start game");
+        Expect(Look() == daily && options["difficulty"] == 1, "somebody else's maze by its code");
+        await WinPlan();
+        Expect(options.Best($"code:{shared}") is > 0, "a best time for the code");
+        await Click("Main menu");
+        var high = new MapCode(true, 0, 77);
+        await Click("Play");
+        field = menu.FindChildren("code", "LineEdit", true, false).Cast<LineEdit>().First();
+        Type(high.ToString());
+        await Click("Start game");
+        Expect(tower && plan!.Storeys.Count == Towers[0].floors, "a tower by its code");
+        options["own"] = 0;
+    }
+
+    /// <summary>
+    /// What each part of the graphics costs: the time the graphics card needs for a picture of the same four places, with one part changed
+    /// at a time. With "--only=cost --plan=any". A graphics card with little to do slows down, so small
+    /// differences say nothing; "ultra" is measured several times to show how much it varies. Not in 3840 x 2160: there ultra (with
+    /// 8x MSAA) made the driver of an RX 5700 XT give up.
+    /// </summary>
+    private async Task CheckCost()
+    {
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        options["size"] = 3;
+        var view = GetViewport().GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(view, true);
+        // The largest rooms and the longest corridors
+        var places = plan!.Rooms.OrderByDescending(r => r.Reach).Take(2).Select(r => r.Middle).Concat(plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).OrderByDescending(s => LongestView(s).Far).Take(2))
+            .Select(s => plan.Distance(s.X, s.Z) < -0.35 ? s : plan.Way(s, plan.Start).Skip(6).First()).ToList();
+        async Task<double[]> Measure()
+        {
+            var all = new List<double>();
+            foreach (var place in places)
+            {
+                (x, z, pitch) = ((float)place.X, (float)place.Z, 0);
+                yaw = LongestView(place).Yaw;
+                fuel = BurnSeconds;
+                notice.Stop();
+                await Wait(0.4f);
+                var times = new List<double>();
+                for (int i = 0; i < 40; i++)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    times.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(view));
+                }
+                all.Add(times.Order().ElementAt(20));
+            }
+            return all.ToArray();
+        }
+        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=0", "glow=0", "film=0,blur=0", "", "high", "" })
+        {
+            options.Preset = set == "high" ? 2 : 3;
+            options.Reset("fsr", "scale");
+            options.Reset("film", "blur");
+            foreach (string part in set.Split(',').Where(p => p.Contains('=')))
+                options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
+
+            var times = await Measure();
+            GD.Print($"{(set == "" ? "ultra" : set),-18} {times.Average():0.00} ms  ({string.Join("  ", times.Select(t => $"{t:0.0}"))}) at {DisplayServer.WindowGetSize()}, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) / 1048576} MB");
+        }
+        foreach (var place in places.Select((p, i) => (p, i)))
+        {
+            options.Preset = 3;
+            (x, z, yaw) = ((float)place.p.X, (float)place.p.Z, LongestView(place.p).Yaw);
+            foreach (string set in new[] { "aa=3", "aa=4", "shadows=3", "ssao=1", "fog=1" })
+            {
+                options.Preset = 3;
+                options[set.Split('=')[0]] = set.Split('=')[1].ToFloat();
+                await Wait(0.6f);
+                await Shot($"cost{place.i}_{set.Replace("=", "")}");
+            }
+        }
+    }
+
+    /// <summary>
     /// The same view with each kind of graphics, still and while it turns, and how fast it is. On its own: "--only=graphics".
     /// </summary>
     private async Task CheckGraphics()
@@ -334,6 +554,7 @@ public partial class Main
         })
         {
             options.Preset = preset;
+            options.Reset("fsr", "scale");
             foreach (string part in set.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
             yaw = to;
@@ -352,6 +573,7 @@ public partial class Main
             await Shot($"{name}_turning");
         }
         options.Preset = 2;
+        options.Reset("fsr", "scale");
         yaw = to;
     }
 
@@ -681,7 +903,50 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle };
+
+    /// <summary>
+    /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
+    /// </summary>
+    private Task FilmIdle()
+    {
+        PlayerFigure player = new();
+        AddChild(player);
+        var bones = (Skeleton3D)player.FindChildren("*", "Skeleton3D", true, false)[0];
+        using var file = new BinaryWriter(File.Create($"{checkFolder}/idle.bin"));
+        file.Write(string.Join(",", Enumerable.Range(0, bones.GetBoneCount()).Select(b => bones.GetBoneName(b))));
+        void Put(Transform3D t)
+        {
+            foreach (var v in new[] { t.Basis.X, t.Basis.Y, t.Basis.Z, t.Origin })
+                for (int i = 0; i < 3; i++)
+                    file.Write(v[i]);
+        }
+        player.Position = Vector3.Right * 9; // from there it is put here, with its feet under it
+        player.Idle(0.001f, Vector3.Zero, null);
+        player.Position = Vector3.Zero;
+        var seen = new List<(Vector3 Head, Vector3 Torch)>();
+        float slip = 0;
+        for (int i = 0; i < 3600; i++)
+        {
+            player.Rotation = new Vector3(0, Mathf.Pi - player.TurnedAway, 0);
+            player.Idle(1 / 60f, new Vector3(0.4f, 0.9f, 2), new Vector3(-0.3f, 0.9f, -1.5f));
+            var model = player.GlobalTransform * player.GetChild<Node3D>(0).Transform;
+            seen.Add((model * bones.GetBoneGlobalPose(bones.FindBone("head")) * new Vector3(0, 0.1f, 0.12f), player.GlobalTransform * player.Torch.Fire));
+            slip = Math.Max(slip, player.TorchSlip);
+            if (i % 4 != 0)
+                continue;
+            for (int b = 0; b < bones.GetBoneCount(); b++)
+                Put(model * bones.GetBoneGlobalPose(b));
+            Put(player.TorchPlace);
+        }
+        player.Free();
+        float Jerk(Func<int, Vector3> at) => Enumerable.Range(61, 3538).Max(i => (at(i + 1) - 2 * at(i) + at(i - 1)).Length());
+        float Stiff(Func<int, Vector3> at) => Enumerable.Range(0, 58).Min(s => Enumerable.Range(s * 60, 60).Sum(i => at(i + 1).DistanceTo(at(i))));
+        float jerk = Math.Max(Jerk(i => seen[i].Head), Jerk(i => seen[i].Torch)), stiff = Math.Min(Stiff(i => seen[i].Head), Stiff(i => seen[i].Torch));
+        GD.Print($"idle: jerks {jerk * 1000:0.0} mm at most (head {Jerk(i => seen[i].Head) * 1000:0.0}), in the calmest second it moves {stiff * 1000:0.0} mm, torch out of the hand {slip * 1000:0.0} mm");
+        Expect(jerk < 0.004f && stiff > 0.002f && slip < 0.012f, $"alive in the menu: jerks {jerk:0.0000}, calmest second {stiff:0.0000}, torch slips {slip:0.000}");
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -717,6 +982,44 @@ public partial class Main
             Expect(round == "first" || frames.Max() < 150, $"no still picture while it loads again: {frames.Max():0} ms");
             slowPieces.Clear();
         }
+    }
+
+    /// <summary>
+    /// The logos go on by themselves, and the last one waits for the maze.
+    /// </summary>
+    private async Task CheckIntro()
+    {
+        var line = new Vector2[] { new(0, 0), new(10, 0), new(10, 30) };
+        Expect(Intro.Part(line, 0).Length == 0 && Intro.Part(line, 0.5f)[^1].IsEqualApprox(new(10, 10)) && Intro.Part(line, 1)[^1].IsEqualApprox(line[2]), "a stroke is drawn as far as asked");
+        async Task Until(Func<bool> done, float most, string what)
+        {
+            for (float waited = 0; !done() && waited < most; waited += 0.05f)
+                await Wait(0.05f);
+            Expect(done(), what);
+        }
+        making = Enumerable.Repeat(0, int.MaxValue).GetEnumerator(); // as if it took very long
+        await Wait(4);
+        Expect(intro!.Page == 0 && !music.Playing, "the first logo waits for the maze");
+        await Shot("intro_godot");
+        making = null;
+        await Until(() => intro.Page == 1, 5, "the second logo");
+        System.Threading.Thread.Sleep(3000); // everything stands still, and somebody gets impatient
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Space, PhysicalKeycode = Key.Space, Pressed = true });
+        await Wait(2.5f);
+        Expect(intro.Page == 1 && intro.Written, "the second one is written to its end");
+        await Shot("intro_yf");
+        await Until(() => intro.Page == 2, 5, "the title");
+        await Wait(1.5f);
+        await Shot("intro_title");
+        await Wait(3.5f);
+        Expect(!IsInstanceValid(intro), "then it goes");
+        ShowBackdrop();
+        await Wait(2);
+        Expect(music.Playing && Math.Abs(music.VolumeDb - MusicDb) < 0.1f, "music in the main menu");
+        backdrop = false;
+        menu.Visible = false;
+        await Wait(3);
+        Expect(!music.Playing, "silence in the maze");
     }
 
     /// <summary>
@@ -899,13 +1202,21 @@ public partial class Main
             static ScrollContainer? GetScroll(Node? part) => part == null ? null : part as ScrollContainer ?? GetScroll(part.GetParent());
             menu.Open(Menu.Page.Main);
             await Look("main", menu, 720);
-            for (int own = 0; own < 3; own++)
+            for (int own = 0; own < 5; own++)
+                for (int who = 0; who < 3; who++)
+                {
+                    (options["own"], options["ghost"]) = (own, who);
+                    options.SetText("maps", "code", own == 4 && who > 0 ? new MapCode(who == 2, 2, 5).ToString() : null);
+                    menu.Open(Menu.Page.NewGame);
+                    await Look($"new{own}{who}", menu, 1080);
+                }
+            (options["own"], options["ghost"]) = (0, 1);
+            options.SetText("maps", "code", null);
+            for (int page = 0; page < Diary.Pages.Length; page++)
             {
-                options["own"] = own;
-                menu.Open(Menu.Page.NewGame);
-                await Look($"new{own}", menu, 1080);
+                menu.OpenDiary(page);
+                await Look($"diary{page}", menu, 1600);
             }
-            options["own"] = 0;
             options["fsr"] = 1;
             menu.Open(Menu.Page.Settings);
             for (int tab = 0; tab < 6; tab++)
@@ -1373,18 +1684,21 @@ public partial class Main
         await Click("Normal"); // the fog
         Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
         await Click("Ultra");
-        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa8X, "preset ultra");
+        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
         options["aa"] = 5;
         Expect(GetViewport().UseTaa && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "TAA");
         await Shot("settings_custom");
         await Click("High");
         Expect(options.Preset == 2 && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X && GetViewport().Scaling3DScale == 1, "preset high");
         await Click("FSR 2");
-        Expect(options.Preset == -1 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "FSR 2");
+        Expect(options.Preset == 2 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "FSR 2");
         await Shot("settings_fsr");
         await Click("FSR 1");
         Expect(GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "FSR 1");
+        await Click("Ultra");
+        Expect(options.Preset == 3 && GetViewport().Scaling3DScale < 0.7f, "a preset leaves the upscaling alone");
         await Click("High");
+        options.Reset("fsr", "scale");
         Expect(options.Preset == 2 && GetViewport().Scaling3DScale == 1, "without FSR again");
         options["contrast"] = 1.2f;
         options["fpslimit"] = 2;
@@ -2584,34 +2898,6 @@ public partial class Main
         studio.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(80, 6) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("3b342d") } });
         PlayerFigure player = new() { FirstPerson = false };
         GhostFigure other = new();
-        // A minute in the main menu: never still, never a jerk
-        studio.AddChild(player);
-        player.Rotation = new Vector3(0, Mathf.Pi, 0);
-        var bones = (Skeleton3D)player.FindChildren("*", "Skeleton3D", true, false)[0];
-        var seen = new List<(Vector3 Head, Vector3 Torch)>();
-        float slip = 0;
-        for (int i = 0; i < 3600; i++)
-        {
-            player.Rotation = new Vector3(0, Mathf.Pi - player.TurnedAway, 0);
-            player.Idle(1 / 60f, new Vector3(0.4f, 0.9f, 2), new Vector3(-0.3f, 0.9f, -1.5f));
-            var face = player.GlobalTransform * player.GetChild<Node3D>(0).Transform * bones.GetBoneGlobalPose(bones.FindBone("head"));
-            seen.Add((face * new Vector3(0, 0.1f, 0.12f), player.GlobalTransform * player.Torch.Fire));
-            slip = Math.Max(slip, player.TorchSlip);
-            if (i % 45 != 0 || i >= 45 * 32)
-                continue;
-            eye.Position = new Vector3(0.35f, 0.75f, 2.1f);
-            eye.LookAt(new Vector3(0, 0.5f, 0));
-            for (int n = 0; n < 2; n++)
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            studio.GetTexture().GetImage().SavePng($"{checkFolder}/idle{i / 45:00}.png");
-        }
-        float Jerk(Func<int, Vector3> at) => Enumerable.Range(61, 3538).Max(i => (at(i + 1) - 2 * at(i) + at(i - 1)).Length());
-        float Stiff(Func<int, Vector3> at) => Enumerable.Range(0, 58).Min(s => Enumerable.Range(s * 60, 60).Sum(i => at(i + 1).DistanceTo(at(i))));
-        float jerk = Math.Max(Jerk(i => seen[i].Head), Jerk(i => seen[i].Torch)), stiff = Math.Min(Stiff(i => seen[i].Head), Stiff(i => seen[i].Torch));
-        GD.Print($"idle: jerks {jerk * 1000:0.0} mm at most (head {Jerk(i => seen[i].Head) * 1000:0.0}), in the calmest second it moves {stiff * 1000:0.0} mm, torch out of the hand {slip * 1000:0.0} mm");
-        Expect(jerk < 0.004f && stiff > 0.002f && slip < 0.012f, $"alive in the menu: jerks {jerk:0.0000}, calmest second {stiff:0.0000}, torch slips {slip:0.000}");
-        studio.RemoveChild(player);
-
         foreach (var (who, one, tall) in new (string, Node3D, float)[] { ("hero", player, 1), ("ghost", other, 1.34f) })
         {
             studio.AddChild(one);

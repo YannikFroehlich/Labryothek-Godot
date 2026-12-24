@@ -19,12 +19,25 @@ float fire_heat(vec3 q, float t, float own) {
 	if (y <= 0.0 || y >= 1.0) {
 		return 0.0;
 	}
+	// Noise is dear and never above 1: as soon as even that could not bring any heat here, there is none
+	float wide = 0.31 * pow(y + 0.015, 0.36) * pow(1.0 - y, 0.85) + 0.004, torn = 2.5 * smoothstep(0.02, 0.75, y), sways = 0.62 * y * sqrt(y);
+	float most = (1.001 + 0.38 * torn) * wide; // how far from the middle there can be any
+	if (length(q.xz) > most + 0.7072 * sways) {
+		return 0.0;
+	}
 	// Large swathes push it about, more the higher it gets; small ones tear its rim into tongues
 	vec3 swathe = vec3(q.x * 2.6, y * 2.3 - t * 1.75, q.z * 2.6) + own;
-	q.xz += (vec2(fire_noise(swathe), fire_noise(swathe + 31.7)) - 0.5) * 0.62 * y * sqrt(y);
-	float tongues = fire_noise(vec3(q.x * 7.5, y * 4.2 - t * 3.6, q.z * 7.5) + own) * 0.65 + fire_noise(vec3(q.x * 15.0, y * 8.0 - t * 6.0, q.z * 15.0) + own) * 0.35;
-	float wide = 0.31 * pow(y + 0.015, 0.36) * pow(1.0 - y, 0.85) + 0.004;
-	float heat = 1.0 - length(q.xz) / wide + (tongues - 0.62) * 2.5 * smoothstep(0.02, 0.75, y);
+	q.xz += (vec2(fire_noise(swathe), fire_noise(swathe + 31.7)) - 0.5) * sways;
+	float out_there = length(q.xz);
+	if (out_there > most) {
+		return 0.0;
+	}
+	float tongues = fire_noise(vec3(q.x * 7.5, y * 4.2 - t * 3.6, q.z * 7.5) + own) * 0.65;
+	if (1.001 - out_there / wide + (tongues + 0.35 - 0.62) * torn < 0.0) {
+		return 0.0;
+	}
+	tongues += fire_noise(vec3(q.x * 15.0, y * 8.0 - t * 6.0, q.z * 15.0) + own) * 0.35;
+	float heat = 1.0 - out_there / wide + (tongues - 0.62) * torn;
 	return clamp(heat, 0.0, 1.0) * smoothstep(0.0, 0.07, y);
 }
 

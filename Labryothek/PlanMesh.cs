@@ -9,18 +9,19 @@ namespace Labryothek;
 /// </summary>
 public partial class MazeMesh
 {
-    private enum Look { Shelves, Stone, Panels, Timber, Paper, Pillar } // Pillar = plain, behind the foot of an arch
+    private enum Look { Shelves, Stone, Panels, Timber, Paper, Pillar, Stairs } // Pillar = plain, behind the foot of an arch
 
     private sealed record Piece(Vector2 From, Vector2 To, int Level, float LeftGap, float RightGap, Look Look, bool Outer)
     {
         public float Length => From.DistanceTo(To);
         public Vector2 Middle => (From + To) / 2;
+        public float Base { get; init; } // how high its floor lies
     }
 
     public MazeMesh(Plan plan, Node3D parent)
     {
         (this.plan, game, cells, level) = (plan, null!, new(), parent);
-        Decor = new Decor();
+        Decor = new Decor { Ground = (x, z) => (float)plan.FloorAt(x, z) };
     }
 
     private readonly Plan? plan;
@@ -45,7 +46,8 @@ public partial class MazeMesh
             return noise.GetNoise2D(at.X, at.Y) switch { > 0.2f => other ? Look.Stone : Look.Timber, < -0.2f => other ? Look.Paper : Look.Panels, _ => Look.Shelves };
         }
 
-        var pieces = Cut(plan, 0, LookAt).Concat(Cut(tall, 1, LookAt)).ToLookup(p => ChunkAt(p.Middle));
+        var pieces = Cut(plan, 0, LookAt).Concat(Cut(tall, 1, LookAt)).SelectMany(p => OnFloors(plan, p)).ToLookup(p => ChunkAt(p.Middle));
+        var flights = plan.Flights.ToLookup(f => ChunkAt(Flat(f.At)));
         var posts = Corners(plan, 0).Concat(Corners(tall, 1)).ToLookup(p => ChunkAt(p.At));
         var beams = Beams(plan).ToLookup(b => ChunkAt(new Vector2(b.At.Origin.X, b.At.Origin.Z)));
         yield return 0;
@@ -64,11 +66,16 @@ public partial class MazeMesh
                         if (plan.Distance(cellX + 0.5, cellZ + 0.5) < 0.95)
                         {
                             any = true;
-                            Floor(new Cell { X = cellX, Y = cellZ });
-                            Planks(cellX, cellZ, tall);
+                            var over = plan.FlightAt(cellX + 0.5, cellZ + 0.5);
+                            int storey = over?.Level + 1 ?? plan.LevelAt(cellX + 0.5, cellZ + 0.5); // stairs have the ceiling of the floor they lead to
+                            if (over == null)
+                                Floor(new Cell { X = cellX, Y = cellZ, Level = storey });
+                            Planks(cellX, cellZ, tall, storey * Height);
                         }
-                if (!any)
+                if (!any && !flights.Contains((chunkX, chunkZ)))
                     continue;
+                foreach (var flight in flights[(chunkX, chunkZ)])
+                    Stairs(flight);
                 foreach (var piece in pieces[(chunkX, chunkZ)])
                     Stand(piece, plan);
                 foreach (var post in posts[(chunkX, chunkZ)])
@@ -85,7 +92,7 @@ public partial class MazeMesh
                     if (plan.Wardrobes[i] is var one && Here(one))
                     {
                         var outwards = new Vector3((float)one.Way.X, 0, (float)one.Way.Z);
-                        Wardrobe((i, -1), new Vector3((float)one.At.X, 0, (float)one.At.Z) - outwards * (float)one.Deep, outwards, parent);
+                        Wardrobe((i, -1), On(one.At) - outwards * (float)one.Deep, outwards, parent);
                     }
                 foreach (var thing in plan.Things.Where(t => ChunkAt(Flat(t.At)) == (chunkX, chunkZ)))
                     Stand(thing, plan.RoomAt(thing.At.X, thing.At.Z)?.Tall == true, parent);
@@ -188,7 +195,7 @@ public partial class MazeMesh
         return -(at - before).AngleTo(after - at);
     }
 
-    private static IEnumerable<(Vector2 At, Vector2 Ahead, float Turn, int Level)> Corners(Plan plan, int level)
+    private IEnumerable<(Vector2 At, Vector2 Ahead, float Turn, int Level)> Corners(Plan plan, int level)
     {
         foreach (var (wall, _) in Rounds(plan))
             for (int i = 0; i < wall.Count; i++)
@@ -206,7 +213,7 @@ public partial class MazeMesh
     {
         float gap = Math.Min(Depth * Mathf.Tan(Math.Min(turn, 2) / 2), 0.4f), half = gap * Mathf.Cos(turn / 2), back = gap * Mathf.Sin(turn / 2), shade = Between(0.85f, 1.05f);
         var outwards = new Vector3(ahead.X, 0, ahead.Y);
-        var at = new Transform3D(new Basis(Vector3.Up.Cross(outwards), Vector3.Up, outwards), new Vector3(corner.X, storey * Height, corner.Y));
+        var at = new Transform3D(new Basis(Vector3.Up.Cross(outwards), Vector3.Up, outwards), new Vector3(corner.X, plan!.LevelAt(corner.X, corner.Y) * Height + storey * Height, corner.Y));
         carpenter.Box(Wood, at, new(-half - 0.012f, 0, -back - 0.2f), new(half + 0.012f, Height, -back + 0.012f), 1, shade, 0.008f);
         if (turn < 0.7f)
             return;
@@ -233,7 +240,7 @@ public partial class MazeMesh
         var along = (piece.To - piece.From) / length;
         var at = new Transform3D(new Basis(new Vector3(along.X, 0, along.Y), Vector3.Up, new Vector3(along.X, 0, along.Y).Cross(Vector3.Up)), Vector3.Zero);
         float left = 0.5f - length / 2 + piece.LeftGap, right = 0.5f + length / 2 - piece.RightGap;
-        at.Origin = new Vector3(piece.Middle.X, piece.Level * Height, piece.Middle.Y) - at.Basis.X * 0.5f;
+        at.Origin = new Vector3(piece.Middle.X, piece.Base + piece.Level * Height, piece.Middle.Y) - at.Basis.X * 0.5f;
         bool low = piece.Level == 0;
 
         foreach (var (cornerX, cornerY) in new[] { (left, 0f), (right, 0f), (right, Height), (left, Height) })
@@ -245,13 +252,25 @@ public partial class MazeMesh
             return;
         }
         float shade = Between(0.85f, 1.1f);
+        if (piece.Look == Look.Stairs)
+        {
+            carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, Plinth, 0.015f), 0, shade * 0.9f);
+            carpenter.Box(Wood, at, new(left, Top, -0.06f), new(right, Height, 0.03f), 0, shade, 0.008f);
+            if (wide < 0.28f)
+                carpenter.Box(Wood, at, new(left, 0, -0.1f), new(right, Top + 0.05f, 0), 1, shade);
+            else
+                Panelling(at, left, right, shade);
+            if (!low && wide > 0.7f && random.Next(100) < 45)
+                Painting(at, (left + right) / 2, true);
+            return;
+        }
         var place = new Spot(piece.Middle.X, piece.Middle.Y);
         bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < piece.Length / 2 + 0.1);
         bool nook = low && plan.Nooks.Any(n => (n.Wall - place).Length < 0.05);
         bool shelf = low && plan.ShelfPlaces.Any(s => s.Distance(place) < length / 2 + 0.05); // a bookcase may stand before it
         if (!nook && !shelf && piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
         {
-            Window(at, left, right, piece.Level * Height);
+            Window(at, left, right, piece.Level * Height); // above its own floor
             return;
         }
         int kind = random.Next(100);
@@ -327,7 +346,7 @@ public partial class MazeMesh
     /// </summary>
     private void BesideDoor(Block door)
     {
-        var at = new Transform3D(new Basis(Vector3.Up, Locks.Across(door)), new Vector3((float)door.At.X, 0, (float)door.At.Z));
+        var at = new Transform3D(new Basis(Vector3.Up, Locks.Across(door)), On(door.At));
         const int rows = 6;
         foreach (int side in new[] { -1, 1 })
             for (int row = 0; row < rows; row++)
@@ -341,7 +360,7 @@ public partial class MazeMesh
     /// <summary>
     /// The ceiling over one square: planks, cut off where a tall room begins; those have theirs one storey higher.
     /// </summary>
-    private void Planks(int x, int z, Plan tall)
+    private void Planks(int x, int z, Plan tall, float ground)
     {
         double away = tall.Distance(x + 0.5, z + 0.5);
         const int planks = 5;
@@ -349,7 +368,7 @@ public partial class MazeMesh
         {
             if (storey == 2 ? away > 0.95 : away < -0.8)
                 continue;
-            var at = new Transform3D(Basis.Identity, new Vector3(x, storey * Height, z));
+            var at = new Transform3D(Basis.Identity, new Vector3(x, ground + storey * Height, z));
             for (int i = 0; i < planks; i++)
             {
                 float from = 0, front = i / (float)planks + 0.002f, back = (i + 1) / (float)planks - 0.002f, lift = Between(0, 0.008f), shade = Between(0.5f, 0.75f);
@@ -370,10 +389,10 @@ public partial class MazeMesh
     /// <summary>
     /// Beams across the corridors, and an arch where one leads into a room.
     /// </summary>
-    private static IEnumerable<(Transform3D At, float Half, bool Arch)> Beams(Plan plan)
+    private IEnumerable<(Transform3D At, float Half, bool Arch)> Beams(Plan plan)
     {
         foreach (var arch in plan.Arches)
-            yield return (new Transform3D(new Basis(Vector3.Up, Locks.Across(arch)), new Vector3((float)arch.At.X, 0, (float)arch.At.Z)), (float)arch.Wide, true);
+            yield return (new Transform3D(new Basis(Vector3.Up, Locks.Across(arch)), On(arch.At)), (float)arch.Wide, true);
         foreach (var corridor in plan.Corridors)
         {
             double gone = 0.9;
@@ -383,7 +402,7 @@ public partial class MazeMesh
                 Vector2 from = Flat(corridor.Line[i - 1]), to = Flat(corridor.Line[i]), way = (to - from).Normalized();
                 gone += from.DistanceTo(to);
                 bool now = plan.Rooms.Any(r => r.Distance(corridor.Line[i]) < 0.45);
-                var at = new Transform3D(new Basis(new Vector3(-way.Y, 0, way.X), Vector3.Up, new Vector3(-way.Y, 0, way.X).Cross(Vector3.Up)), new Vector3(to.X, 0, to.Y));
+                var at = new Transform3D(new Basis(new Vector3(-way.Y, 0, way.X), Vector3.Up, new Vector3(-way.Y, 0, way.X).Cross(Vector3.Up)), new Vector3(to.X, (plan.FlightAt(to.X, to.Y)?.Level + 1 ?? plan.LevelAt(to.X, to.Y)) * Height, to.Y));
                 if (now != inside)
                     gone = 0.9;
                 else if (!now && gone > 1.7 && plan.Arches.All(a => (a.At - corridor.Line[i]).Length > 0.6))

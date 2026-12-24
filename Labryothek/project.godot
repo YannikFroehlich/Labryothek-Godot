@@ -5,6 +5,8 @@ config_version=5
 config/name="Labryothek"
 config/icon="res://icon.svg"
 run/main_scene="res://main.tscn"
+boot_splash/bg_color=Color(0.051, 0.0353, 0.0235, 1)
+boot_splash/show_image=false
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]

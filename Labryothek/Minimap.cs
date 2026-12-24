@@ -44,20 +44,31 @@ public partial class Minimap : ColorRect
         look.SetShaderParameter("fine", 1);
     }
 
-    public void Paint(Plan plan, IReadOnlyList<Vector2> hint, Func<KeyColor, bool> held)
+    /// <param name="level">In a tower: what lies on other levels is dark.</param>
+    public void Paint(Plan plan, IReadOnlyList<Vector2> hint, Func<KeyColor, bool> held, int level)
     {
-        look.SetShaderParameter("map", Picture(plan, hint, held, forMinimap: true));
+        var image = Drawn(plan, hint, held, forMinimap: true, level);
+        if (map != null && map.GetSize() == image.GetSize())
+            map.Update(image); // the same texture again: a new one each time would cost far more
+        else
+            map = ImageTexture.CreateFromImage(image);
+        look.SetShaderParameter("map", map);
         look.SetShaderParameter("fine", Fine);
     }
 
+    private ImageTexture? map;
+
     private const int Fine = 8; // pixels per unit
-    private static (Plan? plan, byte[] pixels) drawn; // without the hint
+    private static (Plan? plan, byte[] pixels, byte[] levels) drawn; // without the hint; two levels for each pixel, the same one but on stairs
+    private static (Plan? plan, string state, byte[] pixels) furnished; // with what moves, opens or is taken, as it was the last time
 
     /// <summary>
     /// A ground plan from above.
     /// </summary>
     /// <param name="forMinimap">Without its walls: alpha says how far away they are, so minimap.gdshader draws them sharp at any size.</param>
-    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null, bool forMinimap = false)
+    public static ImageTexture Picture(Plan plan) => ImageTexture.CreateFromImage(Drawn(plan));
+
+    public static Image Drawn(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null, bool forMinimap = false, int? level = null)
     {
         int wide = (int)(plan.Wide * Fine), deep = (int)(plan.Deep * Fine);
         // Everything has soft edges, one pixel wide
@@ -80,6 +91,7 @@ public partial class Minimap : ColorRect
         if (drawn.plan != plan)
         {
             var fresh = new byte[wide * deep * 4];
+            var levels = new byte[plan.Storeys.Count > 0 ? wide * deep * 2 : 0];
             Color floor = new("b89f72"), hall = new("d0b888");
             Parallel.For(0, deep, row => // or the loading screen would stand still
             {
@@ -88,6 +100,13 @@ public partial class Minimap : ColorRect
                     double x = (column + 0.5) / Fine, z = (row + 0.5) / Fine;
                     float away = (float)plan.Bare(x, z);
                     var color = floor.Lerp(hall, away < 0.2f && plan.RoomAt(x, z) != null ? 1 : 0);
+                    if (levels.Length > 0)
+                    {
+                        byte its = (byte)plan.LevelAt(x, z);
+                        (levels[(row * wide + column) * 2], levels[(row * wide + column) * 2 + 1]) = (its, (byte)(plan.FlightAt(x, z) != null ? its + 1 : its));
+                    }
+                    if (plan.FlightAt(x, z) is { } flight) // every other step, lighter upwards
+                        color = new Color("8f5f3a").Lerp(new Color("e8c48c"), (float)Math.Floor(Math.Clamp(flight.Along(new(x, z)), 0, 0.999) * 8) / 7);
                     int at = (row * wide + column) * 4;
                     (fresh[at], fresh[at + 1], fresh[at + 2], fresh[at + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, (byte)Math.Clamp(127.5 + away * 127, 0, 255));
                 }
@@ -96,26 +115,40 @@ public partial class Minimap : ColorRect
             Dot(fresh, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a");
             foreach (var thing in plan.Things.Where(t => t.Block != null))
                 Fill(fresh, thing.Block!, thing.Kind switch { "palm" or "fern" or "bigleaf" or "shrub" or "snakeplant" or "ficus" or "ivystand" or "lily" or "dragontree" or "withered" => "6f8a4a", "column" or "bust" or "fireplace" => "6d6459", _ => "8a6238" });
-            drawn = (plan, fresh);
+            drawn = (plan, fresh, levels);
         }
-        var pixels = (byte[])drawn.pixels.Clone();
-        foreach (var shelf in plan.Shelves.Values)
-            Fill(pixels, shelf, "2a1d14");
-        foreach (var wardrobe in plan.Wardrobes)
-            Fill(pixels, wardrobe, "7a5232");
-        foreach (var door in plan.Doors.Where(d => !d.Open))
-            Fill(pixels, new Block { At = door.At, Turn = door.Turn, Wide = door.Wide, Deep = 0.2 }, door.Color switch { KeyColor.Gold => "c98a1c", KeyColor.Blue => "2f62c4", _ => "7a35ba" });
-        foreach (var (at, color) in plan.Keys.Where(k => held?.Invoke(k.Color) != true))
-            Dot(pixels, at.X, at.Z, 0.42, color switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" });
+        string state = $"{string.Join(",", plan.Shelves.Keys)} {string.Concat(plan.Doors.Select(d => d.Open ? 'o' : 'x'))} {string.Concat(plan.Keys.Select(k => held?.Invoke(k.Color) == true ? 'o' : 'x'))}";
+        if (furnished.plan != plan || furnished.state != state)
+        {
+            var on = (byte[])drawn.pixels.Clone();
+            foreach (var shelf in plan.Shelves.Values)
+                Fill(on, shelf, "2a1d14");
+            foreach (var wardrobe in plan.Wardrobes)
+                Fill(on, wardrobe, "7a5232");
+            foreach (var door in plan.Doors.Where(d => !d.Open))
+                Fill(on, new Block { At = door.At, Turn = door.Turn, Wide = door.Wide, Deep = 0.2 }, door.Color switch { KeyColor.Gold => "c98a1c", KeyColor.Blue => "2f62c4", _ => "7a35ba" });
+            foreach (var (at, color) in plan.Keys.Where(k => held?.Invoke(k.Color) != true))
+                Dot(on, at.X, at.Z, 0.42, color switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" });
+            furnished = (plan, state, on);
+        }
+        var pixels = (byte[])furnished.pixels.Clone();
         foreach (var at in hint ?? Array.Empty<Vector2>())
             Dot(pixels, at.X, at.Y, 0.17, "f2d45c");
+        if (level is { } here && plan.Storeys.Count > 0)
+        {
+            var levels = drawn.levels;
+            for (int pixel = 0; pixel < wide * deep; pixel++)
+                if (levels[pixel * 2] != here && levels[pixel * 2 + 1] != here && pixel * 4 is var at)
+                    (pixels[at], pixels[at + 1], pixels[at + 2]) = ((byte)((pixels[at] * 3 + 0x2a * 5) / 8), (byte)((pixels[at + 1] * 3 + 0x1d * 5) / 8), (byte)((pixels[at + 2] * 3 + 0x14 * 5) / 8));
+            Dot(pixels, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a"); // seen from everywhere
+        }
         if (!forMinimap)
             for (int at = 0; at < pixels.Length; at += 4) // the walls, as the shader does it
             {
                 double wall = Math.Clamp(0.5 + (pixels[at + 3] - 127.5) / 127 * Fine, 0, 1);
                 (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (Mix(pixels[at], 0x2a, wall), Mix(pixels[at + 1], 0x1d, wall), Mix(pixels[at + 2], 0x14, wall), 255);
             }
-        return ImageTexture.CreateFromImage(Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels));
+        return Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels);
     }
 
     /// <summary>
