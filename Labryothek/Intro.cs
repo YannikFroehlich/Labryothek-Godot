@@ -9,7 +9,7 @@ namespace Labryothek;
 public partial class Intro : ColorRect
 {
     private const float Fade = 0.45f;
-    private static readonly float[] Seconds = { 2.4f, 3.2f, 3.6f };
+    private static readonly float[] Seconds = { 2.4f, 3.2f, 4.2f };
     private static readonly Color Dark = new("0d0906"), Wheat = new("f3e2b8");
 
     private readonly Control[] pages = new Control[3];
@@ -17,8 +17,8 @@ public partial class Intro : ColorRect
     private readonly AudioStreamPlayer sound = new() { Bus = Sounds.Effects };
     private readonly Func<bool> loading;
     private readonly ColorRect cover = new() { Color = Dark, MouseFilter = MouseFilterEnum.Ignore }; // fades the logos: each stroke on its own would shine through the next
-    private readonly Node2D door = new();
-    private Control dot = null!, title = null!;
+    private const float Found = 2.6f; // when the thread is through the labyrinth
+    private Control dot = null!, goal = null!;
     private int page;
     private float age;
     private bool leaving;
@@ -69,22 +69,38 @@ public partial class Intro : ColorRect
         Write(0.9f, 1.2f, Bow(103, 30, 9, 1).Prepend(new(94, 30)).Prepend(new(94, 58)).Append(new(94, 48)).ToArray());
         Write(1.1f, 1.4f, Bow(134, 30, 9, 1).Prepend(new(125, 30)).Prepend(new(125, 58)).Append(new(125, 48)).ToArray());
         Write(1.3f, 1.6f, Bow(159.5f, 30, 4.5f, -1).Prepend(new(167, 30)).Concat(Bow(163, 39, 4.5f, 1)).Append(new(155.5f, 48)).ToArray());
-        dot = new Control { Position = Put(178, 47) };
-        dot.AddChild(new Polygon2D { Color = new Color("22c55e"), Antialiased = true, Polygon = Enumerable.Range(0, 40).Select(i => Vector2.FromAngle(i * Mathf.Tau / 40) * 20).ToArray() });
-        pages[1].AddChild(dot);
+        dot = Dot(1, Put(178, 47), 20, new Color("22c55e"));
         Say(1, "presents", 30, 160, Wheat with { A = 0.6f });
 
-        // The logo of the game (Sculpting/labryothek-logo.svg): arches one behind the other, a corridor and a labyrinth, and a light at its end
-        Vector2 Place(float px, float py) => (new Vector2(px, py) - new Vector2(50, 50)) * 3.4f + new Vector2(0, -110);
-        IEnumerable<Vector2> Arch(float radius, float height, float degrees = 180) => Enumerable.Range(0, 49).Select(i => new Vector2(50, height) + radius * Vector2.FromAngle(Mathf.Pi + Mathf.DegToRad(degrees) * i / 48));
-        void Wall(float from, float to, IEnumerable<Vector2> points) => Stroke(2, points.Select(p => Place(p.X, p.Y)).ToArray(), 13, Wheat, from, to);
-        Wall(0.1f, 0.9f, Arch(40, 50).Prepend(new(10, 90)).Append(new(90, 90)));
-        Wall(0.4f, 1.15f, Arch(29, 50).Prepend(new(21, 74)).Append(new(79, 90)));
-        Wall(0.7f, 1.3f, Arch(18, 50, 135).Prepend(new(32, 90)));
-        Wall(1.1f, 1.4f, new Vector2[] { new(68, 50), new(68, 90) });
-        door.AddChild(new Polygon2D { Color = new Color("e8b04a"), Antialiased = true, Polygon = Arch(7.5f, 51).Prepend(new(42.5f, 91.9f)).Append(new(57.5f, 91.9f)).Select(p => Place(p.X, p.Y)).ToArray() });
-        pages[2].AddChild(door);
-        title = Say(2, "Labryothek", 120, 135, Wheat);
+        // The logo of the game (Sculpting/labryothek-logo.svg): the letters are corridors that all hang together, and a golden thread finds the way through.
+        // First every wall, then the floor over it: so the corridors are open where they meet
+        const float Size = 27, Gap = 1.9f, C = 0.95f; // of a unit in pixels, between two letters, of the cut corners
+        var letters = new (float Wide, Vector2[][] Lines)[]
+        {
+            (2.7f, new[] { new Vector2[] { new(0, -6), new(0, 0), new(2.7f, 0) } }), // L
+            (3, new[] { new Vector2[] { new(3, 0), new(3, -4), new(C, -4), new(0, C - 4), new(0, -C), new(C, 0), new(3, 0) } }), // a
+            (3, new[] { new Vector2[] { new(0, -6), new(0, 0), new(3 - C, 0), new(3, -C), new(3, C - 4), new(3 - C, -4), new(0, -4) } }), // b
+            (2, new[] { new Vector2[] { new(0, 0), new(0, -4), new(1.3f, -4), new(2, -3.3f) } }), // r
+            (3, new[] { new Vector2[] { new(0, -4), new(0, -C), new(C, 0), new(3, 0) }, new Vector2[] { new(3, -4), new(3, 2 - C), new(3 - C, 2), new(0.4f, 2) } }), // y
+            (3.4f, new[] { new Vector2[] { new(C, 0), new(0, -C), new(0, C - 4), new(C, -4), new(3.4f - C, -4), new(3.4f, C - 4), new(3.4f, -C), new(3.4f - C, 0) } }), // o
+            (2.3f, new[] { new Vector2[] { new(0.7f, -5.6f), new(0.7f, -C), new(0.7f + C, 0), new(2.3f, 0) }, new Vector2[] { new(0, -4), new(2.3f, -4) } }), // t
+            (3, new[] { new Vector2[] { new(0, -6), new(0, 0) }, new Vector2[] { new(0, -4), new(3 - C, -4), new(3, C - 4), new(3, 0) } }), // h
+            (3, new[] { new Vector2[] { new(0, -2), new(3, -2), new(3, C - 4), new(3 - C, -4), new(C, -4), new(0, C - 4), new(0, -C), new(C, 0), new(2.8f, 0) } }), // e
+            (2.8f, new[] { new Vector2[] { new(0, -6), new(0, 0) }, new Vector2[] { new(2.8f, -4), new(0.8f, -2), new(2.8f, 0) }, new Vector2[] { new(0, -2), new(0.8f, -2) } }) // k
+        };
+        float[] starts = letters.Select((_, i) => letters.Take(i).Sum(l => l.Wide + Gap)).ToArray();
+        float o = starts[5], k = starts[9];
+        Vector2 Place(Vector2 p) => (p - new Vector2((k + 2.8f) / 2, -2)) * Size;
+        foreach (var (wide, color) in new[] { (1.56f, Wheat), (1, Dark) })
+        {
+            void Corridor(float from, float to, IEnumerable<Vector2> points) => Stroke(2, points.Select(Place).ToArray(), wide * Size, color, from, to);
+            Corridor(0.1f, 1, new Vector2[] { new(0, 0), new(k, 0) });
+            for (int i = 0; i < letters.Length; i++)
+                foreach (var way in letters[i].Lines)
+                    Corridor(0.1f + 0.08f * i, 0.65f + 0.08f * i, way.Select(p => p + new Vector2(starts[i], 0)));
+        }
+        Stroke(2, letters[0].Lines[0].Take(2).Concat(letters[5].Lines[0].Select(p => p + new Vector2(o, 0))).Append(new(k, 0)).Append(new(k, -6)).Select(Place).ToArray(), 0.27f * Size, new Color("e8b04a"), 1.3f, Found);
+        goal = Dot(2, Place(new(k, -6)), 0.4f * Size, new Color("e8b04a"));
         cover.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(cover);
     }
@@ -103,6 +119,14 @@ public partial class Intro : ColorRect
         var line = new Line2D { Width = width, DefaultColor = color, JointMode = Line2D.LineJointMode.Round, BeginCapMode = Line2D.LineCapMode.Round, EndCapMode = Line2D.LineCapMode.Round, RoundPrecision = 16, Antialiased = true };
         pages[on].AddChild(line);
         strokes.Add((line, points, on, from, to));
+    }
+
+    private Control Dot(int on, Vector2 at, float radius, Color color)
+    {
+        var dot = new Control { Position = at };
+        dot.AddChild(new Polygon2D { Color = color, Antialiased = true, Polygon = Enumerable.Range(0, 40).Select(i => Vector2.FromAngle(i * Mathf.Tau / 40) * radius).ToArray() });
+        pages[on].AddChild(dot);
+        return dot;
     }
 
     private Label Say(int on, string text, int size, float height, Color color)
@@ -164,18 +188,25 @@ public partial class Intro : ColorRect
                 line.Points = Part(points, Mathf.SmoothStep(from, to, age));
         if (page == 1)
         {
-            float pop = Mathf.Clamp((age - 1.6f) / 0.3f, 0, 1);
-            dot.Scale = Vector2.One * (pop <= 0 ? 0.001f : 1 + 2.7f * Mathf.Pow(pop - 1, 3) + 1.7f * Mathf.Pow(pop - 1, 2)); // a little too large first
+            Pop(dot, 1.6f);
             if (was < 1.6f && age >= 1.6f)
                 Play("menu_click");
         }
         if (page == 2)
         {
-            if (was < 0.15f && age >= 0.15f)
+            if (was < Found && age >= Found)
                 Play("torch_light");
-            door.Modulate = Colors.White with { A = Mathf.SmoothStep(1.4f, 2, age) }; // the light goes on last
-            title.Modulate = Colors.White with { A = Mathf.SmoothStep(0.8f, 1.5f, age) };
+            Pop(goal, Found);
         }
+    }
+
+    /// <summary>
+    /// It appears at this time, a little too large first.
+    /// </summary>
+    private void Pop(Control dot, float when)
+    {
+        float pop = Mathf.Clamp((age - when) / 0.3f, 0, 1);
+        dot.Scale = Vector2.One * (pop <= 0 ? 0.001f : 1 + 2.7f * Mathf.Pow(pop - 1, 3) + 1.7f * Mathf.Pow(pop - 1, 2));
     }
 
     private void Play(string name)
