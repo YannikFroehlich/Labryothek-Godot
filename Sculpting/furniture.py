@@ -1446,7 +1446,7 @@ def sign(name, outline):
         for k in range(len(outline)):
             part.faces.new((rows[-1][k], rows[-1][(k + 1) % len(outline)], top))
         p.take(part, "gem", tint=1.0, smooth=False, lit=1.0)
-        p.tube("brass", [(x * 1.03, y + front * 0.012, z * 1.03) for x, z in outline + outline[:1]], 0.01, sides=7)
+        p.tube("iron", [(x * 1.03, y + front * 0.012, z * 1.03) for x, z in outline + outline[:1]], 0.01, sides=7)
         # Iron leaves between glass and ring
         for i in range(8):
             a = math.tau * i / 8 + math.pi / 8
