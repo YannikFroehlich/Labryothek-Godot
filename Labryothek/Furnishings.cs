@@ -103,6 +103,14 @@ public partial class MazeMesh
             return;
         if (thing.Kind == "fireplace")
             at.Origin -= at.Basis.Z * 0.11f; // its hearth reaches far out
+        if (thing.Kind == "ladder")
+        {
+            const float back = 0.21f; // of its upper end
+            float wall = back;
+            while (wall < 0.8f && (at.Origin - at.Basis.Z * wall) is var behind && plan!.Bare(behind.X, behind.Z) < 0)
+                wall += 0.005f;
+            at.Origin -= at.Basis.Z * (wall - back);
+        }
         void Put(Mesh what) => parent.AddChild(new MeshInstance3D
         {
             Mesh = what, Transform = at, VisibilityRangeEnd = ThingsSeen, CastShadow = flat ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On

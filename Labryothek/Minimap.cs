@@ -20,7 +20,7 @@ public partial class Minimap : ColorRect
         (AnchorLeft, AnchorRight) = (1, 1);
         (OffsetLeft, OffsetRight, OffsetTop, OffsetBottom) = (-Diameter - 20, -20, 26, 26 + Diameter);
 
-        var shape = new Vector2[] { new(0, -13), new(12, 13), new(0, 6), new(-12, 13) };
+        var shape = new Vector2[] { new(0, -11), new(9, 10), new(0, 5), new(-9, 10) };
         arrow.AddChild(new Polygon2D { Polygon = shape, Color = Colors.White });
         arrow.AddChild(new Line2D { Points = shape, Closed = true, Width = 1.5f, DefaultColor = Colors.Black, Antialiased = true });
         AddChild(arrow);
@@ -46,7 +46,7 @@ public partial class Minimap : ColorRect
 
     public void Paint(Plan plan, IReadOnlyList<Vector2> hint, Func<KeyColor, bool> held)
     {
-        look.SetShaderParameter("map", Picture(plan, hint, held));
+        look.SetShaderParameter("map", Picture(plan, hint, held, forMinimap: true));
         look.SetShaderParameter("fine", Fine);
     }
 
@@ -56,54 +56,65 @@ public partial class Minimap : ColorRect
     /// <summary>
     /// A ground plan from above.
     /// </summary>
-    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null)
+    /// <param name="forMinimap">Without its walls: alpha says how far away they are, so minimap.gdshader draws them sharp at any size.</param>
+    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null, bool forMinimap = false)
     {
         int wide = (int)(plan.Wide * Fine), deep = (int)(plan.Deep * Fine);
-        void Draw(byte[] on, double x, double z, double radius, string color)
+        // Everything has soft edges, one pixel wide
+        void Paint(byte[] on, double x, double z, double reach, Func<Spot, double> distance, string color)
         {
             var (r, g, b) = (Convert.ToByte(color[..2], 16), Convert.ToByte(color[2..4], 16), Convert.ToByte(color[4..], 16));
-            for (int row = Math.Max(0, (int)((z - radius) * Fine)); row <= Math.Min(deep - 1, (z + radius) * Fine); row++)
-                for (int column = Math.Max(0, (int)((x - radius) * Fine)); column <= Math.Min(wide - 1, (x + radius) * Fine); column++)
-                    if (new Vector2((column + 0.5f) / Fine - (float)x, (row + 0.5f) / Fine - (float)z).Length() < radius)
-                        (on[(row * wide + column) * 4], on[(row * wide + column) * 4 + 1], on[(row * wide + column) * 4 + 2]) = (r, g, b);
+            reach += 1.0 / Fine;
+            for (int row = Math.Max(0, (int)((z - reach) * Fine)); row <= Math.Min(deep - 1, (z + reach) * Fine); row++)
+                for (int column = Math.Max(0, (int)((x - reach) * Fine)); column <= Math.Min(wide - 1, (x + reach) * Fine); column++)
+                {
+                    double much = Math.Clamp(0.5 - distance(new((column + 0.5) / Fine, (row + 0.5) / Fine)) * Fine, 0, 1);
+                    int at = (row * wide + column) * 4;
+                    if (much > 0)
+                        (on[at], on[at + 1], on[at + 2]) = (Mix(on[at], r, much), Mix(on[at + 1], g, much), Mix(on[at + 2], b, much));
+                }
         }
+        static byte Mix(byte from, byte to, double much) => (byte)(from + (to - from) * much + 0.5);
+        void Dot(byte[] on, double x, double z, double radius, string color) => Paint(on, x, z, radius, p => (p - new Spot(x, z)).Length - radius, color);
+        void Fill(byte[] on, Block block, string color) => Paint(on, block.At.X, block.At.Z, Math.Max(block.Wide, block.Deep) * 1.42, block.Distance, color);
         if (drawn.plan != plan)
         {
             var fresh = new byte[wide * deep * 4];
-            Color floor = new("b89f72"), hall = new("d0b888"), wall = new("2a1d14"), edge = new("6b4a2c");
-            for (int row = 0; row < deep; row++)
+            Color floor = new("b89f72"), hall = new("d0b888");
+            Parallel.For(0, deep, row => // or the loading screen would stand still
+            {
                 for (int column = 0; column < wide; column++)
                 {
                     double x = (column + 0.5) / Fine, z = (row + 0.5) / Fine;
                     float away = (float)plan.Bare(x, z);
-                    var color = away > 0.2f ? wall : wall.Lerp(edge, Mathf.Clamp((0.2f - away) * 6, 0, 1)).Lerp(away < -0.4f && plan.RoomAt(x, z) != null ? hall : floor, Mathf.Clamp(0.5f - away * Fine, 0, 1));
+                    var color = floor.Lerp(hall, away < 0.2f && plan.RoomAt(x, z) != null ? 1 : 0);
                     int at = (row * wide + column) * 4;
-                    (fresh[at], fresh[at + 1], fresh[at + 2], fresh[at + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, 255);
+                    (fresh[at], fresh[at + 1], fresh[at + 2], fresh[at + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, (byte)Math.Clamp(127.5 + away * 127, 0, 255));
                 }
-            Draw(fresh, plan.Start.X, plan.Start.Z, 0.4, "5e9c4a");
-            Draw(fresh, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a");
+            });
+            Dot(fresh, plan.Start.X, plan.Start.Z, 0.4, "5e9c4a");
+            Dot(fresh, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a");
             foreach (var thing in plan.Things.Where(t => t.Block != null))
-                for (double by = -thing.Block!.Wide; by <= thing.Block.Wide; by += 0.08)
-                    Draw(fresh, thing.At.X - thing.Block.Way.Z * by, thing.At.Z + thing.Block.Way.X * by, thing.Block.Deep, thing.Kind switch { "palm" or "fern" or "bigleaf" or "shrub" => "6f8a4a", "column" or "bust" or "fireplace" => "6d6459", _ => "8a6238" });
+                Fill(fresh, thing.Block!, thing.Kind switch { "palm" or "fern" or "bigleaf" or "shrub" or "snakeplant" or "ficus" or "ivystand" or "lily" or "dragontree" or "withered" => "6f8a4a", "column" or "bust" or "fireplace" => "6d6459", _ => "8a6238" });
             drawn = (plan, fresh);
         }
         var pixels = (byte[])drawn.pixels.Clone();
-        void Line(Block block, string color, double thick)
-        {
-            Spot aside = new(-block.Way.Z, block.Way.X);
-            for (double by = -block.Wide; by <= block.Wide; by += 0.1)
-                Draw(pixels, block.At.X + aside.X * by, block.At.Z + aside.Z * by, thick, color);
-        }
         foreach (var shelf in plan.Shelves.Values)
-            Line(shelf, "2a1d14", 0.4);
+            Fill(pixels, shelf, "2a1d14");
         foreach (var wardrobe in plan.Wardrobes)
-            Line(wardrobe, "7a5232", 0.22);
+            Fill(pixels, wardrobe, "7a5232");
         foreach (var door in plan.Doors.Where(d => !d.Open))
-            Line(door, door.Color switch { KeyColor.Gold => "9a6a1c", KeyColor.Blue => "2e5296", _ => "5e2c8c" }, 0.2);
+            Fill(pixels, new Block { At = door.At, Turn = door.Turn, Wide = door.Wide, Deep = 0.2 }, door.Color switch { KeyColor.Gold => "c98a1c", KeyColor.Blue => "2f62c4", _ => "7a35ba" });
         foreach (var (at, color) in plan.Keys.Where(k => held?.Invoke(k.Color) != true))
-            Draw(pixels, at.X, at.Z, 0.38, color switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" });
+            Dot(pixels, at.X, at.Z, 0.42, color switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" });
         foreach (var at in hint ?? Array.Empty<Vector2>())
-            Draw(pixels, at.X, at.Y, 0.14, "f2d45c");
+            Dot(pixels, at.X, at.Y, 0.17, "f2d45c");
+        if (!forMinimap)
+            for (int at = 0; at < pixels.Length; at += 4) // the walls, as the shader does it
+            {
+                double wall = Math.Clamp(0.5 + (pixels[at + 3] - 127.5) / 127 * Fine, 0, 1);
+                (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (Mix(pixels[at], 0x2a, wall), Mix(pixels[at + 1], 0x1d, wall), Mix(pixels[at + 2], 0x14, wall), 255);
+            }
         return ImageTexture.CreateFromImage(Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels));
     }
 

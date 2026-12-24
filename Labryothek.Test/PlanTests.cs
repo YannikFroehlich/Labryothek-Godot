@@ -5,6 +5,9 @@ namespace Labryothek.Test
     [TestClass]
     public class PlanTests
     {
+        [TestMethod]
+        public void ARoomMayHaveNoFreeWall() => Assert.IsTrue(PlanGenerator.Generate(46, new Random(6), "warren", 3).Rooms.Count >= 3); // it used to throw
+
         public static IEnumerable<object[]> StylesAndSizes => from style in PlanGenerator.Styles from size in new[] { 46, 36, 26 } select new object[] { style, size };
 
         [TestMethod]

@@ -167,6 +167,12 @@ namespace Labryothek.Core
         public IReadOnlyList<Block> Pillars => pillars ??= Arches.SelectMany(PillarsOf).ToList();
         private List<Block>? pillars;
 
+        /// <summary>
+        /// Where a bookcase stands or may come to stand one day: it would cut off whatever the wall behind it has.
+        /// </summary>
+        public IReadOnlyList<Block> ShelfPlaces => shelfPlaces ??= Enumerable.Range(0, Corridors.Count).Select(Across).Where(s => s is { Wide: < 0.85 }).Select(s => new Block { At = s!.At, Turn = s.Turn, Wide = s.Wide, Deep = 0.5 }).ToList();
+        private List<Block>? shelfPlaces;
+
         private readonly Dictionary<int, Block?> across = new();
 
         /// <summary>

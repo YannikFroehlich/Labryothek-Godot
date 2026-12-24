@@ -60,7 +60,8 @@ public partial class PlayerFigure : Figure
     /// <summary>
     /// Where the fire was: what rises from it still hangs there when the hand has long moved on.
     /// </summary>
-    private readonly Vector3[] smoke = new Vector3[5];
+    private readonly Vector3[] drag = new Vector3[5]; // how fast it is carried, as each fifth of the fire feels it
+    private Vector3 flameWas;
     private readonly CpuParticles3D sparks = new()
     {
         Amount = 9, Lifetime = 0.9, LocalCoords = false, Position = new Vector3(0, TorchFire, 0), Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -139,18 +140,19 @@ public partial class PlayerFigure : Figure
     /// <param name="left">0..1: how much there is left to burn. The rags shrink in their cage and the fire gets smaller.</param>
     public void Burn(float power, float left, float dt)
     {
-        const float follows = 0.05f, limp = 0.42f, most = 0.62f; // seconds from one fifth of the fire to the next; how much of the way it stays behind, in heights
+        // It leans against the way it is carried, not against every shake of the hand: the higher, the later and the more
+        const float steadies = 0.16f, follows = 0.055f, blown = 0.2f, most = 0.55f; // seconds, seconds from one fifth to the next, seconds of the way it stays behind, heights
         var at = flame.GlobalPosition;
-        if (at.DistanceTo(smoke[0]) > 0.5f) // put somewhere else
-            Array.Fill(smoke, at);
-        smoke[0] = at;
+        if (at.DistanceTo(flameWas) > 0.5f) // put somewhere else
+            flameWas = at;
+        var speed = dt > 0 ? ((at - flameWas) / dt).LimitLength(4) : Vector3.Zero;
+        flameWas = at;
         for (float rest = dt; rest > 0; rest -= 0.008f)
-            for (int i = 1; i < smoke.Length; i++)
-                smoke[i] = smoke[i].Lerp(smoke[i - 1], 1 - Mathf.Exp(-Math.Min(rest, 0.008f) / follows));
+            for (int i = 0; i < drag.Length; i++)
+                drag[i] = drag[i].Lerp(i == 0 ? speed : drag[i - 1], 1 - Mathf.Exp(-Math.Min(rest, 0.008f) / (i == 0 ? steadies : follows)));
         float tall = flame.GlobalBasis.Y.Length();
-        var trail = smoke.Select(s => (s - at) * limp / tall).ToArray();
-        float bent = most / (most + trail[^1].Length()); // the harder it is blown, the less it gives way
-        fire.SetShaderParameter("trail", trail.Select(t => t * bent).ToArray());
+        var trail = drag.Select((s, i) => s * -blown / tall * Mathf.Pow(i / 4f, 1.4f)).Select(t => t * most / (most + t.Length())).ToArray(); // the harder it is blown, the less it gives way
+        fire.SetShaderParameter("trail", trail);
         flame.SetInstanceShaderParameter("power", Mathf.Clamp(power, 0, 1.1f));
         flame.Scale = Vector3.One * FireTall * Mathf.Lerp(0.6f, 1, left);
         flame.Position = new Vector3(0, Mathf.Lerp(TorchFire - 0.155f, TorchFire - 0.095f, left), 0);
