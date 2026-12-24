@@ -3,8 +3,8 @@ using Godot;
 namespace Labryothek;
 
 /// <summary>
-/// The logos when the game starts: Godot, YF Apps, Labryothek. The first maze is made behind them; the last one stays until it is there.
-/// Any key goes on to the next.
+/// The logos when the game starts: Godot, YF Apps, Labryothek. The first maze is made behind the first one, on which nothing moves: it stays until
+/// everything is there and runs smoothly, so the others are never held up. Any key goes on to the next.
 /// </summary>
 public partial class Intro : ColorRect
 {
@@ -20,6 +20,17 @@ public partial class Intro : ColorRect
     private int page;
     private float age;
     private bool leaving;
+    private ulong lastPicture; // when, in ms
+    private double ready; // seconds since the maze is there
+    private int smooth; // pictures in a row that came in time, since the maze is there
+
+    public int Page => page;
+    public bool Written => strokes.All(s => s.page != page || s.line.Points.Length == s.points.Length); // both for the check
+
+    /// <summary>
+    /// The first logo is just coming up: nothing may hold it up yet.
+    /// </summary>
+    public bool Arriving => page == 0 && age < Fade + 0.1f;
 
     /// <param name="loading">Is the first maze still being made?</param>
     public Intro(Func<bool> loading, Theme theme)
@@ -124,10 +135,13 @@ public partial class Intro : ColorRect
     public override void _Process(double delta)
     {
         float was = age;
-        age += Math.Min((float)delta, 0.05f); // making the maze may hold it up for a moment: it goes on where it was
+        lastPicture = Time.GetTicksMsec();
+        age += Math.Min((float)delta, 0.05f); // whatever holds it up: it goes on where it was
+        smooth = loading() || delta > 0.05 ? 0 : smooth + 1;
         float end = Seconds[page];
         bool last = page == pages.Length - 1;
-        if (last && loading())
+        ready = loading() ? 0 : ready + delta;
+        if (page == 0 && smooth < 20 && ready < 4 || loading()) // a slow PC may never run smoothly
             age = Math.Min(age, end - Fade);
         if (last && !leaving && age >= end - Fade)
             leaving = true;
@@ -144,7 +158,8 @@ public partial class Intro : ColorRect
         pages[page].Modulate = Colors.White with { A = Mathf.SmoothStep(0, Fade, age) * (leaving ? 1 : 1 - Mathf.SmoothStep(Seconds[page] - Fade, Seconds[page], age)) };
         if (leaving) // straight into the menu behind it
             Modulate = Colors.White with { A = 1 - Mathf.SmoothStep(end - Fade, end, age) };
-        pages[page].Scale = Vector2.One * (1 + 0.012f * age); // slowly closer
+        if (page > 0)
+            pages[page].Scale = Vector2.One * (1 + 0.012f * age); // slowly closer
         foreach (var (line, points, on, from, to) in strokes)
             if (on == page && was < to)
                 line.Points = Part(points, Mathf.SmoothStep(from, to, age));
@@ -174,7 +189,8 @@ public partial class Intro : ColorRect
     {
         if (leaving)
             return;
-        if (input is InputEventKey { Pressed: true, Echo: false } or InputEventMouseButton { Pressed: true } or InputEventJoypadButton { Pressed: true })
+        // Not what was pressed while everything stood still
+        if (age > Fade && smooth >= 20 && Time.GetTicksMsec() - lastPicture < 100 && input is InputEventKey { Pressed: true, Echo: false } or InputEventMouseButton { Pressed: true } or InputEventJoypadButton { Pressed: true })
             age = Math.Max(age, Seconds[page] - Fade);
         GetViewport().SetInputAsHandled(); // nothing for the menu behind it
     }

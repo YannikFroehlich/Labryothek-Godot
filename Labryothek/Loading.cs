@@ -58,6 +58,8 @@ public partial class Main
     /// <returns>True while there is nothing else to do in this frame.</returns>
     private bool KeepLoading(double delta)
     {
+        if (IsInstanceValid(intro) && intro!.Arriving)
+            return true;
         loading.Animate((float)delta, making == null ? 1 : 0.95f * (1 - Mathf.Exp(-2 * piecesDone / UsualPieces)));
         if (looks > Looks)
         {

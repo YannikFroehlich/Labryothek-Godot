@@ -948,16 +948,27 @@ public partial class Main
     {
         var line = new Vector2[] { new(0, 0), new(10, 0), new(10, 30) };
         Expect(Intro.Part(line, 0).Length == 0 && Intro.Part(line, 0.5f)[^1].IsEqualApprox(new(10, 10)) && Intro.Part(line, 1)[^1].IsEqualApprox(line[2]), "a stroke is drawn as far as asked");
-        foreach (string name in new[] { "godot", "yf", "yf_dot", "title", "title_glow" })
+        async Task Until(Func<bool> done, float most, string what)
         {
-            await Wait(name == "godot" ? 0.8f : 1.4f);
-            await Shot($"intro_{name}");
+            for (float waited = 0; !done() && waited < most; waited += 0.05f)
+                await Wait(0.05f);
+            Expect(done(), what);
         }
         making = Enumerable.Repeat(0, int.MaxValue).GetEnumerator(); // as if it took very long
-        await Wait(5);
-        Expect(IsInstanceValid(intro) && intro!.Modulate.A == 1, "the title waits for the maze");
+        await Wait(4);
+        Expect(intro!.Page == 0, "the first logo waits for the maze");
+        await Shot("intro_godot");
         making = null;
+        await Until(() => intro.Page == 1, 5, "the second logo");
+        System.Threading.Thread.Sleep(3000); // everything stands still, and somebody gets impatient
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Space, PhysicalKeycode = Key.Space, Pressed = true });
+        await Wait(1.9f);
+        Expect(intro.Page == 1 && intro.Written, "the second one is written to its end");
+        await Shot("intro_yf");
+        await Until(() => intro.Page == 2, 5, "the title");
         await Wait(1.5f);
+        await Shot("intro_title");
+        await Wait(2.5f);
         Expect(!IsInstanceValid(intro), "then it goes");
     }
 
