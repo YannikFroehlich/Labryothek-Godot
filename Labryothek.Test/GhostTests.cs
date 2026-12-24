@@ -40,6 +40,38 @@ namespace Labryothek.Test
             "##############"
         };
 
+        private static readonly string[] LongCorridor = { "######################", "#S..................E#", "######################" };
+
+        [TestMethod]
+        public void TheBlindOne_SeesNobodyButHearsSteps()
+        {
+            var ghost = Ghost.At(CreateGame(LongCorridor), (10, 1), new Random(1), blind: true);
+            Assert.IsFalse(Enumerable.Range(0, 30).Any(_ => ghost.Update(0.001, 12.5, 1.5, false) || ghost.Update(0.001, 8.5, 1.5, false)));
+            Assert.AreEqual(GhostMood.Wandering, ghost.Mood, "nobody made a noise");
+            Assert.IsFalse(ghost.Hear(14.5, 1.5, Ghost.SneakNoise));
+            Assert.IsTrue(ghost.Hear(17.5, 1.5, Ghost.WalkNoise), "farther than the archivist");
+            Assert.AreEqual(GhostMood.Listening, ghost.Mood);
+            Assert.IsTrue(ghost.Hear(13.5, 1.5, Ghost.WalkNoise));
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood);
+            Assert.IsTrue(ghost.Hear(16.5, 1.5, Ghost.WalkNoise), "goes on listening while it hunts");
+            Assert.IsTrue(Enumerable.Range(0, 200).Any(_ => ghost.Update(0.02, 16.5, 1.5, false)), "catches who stays where the noise was");
+        }
+
+        [TestMethod]
+        public void TheBlindOne_LosesWhoeverIsSilent()
+        {
+            var game = CreateGame(LongCorridor);
+            var ghost = Ghost.At(game, (10, 1), new Random(1), blind: true);
+            ghost.Hear(7.5, 1.5, Ghost.WalkNoise);
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood);
+            for (int i = 0; i < 100; i++) // the player has sneaked on
+                Assert.IsFalse(ghost.Update(0.02, 4.5, 1.5, true));
+            Assert.AreEqual(GhostMood.Searching, ghost.Mood);
+            for (int i = 0; i < 120 && ghost.Mood != GhostMood.Wandering; i++)
+                ghost.Update(0.02, 1.5, 1.5, true);
+            Assert.AreEqual(GhostMood.Wandering, ghost.Mood, "gives up");
+        }
+
         [TestMethod]
         public void Furniture_StandsInTheWayOfEverybody()
         {

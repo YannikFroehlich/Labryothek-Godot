@@ -220,6 +220,8 @@ public partial class Main : Node3D
             options["graphics"] = int.Parse(asked);
         if (Argument("difficulty") is { } level)
             options["difficulty"] = int.Parse(level);
+        if (Argument("ghost") is { } who)
+            options["ghost"] = int.Parse(who);
         if (Argument("tower") != null)
             options["own"] = 2;
         ApplyOptions();
@@ -548,7 +550,7 @@ public partial class Main : Node3D
         game = new GameLogic(thinking.Result.cells, furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = plan?.Storeys.Count > 1 || game.Map.Any(c => c.Level > 0);
-        game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
+        game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random, options["ghost"] > 1) : Ghost.Create(game, random, options["ghost"] > 1) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
         caughtScreen.Stop();
@@ -622,7 +624,7 @@ public partial class Main : Node3D
         if (learning)
             notice.Stop();
         else
-            notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            notice.Show("Find the golden book", game.Ghost?.Blind == true ? "Tilda is blind, but she hears every step" : tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -688,6 +690,7 @@ public partial class Main : Node3D
             };
         }
         figure = ghostFigure;
+        figure.Blind = ghost.Blind;
         figure.Forget();
         spotted = calmFor = 0;
         AddChild(figure);
@@ -1490,7 +1493,7 @@ public partial class Main : Node3D
             Rumble(1, 0.7f);
             return;
         }
-        figure.Prey = camera.Position;
+        figure.Prey = ghost.Blind ? null : camera.Position;
         figure.Animate(dt, new Vector3((float)ghost.X, (float)ghost.Y, (float)ghost.Z), (float)ghost.Facing, ghost.Mood);
         // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
         figure.Visible = Distance(figure) < 8 || InSight(figure.Position + Vector3.Up * EyeHeight);

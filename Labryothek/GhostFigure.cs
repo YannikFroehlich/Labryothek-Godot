@@ -24,6 +24,24 @@ public partial class GhostFigure : Figure
     /// </summary>
     public Vector3? Prey { get; set; }
 
+    private bool blind;
+    private Color skinTint = Colors.White;
+
+    /// <summary>
+    /// The apprentice instead of the archivist (<see cref="Ghost.Blind"/>): paler and smaller, with a higher voice, and no light comes from its eyes.
+    /// </summary>
+    public bool Blind
+    {
+        get => blind;
+        set
+        {
+            blind = value;
+            sight.Visible = !value;
+            skin.SetShaderParameter("tint", value ? new Color(skinTint.R * 1.7f, skinTint.G * 2, skinTint.B * 2.4f) : skinTint);
+            whisper.PitchScale = value ? 1.45f : 1;
+        }
+    }
+
     private float low;     // 0..1: on all fours
     private Vector2 stare; // how far it turns its head to its prey: left, down
     private readonly Node3D model;
@@ -79,7 +97,7 @@ public partial class GhostFigure : Figure
                 eyes = (StandardMaterial3D)material;
             else if (material.ResourceName == "skin")
             {
-                skin.SetShaderParameter("tint", material.AlbedoColor);
+                skin.SetShaderParameter("tint", skinTint = material.AlbedoColor);
                 foreach (var (name, picture) in new[] { ("bright", material.AlbedoTexture), ("rough", material.RoughnessTexture), ("bumps", material.NormalTexture), ("veins", material.EmissionTexture) })
                     skin.SetShaderParameter(name, picture);
             }
@@ -116,7 +134,7 @@ public partial class GhostFigure : Figure
     {
         alarm = scream = 1;
         alarmSeconds = seconds;
-        voice.Play("ghost_scream", (float)GD.RandRange(0.92, 1.05));
+        voice.Play("ghost_scream", (float)GD.RandRange(0.92, 1.05) * (blind ? 1.3f : 1));
     }
 
     /// <summary>
@@ -201,9 +219,9 @@ public partial class GhostFigure : Figure
             });
 
         float flare = 1 + rage * (1.5f + 0.4f * Mathf.Sin(time * 5)) + scream * 3;
-        var color = new Color(0.35f, 0.8f, 1).Lerp(new Color(1, 0.16f, 0.05f), rage); // cold eyes turn red when it hunts
+        var color = blind ? new Color(0.62f, 0.55f, 1).Lerp(new Color(0.85f, 0.35f, 1), rage) : new Color(0.35f, 0.8f, 1).Lerp(new Color(1, 0.16f, 0.05f), rage); // cold eyes turn red when it hunts
         eyes.Emission = color;
-        eyes.EmissionEnergyMultiplier = 1.4f * flare;
+        eyes.EmissionEnergyMultiplier = blind ? 0.05f : 1.4f * flare;
         pulse = Mathf.PosMod(pulse + dt * (0.8f + 1.4f * rage), 1);
         foreach (var flesh in new[] { skin, heart })
         {
@@ -229,7 +247,7 @@ public partial class GhostFigure : Figure
         Loose(step);
         Pose(place);
         Stare(step);
-        model.Basis = new Basis(Vector3.Back, bank) * new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * Size); // it looks along +z, the game along -z
+        model.Basis = new Basis(Vector3.Back, bank) * new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * Size * (blind ? 0.9f : 1)); // it looks along +z, the game along -z
         sight.Position = FacePlace + new Vector3(0, 0, -0.08f);
         faceLight.Position = FacePlace + new Vector3(0, 0.02f, -0.15f);
     }

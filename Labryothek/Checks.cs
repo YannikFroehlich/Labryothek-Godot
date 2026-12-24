@@ -321,6 +321,47 @@ public partial class Main
     }
 
     /// <summary>
+    /// The blind ghost: does not mind who stands before it, comes when they walk. With "--only=blind --plan=any".
+    /// </summary>
+    private async Task CheckBlind()
+    {
+        options["ghost"] = 2;
+        NewMaze();
+        Play();
+        await Shot("blind_start");
+        var ghost = game.Ghost!;
+        Expect(ghost.Blind && figure!.Blind, "the blind ghost");
+        // Where it goes from here, a little ahead of it, but not in its way
+        Vector2 Ahead(float far) => new((float)(ghost.X + Math.Sin(ghost.Facing) * far), (float)(ghost.Z - Math.Cos(ghost.Facing) * far));
+        for (int i = 0; i < 2000 && (i < 100 || !new[] { 0.6f, 1.2f, 1.7f }.All(f => Free(Ahead(f).X, Ahead(f).Y))); i++)
+            ghost.Update(0.02, -9, -9, false);
+        var ahead = Ahead(1.7f);
+        Expect(Free(ahead.X, ahead.Y), "room ahead of it");
+        (x, z, pitch) = (ahead.X, ahead.Y, 0);
+        ground = FloorAt(x, z);
+        yaw = Mathf.Atan2((float)ghost.X - x, z - (float)ghost.Z);
+        game.MovePlayerTo((int)x, (int)z);
+        notice.Stop();
+        spotted = 0.6f; // it stands still meanwhile
+        await Wait(0.4f);
+        await Shot("blind_near");
+        Expect(ghost.Mood == GhostMood.Wandering && !ghost.Sees(x, z, false), "does not see who stands before it");
+        ghost.Hear(x, z, Ghost.WalkNoise);
+        Expect(ghost.Mood == GhostMood.Hunting, "hunts a step nearby");
+        await Wait(0.5f);
+        await Shot("blind_hunts");
+        await Wait(2.5f);
+        Expect(caught == 1, "and catches whoever stays there");
+        await Wait(CaughtSeconds);
+        await Press(Key.Escape);
+        await Click("Main menu");
+        await Click("Play");
+        await Wait(0.2f);
+        await Shot("blind_menu");
+        options["ghost"] = 1;
+    }
+
+    /// <summary>
     /// A page of the diary: lies in the maze, is taken and read, and stays in the main menu. With "--only=diary --plan=any".
     /// </summary>
     private async Task CheckDiary()
@@ -860,7 +901,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".

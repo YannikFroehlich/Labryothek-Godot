@@ -33,6 +33,10 @@ namespace Labryothek.Core
         private const double TurnSpeed = 4;     // radians per second
         private const double LookAroundSeconds = 2.5; // where a noise or the player was: turns around once, then goes on
 
+        // The blind one
+        public const double BlindHuntSpeed = 3.6; // slower than a running player, but whoever runs is heard
+        public const double NearNoise = 4.5;      // a noise this close is no longer looked into but hunted
+
         private readonly GameLogic game;
         private readonly Dictionary<(int, int), Cell> cells;
         private readonly Random random;
@@ -48,6 +52,12 @@ namespace Labryothek.Core
         public double Y => FloorAt(X, Z);
         public double Facing { get; private set; }
         public GhostMood Mood { get; private set; }
+
+        /// <summary>
+        /// Another ghost, the archivist's apprentice: sees nothing, hears much farther, and hunts noises. Whoever stands still or sneaks away
+        /// is safe from it, light or not, as long as it does not run into them.
+        /// </summary>
+        public bool Blind { get; private init; }
 
         /// <summary>
         /// Raised when the mood changes, e.g. to play a sound when it starts hunting.
@@ -68,7 +78,7 @@ namespace Labryothek.Core
         /// A ghost that starts far from the player: in a random cell at least 60 % of the longest way from the start.
         /// </summary>
         /// <returns>Null if the maze is too small for a fair chase.</returns>
-        public static Ghost? Create(GameLogic game, Random random)
+        public static Ghost? Create(GameLogic game, Random random, bool blind = false)
         {
             var cells = game.Map.ToDictionary(c => (c.X, c.Y));
             var distances = Distances(game, cells, (game.Player.X, game.Player.Y));
@@ -77,24 +87,24 @@ namespace Labryothek.Core
                 return null;
 
             var far = distances.Where(d => d.Value >= longest * 0.6).Select(d => d.Key).ToList();
-            return new Ghost(game, Middle(far[random.Next(far.Count)]), random);
+            return new Ghost(game, Middle(far[random.Next(far.Count)]), random) { Blind = blind };
         }
 
         /// <summary>
         /// The same on a ground plan.
         /// </summary>
-        public static Ghost Create(GameLogic game, Plan plan, Random random)
+        public static Ghost Create(GameLogic game, Plan plan, Random random, bool blind = false)
         {
             var steps = plan.Steps(Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length));
             double longest = steps.Values.Max(s => s.Far);
             var far = steps.Where(s => s.Value.Far >= longest * 0.6).Select(s => plan.Place(s.Key)).ToList();
-            return new Ghost(game, far[random.Next(far.Count)], random, plan);
+            return new Ghost(game, far[random.Next(far.Count)], random, plan) { Blind = blind };
         }
 
         /// <summary>
         /// A ghost that starts in this cell.
         /// </summary>
-        public static Ghost At(GameLogic game, (int x, int y) home, Random random) => new(game, Middle(home), random);
+        public static Ghost At(GameLogic game, (int x, int y) home, Random random, bool blind = false) => new(game, Middle(home), random) { Blind = blind };
 
         /// <summary>
         /// Back to where it started, unaware of the player (after it caught them).
@@ -111,13 +121,15 @@ namespace Labryothek.Core
         /// <summary>
         /// A noise at (x, z): if the ghost is at most <paramref name="reach"/> cells away along the corridors (sound
         /// does not go through walls), it goes there to look. A ghost that is hunting does not care, nor one that searches
-        /// where it lost the player: that is the time to get away.
+        /// where it lost the player: that is the time to get away. The blind one always listens.
         /// </summary>
         /// <returns>True if the ghost heard it.</returns>
         public bool Hear(double x, double z, double reach)
         {
-            if (Mood == GhostMood.Hunting || Mood == GhostMood.Searching)
+            if (!Blind && Mood is GhostMood.Hunting or GhostMood.Searching)
                 return false;
+            if (Blind)
+                reach = Math.Max(reach, reach * 1.8 - 1.2); // sneaking stays as quiet as it is
 
             if (plan != null && (new Spot(x, z) - new Spot(X, Z)).Length > reach)
                 return false; // spares the search: there is a noise with every step
@@ -127,7 +139,7 @@ namespace Labryothek.Core
 
             Follow(way);
             lookAround = 0;
-            SetMood(GhostMood.Listening);
+            SetMood(Blind && (Mood == GhostMood.Hunting || Length(way) < NearNoise) ? GhostMood.Hunting : GhostMood.Listening);
             return true;
         }
 
@@ -163,7 +175,12 @@ namespace Labryothek.Core
             var playerCell = Cell(playerX, playerZ);
             // Hidden in a wardrobe or under a table: unseen, unless it is hunting the player (then it saw them go in)
             bool hidden = game.PlayerHidden;
-            if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
+            if (Blind)
+            {
+                if (Mood == GhostMood.Hunting && path.Count == 0)
+                    SetMood(GhostMood.Searching); // nothing more to be heard here
+            }
+            else if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
             {
                 var player = plan != null ? new Spot(playerX, playerZ) : Middle(playerCell);
                 if (lastSeen is not { } last || (last - player).Length > (plan != null ? 0.4 : 0) || path.Count == 0)
@@ -180,7 +197,7 @@ namespace Labryothek.Core
 
             Move(dt);
             return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange && Math.Abs(FloorAt(playerX, playerZ) - Y) < 1
-                && (!hidden || Mood == GhostMood.Hunting); // drifting past a wardrobe it does not know about
+                && (!hidden || Mood == GhostMood.Hunting && !Blind); // drifting past a wardrobe it does not know about
         }
 
         /// <summary>
@@ -189,6 +206,8 @@ namespace Labryothek.Core
         /// </summary>
         public bool Sees(double x, double z, bool sneaking, bool dark = false)
         {
+            if (Blind)
+                return false;
             double dx = x - X, dz = z - Z, distance = Math.Sqrt(dx * dx + dz * dz);
             if (Math.Abs(FloorAt(x, z) - Y) < 1 && distance < FeelRange) // not through a ceiling
                 return true;
@@ -245,7 +264,7 @@ namespace Labryothek.Core
 
             double speed = Mood switch
             {
-                GhostMood.Hunting or GhostMood.Searching => HuntSpeed,
+                GhostMood.Hunting or GhostMood.Searching => Blind ? BlindHuntSpeed : HuntSpeed,
                 GhostMood.Wandering => WanderSpeed,
                 _ => ListenSpeed
             };

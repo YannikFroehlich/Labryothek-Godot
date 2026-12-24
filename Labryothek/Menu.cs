@@ -273,7 +273,7 @@ public partial class Menu : Control
         void Describe()
         {
             foreach (var (label, maze) in records)
-                label.Text = options.Best(maze) is { } best ? Time(best) : "No time yet";
+                label.Text = maze == "" ? options["ghost"] switch { > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
         }
 
         Button Card(string name, string line, string line2, Texture2D? picture, string? maze, bool chosen, string problem = "")
@@ -380,13 +380,26 @@ public partial class Menu : Control
                 Describe();
             });
 
-        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake" }, () => Describe());
-        if (custom)
-            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
-                Button(text, action).CustomMinimumSize = new Vector2(210, 50);
+        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind" }, () => Describe());
+        if (!custom)
+        {
+            var about = Text("", 22, Frame);
+            records.Add((about, ""));
+        }
         into = column;
         Gap(6);
+        if (custom)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 16);
+            column.AddChild(row);
+            into = row;
+        }
         start = Button("Start game", () => Start?.Invoke());
+        if (custom)
+            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
+                Button(text, action).CustomMinimumSize = new Vector2(210, 62);
+        into = column;
         foreach (string state in new[] { "normal", "hover" })
             start.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button")); // the one that matters
         Describe();

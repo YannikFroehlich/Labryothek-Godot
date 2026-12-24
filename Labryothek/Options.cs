@@ -22,7 +22,7 @@ public class Options
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
         ["own"] = (0, 4, 1, 0), // own = the kind of maze: normal, by the player, tower, daily, by code
-        ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 1, 1, 1),
+        ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 2, 1, 1), // ghost 2 = the blind one
         // Game
         ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
         ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
@@ -134,7 +134,7 @@ public class Options
         return before;
     }
 
-    private string RecordKey(string maze) => maze + (this["ghost"] > 0 ? "-ghost" : "");
+    private string RecordKey(string maze) => maze + (this["ghost"] switch { > 1 => "-blind", > 0 => "-ghost", _ => "" });
 
     private void Save()
     {
