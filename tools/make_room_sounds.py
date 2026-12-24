@@ -393,9 +393,9 @@ def writing():
     for i in range(int(0.12 * RATE)):
         t = i / RATE
         phase += TAU * (330 + 5200 * t) / RATE
-        x[int(at * RATE) + i] += 0.9 * math.sin(phase) * min(1, t / 0.002) * math.exp(-26 * t)
+        x[int(at * RATE) + i] += 0.5 * math.sin(phase) * min(1, t / 0.002) * math.exp(-26 * t)
     for f, g in ((293.7, 0.24), (587.3, 0.2), (880, 0.16), (1174.7, 0.16), (1760, 0.05)):
-        ring(x, at + 0.03, ((f, g, 3), (2 * f, g / 5, 6)), 1, 0.004)
+        ring(x, at + 0.03, ((f, g, 3), (2 * f, g / 5, 6)), 0.55, 0.004)
     write("logo_writing", [hall(x, 0.22, 1.2, 3 * ear) for ear in (0, 1)], -19)
 
 
