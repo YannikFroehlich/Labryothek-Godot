@@ -44,9 +44,9 @@ public partial class Minimap : ColorRect
         look.SetShaderParameter("fine", 1);
     }
 
-    public void Paint(Plan plan, IReadOnlyList<Vector2> hint)
+    public void Paint(Plan plan, IReadOnlyList<Vector2> hint, Func<KeyColor, bool> held)
     {
-        look.SetShaderParameter("map", Picture(plan, hint));
+        look.SetShaderParameter("map", Picture(plan, hint, held));
         look.SetShaderParameter("fine", Fine);
     }
 
@@ -56,7 +56,7 @@ public partial class Minimap : ColorRect
     /// <summary>
     /// A ground plan from above.
     /// </summary>
-    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null)
+    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null)
     {
         int wide = (int)(plan.Wide * Fine), deep = (int)(plan.Deep * Fine);
         void Draw(byte[] on, double x, double z, double radius, string color)
@@ -75,16 +75,33 @@ public partial class Minimap : ColorRect
                 for (int column = 0; column < wide; column++)
                 {
                     double x = (column + 0.5) / Fine, z = (row + 0.5) / Fine;
-                    float away = (float)plan.Distance(x, z);
+                    float away = (float)plan.Bare(x, z);
                     var color = away > 0.2f ? wall : wall.Lerp(edge, Mathf.Clamp((0.2f - away) * 6, 0, 1)).Lerp(away < -0.4f && plan.RoomAt(x, z) != null ? hall : floor, Mathf.Clamp(0.5f - away * Fine, 0, 1));
                     int at = (row * wide + column) * 4;
                     (fresh[at], fresh[at + 1], fresh[at + 2], fresh[at + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, 255);
                 }
             Draw(fresh, plan.Start.X, plan.Start.Z, 0.4, "5e9c4a");
             Draw(fresh, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a");
+            foreach (var thing in plan.Things.Where(t => t.Block != null))
+                for (double by = -thing.Block!.Wide; by <= thing.Block.Wide; by += 0.08)
+                    Draw(fresh, thing.At.X - thing.Block.Way.Z * by, thing.At.Z + thing.Block.Way.X * by, thing.Block.Deep, thing.Kind switch { "palm" or "fern" or "bigleaf" or "shrub" => "6f8a4a", "column" or "bust" or "fireplace" => "6d6459", _ => "8a6238" });
             drawn = (plan, fresh);
         }
         var pixels = (byte[])drawn.pixels.Clone();
+        void Line(Block block, string color, double thick)
+        {
+            Spot aside = new(-block.Way.Z, block.Way.X);
+            for (double by = -block.Wide; by <= block.Wide; by += 0.1)
+                Draw(pixels, block.At.X + aside.X * by, block.At.Z + aside.Z * by, thick, color);
+        }
+        foreach (var shelf in plan.Shelves.Values)
+            Line(shelf, "2a1d14", 0.4);
+        foreach (var wardrobe in plan.Wardrobes)
+            Line(wardrobe, "7a5232", 0.22);
+        foreach (var door in plan.Doors.Where(d => !d.Open))
+            Line(door, door.Color switch { KeyColor.Gold => "9a6a1c", KeyColor.Blue => "2e5296", _ => "5e2c8c" }, 0.2);
+        foreach (var (at, color) in plan.Keys.Where(k => held?.Invoke(k.Color) != true))
+            Draw(pixels, at.X, at.Z, 0.38, color switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" });
         foreach (var at in hint ?? Array.Empty<Vector2>())
             Draw(pixels, at.X, at.Y, 0.14, "f2d45c");
         return ImageTexture.CreateFromImage(Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels));

@@ -60,6 +60,17 @@ public partial class MazeMesh
                         Arch(at, half);
                     else
                         carpenter.Box(Wood, at, new(-half - 0.2f, Height - 0.13f, -0.07f), new(half + 0.2f, Height + 0.02f, 0.07f), 0, Between(0.6f, 0.8f), 0.012f);
+                bool Here(Block block) => ChunkAt(Flat(block.At)) == (chunkX, chunkZ);
+                foreach (var door in plan.Doors.Where(Here))
+                    BesideDoor(door);
+                for (int i = 0; i < plan.Wardrobes.Count; i++)
+                    if (plan.Wardrobes[i] is var one && Here(one))
+                    {
+                        var outwards = new Vector3((float)one.Way.X, 0, (float)one.Way.Z);
+                        Wardrobe((i, -1), new Vector3((float)one.At.X, 0, (float)one.At.Z) - outwards * (float)one.Deep, outwards, parent);
+                    }
+                foreach (var thing in plan.Things.Where(t => ChunkAt(Flat(t.At)) == (chunkX, chunkZ)))
+                    Stand(thing, plan.RoomAt(thing.At.X, thing.At.Z)?.Tall == true, parent);
                 parent.AddChild(new MeshInstance3D { Mesh = carpenter.Build() });
                 var area = new Rect2(chunkX * ChunkSize, chunkZ * ChunkSize, ChunkSize, ChunkSize);
                 if (books.Count > 0)
@@ -191,16 +202,19 @@ public partial class MazeMesh
             hiding.Add(at * new Vector3(cornerX, cornerY, -Depth - 0.01f));
 
         float shade = Between(0.85f, 1.1f);
-        if (piece.Outer && length > 0.8f && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
+        var place = new Spot(piece.Middle.X, piece.Middle.Y);
+        bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < 0.5);
+        if (piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
         {
             Window(at, left, right, piece.Level * Height);
             return;
         }
         int kind = random.Next(100);
+        bool covered = behind || low && plan.Doors.Any(d => d.Distance(place) < 0.5); // nothing hangs there
         if (piece.Look == Look.Stone)
         {
             Masonry(at, left, right);
-            if (wide < 0.7f)
+            if (wide < 0.7f || covered)
                 return;
             if (kind < 18 && low)
                 TorchHolder(at);
@@ -217,9 +231,11 @@ public partial class MazeMesh
         carpenter.Box(Wood, at, new(left, Top + 0.05f, -0.06f), new(right, Height, 0.045f), 0, shade, 0.012f);
         if (wide < 0.28f)
             carpenter.Box(Wood, at, new(left, 0, -0.1f), new(right, Top + 0.05f, 0), 1, shade);
-        else if (piece.Look == Look.Panels || kind < PanelPercent)
+        else if (piece.Look == Look.Panels || kind < PanelPercent || covered)
         {
             Panelling(at, left, right, shade);
+            if (covered)
+                return;
             if (wide > 0.7f && kind < 12)
                 Tapestry(at, (left + right) / 2);
             else if (wide > 0.6f && kind < 34)
@@ -236,6 +252,22 @@ public partial class MazeMesh
             if (low && !candle && wide > 0.5f && random.Next(100) < 12 && Decor.RoomForCandles(at * new Vector3(0.5f, 0.32f, 0.16f)))
                 Decor.Candles(Enumerable.Range(0, random.Next(2, 5)).Select(i => (at * new Vector3(0.38f + 0.07f * i, 0, 0.07f + 0.05f * (i % 2)), Between(0.05f, 0.2f))).ToList(), at * new Vector3(0.5f, 0.32f, 0.16f));
         }
+    }
+
+    /// <summary>
+    /// A door is as wide as a narrow corridor: walls of stone to both sides of it.
+    /// </summary>
+    private void BesideDoor(Block door)
+    {
+        var at = new Transform3D(new Basis(Vector3.Up, Locks.Across(door)), new Vector3((float)door.At.X, 0, (float)door.At.Z));
+        const int rows = 6;
+        foreach (int side in new[] { -1, 1 })
+            for (int row = 0; row < rows; row++)
+            {
+                float inner = 0.53f * side, outer = ((float)door.Wide + 0.15f) * side;
+                if (outer * side > 0.56f)
+                    carpenter.Box(Stone, at, new(Math.Min(inner, outer), row * Height / rows + 0.003f, -0.1f), new(Math.Max(inner, outer), (row + 1) * Height / rows - 0.003f, 0.1f), 0, Between(0.7f, 1), 0.014f);
+            }
     }
 
     /// <summary>

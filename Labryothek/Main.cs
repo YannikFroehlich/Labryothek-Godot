@@ -231,6 +231,9 @@ public partial class Main : Node3D
         {
             GD.PushWarning($"No folder for own mazes: {e.Message}"); // the list stays empty
         }
+        Menu.WithBuilder = checkFolder != null && Argument("plan") == null;
+        if (!Menu.WithBuilder && options["own"] == 1)
+            options["own"] = 0;
         menu = new Menu(options);
         menu.Start += () =>
         {
@@ -489,7 +492,7 @@ public partial class Main : Node3D
         game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = game.Map.Any(c => c.Level > 0);
-        game.Ghost = options["ghost"] > 0 && !learn && plan == null ? Ghost.Create(game, random) : null;
+        game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
         caughtScreen.Stop();
@@ -506,7 +509,7 @@ public partial class Main : Node3D
                 game.Ghost?.Hear(at.X, at.Z, Ghost.BookNoise, lure: true);
         };
         throwing = -1;
-        locks = new Locks(game);
+        locks = plan != null ? new Locks(game, plan) : new Locks(game);
         level.AddChild(locks);
         locks.DoorOpens += place =>
         {
@@ -529,7 +532,7 @@ public partial class Main : Node3D
             keyIcons.RemoveChild(icon);
             icon.QueueFree();
         }
-        foreach (var color in game.Map.Where(c => c.Type == CellType.Key).Select(c => c.KeyColor).Distinct().Order())
+        foreach (var color in game.Map.Where(c => c.Type == CellType.Key).Select(c => c.KeyColor).Concat(plan?.Keys.Select(k => k.Color) ?? Array.Empty<KeyColor>()).Distinct().Order())
             keyIcons.AddChild(new TextureRect
             {
                 Name = color.ToString(), Texture = Picture($"key_{ColorName(color)}"), CustomMinimumSize = new Vector2(76, 76),
@@ -552,7 +555,7 @@ public partial class Main : Node3D
         if (learn)
             notice.Stop();
         else
-            notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -1011,6 +1014,8 @@ public partial class Main : Node3D
         // Against a locked door, also when sliding along it: say which key it needs, once per try
         var ahead = new Vector2(x, z) + step.Normalized() * 0.6f;
         bool locked = cells.TryGetValue(((int)ahead.X, (int)ahead.Y), out var door) && door.Type == CellType.Door && !game.IsPassable(door);
+        if (plan != null)
+            (door, locked) = blocked && DoorAhead() is { } shut ? (shut, true) : (null, false);
         if (locked && !wasLocked && !game.HasKey(door!.KeyColor))
             SayLocked(door);
         wasLocked = locked;
@@ -1028,6 +1033,8 @@ public partial class Main : Node3D
             game.Ghost?.Hear(x, z, sprinting ? Ghost.SprintNoise : sneaking ? Ghost.SneakNoise : Ghost.WalkNoise);
         }
 
+        if (plan != null)
+            PickUpInPlan();
         var cell = (x: (int)x, y: (int)z);
         bool goalReached = plan != null && new Vector2(x, z).DistanceTo(new((float)plan.Goal.X, (float)plan.Goal.Z)) < GoalNear;
         if (cell == (game.Player.X, game.Player.Y) && !goalReached)
@@ -1093,6 +1100,8 @@ public partial class Main : Node3D
     {
         if (game.PlayerHidden)
             return null;
+        if (plan != null)
+            return DoorBlockAhead() is { } block ? locks.DoorOf(block) : null;
         foreach (float far in new[] { 0.5f, 0.8f, 1.1f, 1.3f })
             if (!cells.TryGetValue(((int)(x + Mathf.Sin(yaw) * far), (int)(z - Mathf.Cos(yaw) * far)), out var cell) || !game.IsPassable(cell) || Mathf.Abs((float)cell.FloorAt(x, z) - ground) > 1.5f)
                 return cell?.Type == CellType.Door && cell.Level == cells[(game.Player.X, game.Player.Y)].Level ? cell : null; // the first thing in the way
@@ -1113,7 +1122,7 @@ public partial class Main : Node3D
             prompt.Show(); // it says so already
         else if (DoorAhead() is { } door)
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
-        else if (maze.Wardrobes.ContainsKey((game.Player.X, game.Player.Y)) && !(learning && lesson > Lesson.Hide)) // that is learnt
+        else if (WardrobeNear() != null && !(learning && lesson > Lesson.Hide)) // that is learnt
             prompt.Show((keys, "Hide in the wardrobe"));
         else if (TableAhead() != null)
             prompt.Show((keys, "Hide under the table"));
@@ -1184,8 +1193,8 @@ public partial class Main : Node3D
     {
         if (!game.PlayerHidden)
         {
-            if (maze.Wardrobes.TryGetValue((game.Player.X, game.Player.Y), out var wardrobe))
-                hideout = (wardrobe.Inside, wardrobe.Front, wardrobe.Yaw, wardrobe.Doors);
+            if (WardrobeNear() is { } wardrobe)
+                hideout = wardrobe;
             else if (TableAhead() is { } table)
                 hideout = table;
             else
@@ -1254,7 +1263,7 @@ public partial class Main : Node3D
         hideTime = -1;
         dip = 0;
         if (climbingIn)
-            game.TryHide();
+            game.TryHide(atHand: plan != null);
     }
 
     /// <summary>

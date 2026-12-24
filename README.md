@@ -32,7 +32,8 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek/`: the game (Godot project)
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
-- `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`
+- `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
+  furniture and plants: `blender --background --python Sculpting/furniture.py`
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -66,7 +67,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - The player is a hooded keeper of the library with a mended porcelain mask and a great book on the back (`PlayerFigure.cs`). It stands in the main
   menu, breathes, shifts its weight and looks around, first with the head, then with the body (`PlayerIdle.cs`); looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
   `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
-  `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
+  `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`. `Sculpting/refine.py` (Blender) then gives them real feathers, hair strand by strand and folds in the cloth.
+- Every room of a ground plan has a theme (`PlanRooms.cs` in the core): reading room, room with a fireplace, archive, winter garden, study, hall of statues. The furniture comes from
+  `Figures/einrichtung.glb` (`Sculpting/furniture.py`, Blender) and wears the surfaces of the walls (`Furnishings.cs`). It never closes a way; the ghost looks over most pieces, unless the player crouches behind them.
 - The mood (`Mood.cs`): cold mist creeps over the floor (`mist.gdshader`, off with the fog), dust hangs in the air and glitters in torch light and moonlight (`dust.gdshader`),
   a weak fire burns redder, halls echo and a wardrobe muffles everything. Close to the ghost it gets cold: the colours leave, and when it has seen you ink runs in from the edges and beats with your heart.
 - The torch has weight: it swings with the steps, comes after when the view turns, and gives way to walls in good time.

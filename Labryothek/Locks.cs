@@ -19,6 +19,7 @@ public partial class Locks : Node3D
     private sealed class Door
     {
         public required Cell Cell;
+        public Block? Block;      // on a ground plan
         public required Node3D Place, Left, Right;
         public Node3D? Key;       // in its lock
         public float Opened = -1; // -1 = closed, 0..1 = swinging, 1 = open
@@ -61,6 +62,28 @@ public partial class Locks : Node3D
                 AddDoor(cell, middle);
         }
     }
+
+    /// <summary>
+    /// On a ground plan. Its doors get cells of their own that are in no map, only to say which key they need.
+    /// </summary>
+    public Locks(GameLogic game, Plan plan)
+    {
+        this.game = game;
+        foreach (var (at, color) in plan.Keys)
+            AddKey(color, new Vector3((float)at.X, 0, (float)at.Z));
+        foreach (var block in plan.Doors)
+        {
+            AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, 0, (float)block.At.Z), Across(block));
+            doors[^1].Block = block;
+        }
+    }
+
+    /// <summary>
+    /// How far something is turned that has its z along the way through.
+    /// </summary>
+    public static float Across(Block block) => Mathf.Atan2((float)block.Way.X, (float)block.Way.Z);
+
+    public Cell DoorOf(Block block) => doors.First(d => d.Block == block).Cell;
 
     /// <summary>
     /// The key was picked up: every key of its colour vanishes.
@@ -159,6 +182,8 @@ public partial class Locks : Node3D
             {
                 busy = null;
                 game.Unlock(door.Cell);
+                if (door.Block != null)
+                    door.Block.Open = true;
                 door.Opened = 0;
                 DoorOpens?.Invoke(door.Place.Position);
             }
@@ -248,11 +273,11 @@ public partial class Locks : Node3D
     /// <summary>
     /// A double door across the passage: a frame and two leaves of heavy planks with iron bands and the sign of its colour.
     /// </summary>
-    private void AddDoor(Cell cell, Vector3 middle)
+    private void AddDoor(Cell cell, Vector3 middle, float? turn = null)
     {
         // Across the way through: a door cell lies in a corridor, with walls on two sides
-        bool alongX = game.Map.Any(c => c.Y == cell.Y && Math.Abs(c.X - cell.X) == 1 && c.Type != CellType.Wall);
-        var place = new Node3D { Position = middle, Rotation = new Vector3(0, alongX ? Mathf.Pi / 2 : 0, 0) }; // local z = through the door
+        bool alongX = turn == null && game.Map.Any(c => c.Y == cell.Y && Math.Abs(c.X - cell.X) == 1 && c.Type != CellType.Wall);
+        var place = new Node3D { Position = middle, Rotation = new Vector3(0, turn ?? (alongX ? Mathf.Pi / 2 : 0), 0) }; // local z = through the door
         AddChild(place);
         if (model)
         {

@@ -99,7 +99,8 @@ public partial class Menu : Control
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
                 Button("Tutorial", () => Learn?.Invoke());
-                Button("Level Builder", () => Build?.Invoke());
+                if (WithBuilder)
+                    Button("Level Builder", () => Build?.Invoke());
                 Button("Settings", () => Open(Page.Settings));
                 Button("Quit", () => Quit?.Invoke());
                 break;
@@ -220,7 +221,9 @@ public partial class Menu : Control
     {
         Text("New game", 64, Wheat);
         bool custom = options["own"] == 1, tower = options["own"] == 2;
-        Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower" }, () => Open(Page.NewGame));
+        var kinds = Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower" }, () => Open(Page.NewGame));
+        if (!WithBuilder)
+            kinds.GetChildren().OfType<Button>().First(b => b.Text == "Custom").Visible = false;
         Gap(6);
         Container cards = custom ? new GridContainer { Columns = 4 } : new HBoxContainer();
         foreach (string gap in new[] { "separation", "h_separation", "v_separation" })
@@ -289,7 +292,7 @@ public partial class Menu : Control
         for (int i = 0; i < Levels.Length && !custom; i++)
         {
             int difficulty = i;
-            var (size, keys) = (Main.PlanSizes[i], tower ? Main.Towers[i].keys : 0);
+            var (size, keys) = (Main.PlanSizes[i], tower ? Main.Towers[i].keys : Main.Difficulties[i].keys);
             Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, Example(i, tower), tower ? $"tower{i}" : $"plan{i}", options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
@@ -363,6 +366,11 @@ public partial class Menu : Control
             return known;
         return examples[(difficulty, tower)] = !tower ? Minimap.Picture(Main.GeneratePlan(difficulty, new Random(difficulty + 5))) : Minimap.Picture(new Labryothek.Core.GameLogic(Main.Generate(difficulty, tower, new Random(difficulty + 5)), furnished: true));
     }
+
+    /// <summary>
+    /// The level builder draws in cells, the mazes have none any more: it stays hidden until it can draw free shapes. Only the checks still use it.
+    /// </summary>
+    public static bool WithBuilder { get; set; }
 
     private const float CardHeight = 374;
     private string listed = ""; // the mazes of the player's own the page shows

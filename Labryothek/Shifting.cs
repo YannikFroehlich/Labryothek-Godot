@@ -37,6 +37,12 @@ public partial class Main
             level.AddChild(bookcases[cell] = built.Block());
             PlaceBookcase(cell);
         }
+        shelvesInPlan.Clear();
+        foreach (var (corridor, block) in plan?.Shelves ?? new())
+        {
+            level.AddChild(shelvesInPlan[corridor] = built.Block());
+            StandShelf(shelvesInPlan[corridor], block);
+        }
         level.AddChild(rumbling = new AudioStreamPlayer3D { Bus = Sounds.Effects, MaxDistance = 16, UnitSize = 4 });
         return built;
     }
@@ -49,12 +55,12 @@ public partial class Main
 
     private void ShiftShelves(float dt)
     {
-        if (shifting == null || options["shift"] == 0)
+        if (shifting == null && plan == null || options["shift"] == 0)
             return;
         nextShift -= dt;
         if (nextShift > 0)
             return;
-        nextShift = ShiftOne() ? shiftPlaces.Next(35, 70) : 1;
+        nextShift = (plan != null ? ShiftInPlan() : ShiftOne()) ? shiftPlaces.Next(35, 70) : 1;
     }
 
     /// <summary>
@@ -77,16 +83,21 @@ public partial class Main
                     PlaceBookcase(cell);
                     game.Ghost?.WayClosed(cell);
                     ShowHint(hintWay != null); // the map knows
-                    rumbling.Position = bookcases[cell].Position + Vector3.Up;
-                    rumbling.Play("shelf_move", (float)GD.RandRange(0.92, 1.06));
-                    shake = Math.Max(shake, 0.35f);
-                    Rumble(0.3f, 1.2f);
-                    if (!shiftTold)
-                        notice.Show("The shelves are moving", "One way has closed, another one is open");
-                    shiftTold = true;
+                    Shifted(bookcases[cell].Position);
                     return true;
                 }
         return false;
+    }
+
+    private void Shifted(Vector3 at)
+    {
+        rumbling.Position = at + Vector3.Up;
+        rumbling.Play("shelf_move", (float)GD.RandRange(0.92, 1.06));
+        shake = Math.Max(shake, 0.35f);
+        Rumble(0.3f, 1.2f);
+        if (!shiftTold)
+            notice.Show("The shelves are moving", "One way has closed, another one is open");
+        shiftTold = true;
     }
 
     /// <summary>

@@ -122,7 +122,11 @@ public partial class MazeMesh
                     Furnish(new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f), piece, parent, (game.TopOf(cell) - cell.Level) * Height,
                         large: Enumerable.Range(0, 25).All(i => game.HallCells.ContainsKey((cell.X - 2 + i % 5, cell.Y - 2 + i / 5)) && cells[(cell.X - 2 + i % 5, cell.Y - 2 + i / 5)].Level == cell.Level));
                 if (game.HidingSpots.ContainsKey((cell.X, cell.Y)))
-                    Wardrobe(cell, parent);
+                {
+                    var (sideX, sideZ) = game.HidingSpots[(cell.X, cell.Y)];
+                    var outwards = new Vector3(-sideX, 0, -sideZ);
+                    Wardrobe((cell.X, cell.Y), new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f) - outwards * (0.45f + SetIn), outwards, parent);
+                }
                 else if (!model && cell.Stairs == null)
                     Corners(cell);
             }
@@ -685,15 +689,7 @@ public partial class MazeMesh
                 Table(at);
                 if (model)
                     break;
-                // Above it hangs an iron ring with candles
-                float ring = large ? 0.8f : 0.3f, hangs = large ? 2.1f : 1.75f;
-                int candles = large ? 14 : 6;
-                Put(new TorusMesh { InnerRadius = ring - 0.012f, OuterRadius = ring + 0.012f, Rings = 48, RingSegments = 8, Material = Iron }, Vector3.Up * hangs);
-                foreach (float turn in new[] { 0, Mathf.Pi / 2 })
-                    Put(new BoxMesh { Size = new Vector3(2 * ring, 0.012f, 0.016f), Material = Iron }, Vector3.Up * hangs).Rotation = new Vector3(0, turn, 0);
-                Put(new CylinderMesh { TopRadius = 0.006f, BottomRadius = 0.006f, Height = roof - hangs, RadialSegments = 6, Material = Iron }, Vector3.Up * (roof + hangs) / 2);
-                Decor.Candles(Enumerable.Range(0, candles).Where(_ => random.Next(6) > 0).Select(i => Mathf.Tau * i / candles + 0.4f)
-                    .Select(a => (middle + new Vector3(ring * Mathf.Cos(a), hangs + 0.012f, ring * Mathf.Sin(a)), Between(0.05f, 0.11f))).ToList(), middle + Vector3.Up * (hangs + 0.2f), large ? 4.2f : 2.4f);
+                Ring(middle, large ? 0.8f : 0.3f, large ? 2.1f : 1.75f, roof, parent);
                 break;
 
             case Furniture.Altar:
@@ -853,15 +849,13 @@ public partial class MazeMesh
     /// A wardrobe on one side of its cell, half set into the wall, so there is room to walk past. The louvres are real slats: from
     /// the inside you look out between them.
     /// </summary>
-    private void Wardrobe(Cell cell, Node3D parent)
+    /// <param name="key">Its name in <see cref="Wardrobes"/>.</param>
+    /// <param name="back">The middle of its back, on the floor.</param>
+    private void Wardrobe((int, int) key, Vector3 back, Vector3 outwards, Node3D parent)
     {
-        var (sideX, sideZ) = game.HidingSpots[(cell.X, cell.Y)];
-        var (dx, dz) = (-sideX, -sideZ);
-        var outwards = new Vector3(dx, 0, dz);
         var right = Vector3.Up.Cross(outwards);
-        var middle = new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f);
         // Local: x across, z from the back (0) to the doors
-        var at = new Transform3D(new Basis(right, Vector3.Up * (model ? 0.5f : 1), outwards), middle - outwards * (0.45f + SetIn));
+        var at = new Transform3D(new Basis(right, Vector3.Up * (model ? 0.5f : 1), outwards), back);
         const float w = WardrobeWidth / 2, d = WardrobeDepth, h = WardrobeHeight, t = 0.025f;
         const float shade = 0.75f;
 
@@ -909,7 +903,7 @@ public partial class MazeMesh
 
         Vector3 one = at * new Vector3(-w, 0, 0), other = at * new Vector3(w, 0, d);
         var area = new Rect2(one.X, one.Z, 0, 0).Expand(new Vector2(other.X, other.Z));
-        Wardrobes[(cell.X, cell.Y)] = (area, at * new Vector3(0, 0, d * 0.4f), at * new Vector3(0, 0, d + 0.33f), Mathf.Atan2(dx, -dz),
+        Wardrobes[key] = (area, at * new Vector3(0, 0, d * 0.4f), at * new Vector3(0, 0, d + 0.33f), Mathf.Atan2(outwards.X, -outwards.Z),
             new WardrobeDoors { Left = leaves[0], Right = leaves[1] });
     }
 

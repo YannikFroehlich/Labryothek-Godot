@@ -64,7 +64,7 @@ namespace Labryothek.Core
     /// The ground plan of a library that is not made of cells: rooms and corridors of any shape. What one can walk on is the inside of all of
     /// them together; its edge, cut into straight pieces, is where the walls stand. One unit is as wide as a narrow corridor.
     /// </summary>
-    public sealed class Plan
+    public sealed partial class Plan
     {
         public const double Step = 0.125; // of the grid the distances are kept in
 
@@ -108,9 +108,28 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// How far a place is from the nearest wall; negative where one can walk. Beyond one unit not exact.
+        /// How far a place is from the nearest wall or thing that blocks the way; negative where one can walk. Beyond one unit not exact.
         /// </summary>
-        public double Distance(double x, double z)
+        /// <param name="through">What does not count: doors one has the key for, or all of them for a ghost.</param>
+        public double Distance(double x, double z, Func<Block, bool>? through = null)
+        {
+            double away = Bare(x, z);
+            if (away > 0)
+                return away;
+            foreach (var blocks in new IReadOnlyCollection<Block>[] { Doors, Wardrobes, Shelves.Values })
+                foreach (var block in blocks)
+                    if (Math.Abs(block.At.X - x) < 3 && Math.Abs(block.At.Z - z) < 3 && through?.Invoke(block) != true)
+                        away = Math.Max(away, -block.Distance(new(x, z)));
+            foreach (var block in ThingsNear(x, z))
+                if (through?.Invoke(block) != true)
+                    away = Math.Max(away, -block.Distance(new(x, z)));
+            return away;
+        }
+
+        /// <summary>
+        /// The same with nothing but the walls.
+        /// </summary>
+        public double Bare(double x, double z)
         {
             double column = Math.Clamp(x / Step, 0, columns - 1.001), row = Math.Clamp(z / Step, 0, rows - 1.001);
             int c = (int)column, r = (int)row;
@@ -122,13 +141,14 @@ namespace Labryothek.Core
         /// <summary>
         /// Whether nothing stands between two places.
         /// </summary>
-        public bool Clear(Spot from, Spot to)
+        /// <param name="low">Low furniture is in the way, too: somebody ducks.</param>
+        public bool Clear(Spot from, Spot to, bool low = false)
         {
             double far = (to - from).Length;
             for (double gone = 0; gone < far;)
             {
                 var at = from + (to - from) * (gone / far);
-                double room = -Distance(at.X, at.Z);
+                double room = -Distance(at.X, at.Z, low ? null : b => b.Low);
                 if (room < 0)
                     return false;
                 gone += Math.Max(0.06, Math.Min(room, 1) * 0.9);
@@ -139,55 +159,60 @@ namespace Labryothek.Core
         /// <summary>
         /// The shortest way from one place to another for somebody with shoulders, rather in the middle of a corridor than along its walls.
         /// </summary>
-        /// <returns>A place every quarter of a unit; empty if there is no way.</returns>
-        public List<Spot> Way(Spot from, Spot to)
+        /// <param name="through">As in <see cref="Distance"/>.</param>
+        /// <param name="most">Do not look any farther than this.</param>
+        /// <returns>A place every fifth of a unit; empty if there is no way.</returns>
+        public List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through = null, double most = double.MaxValue)
         {
-            const double mesh = 0.25, shoulders = 0.31;
+            const double mesh = 0.2, shoulders = 0.29;
             int wide = (int)(Wide / mesh) + 1, deep = (int)(Deep / mesh) + 1;
-            Spot Place(int node) => new(node % wide * mesh, node / wide * mesh);
-            bool Free(int node) => Place(node) is var at && Distance(at.X, at.Z) < -shoulders;
+            Spot At(int node) => new(node % wide * mesh, node / wide * mesh);
+            var room = new double[wide * deep]; // around each node; 0 = not looked at yet
+            double Room(int node) => room[node] != 0 ? room[node] : room[node] = At(node) is var at ? -Distance(at.X, at.Z, through) - 1e-9 : 0;
             int Nearest(Spot at)
             {
                 var (column, row) = ((int)Math.Round(at.X / mesh), (int)Math.Round(at.Z / mesh));
-                return (from c in Enumerable.Range(column - 3, 7) from r in Enumerable.Range(row - 3, 7) where c >= 0 && r >= 0 && c < wide && r < deep
-                        let node = r * wide + c where Free(node) orderby (Place(node) - at).Length select node).DefaultIfEmpty(-1).First();
+                return (from c in Enumerable.Range(column - 4, 9) from r in Enumerable.Range(row - 4, 9) where c >= 0 && r >= 0 && c < wide && r < deep
+                        let node = r * wide + c where Room(node) > shoulders orderby (At(node) - at).Length select node).DefaultIfEmpty(-1).First();
             }
             int start = Nearest(from), end = Nearest(to);
             if (start < 0 || end < 0)
                 return new();
-            var before = new Dictionary<int, int> { [start] = start };
-            var far = new Dictionary<int, double> { [start] = 0 };
+            var before = new int[wide * deep];
+            var far = new double[wide * deep];
+            Array.Fill(before, -1);
+            before[start] = start;
             var queue = new PriorityQueue<int, double>();
             queue.Enqueue(start, 0);
-            var done = new HashSet<int>();
+            var done = new bool[wide * deep];
             while (queue.TryDequeue(out int node, out _) && node != end)
             {
-                if (!done.Add(node))
+                if (done[node])
                     continue;
+                done[node] = true;
                 for (int c = -1; c <= 1; c++)
                     for (int r = -1; r <= 1; r++)
                     {
                         int next = node + r * wide + c;
-                        if (next == node || next < 0 || next >= wide * deep || !Free(next))
+                        if (next == node || next < 0 || next >= wide * deep || Room(next) <= shoulders)
                             continue;
-                        var at = Place(next);
-                        double way = far[node] + (at - Place(node)).Length * (1 + Math.Max(0, 0.6 + Distance(at.X, at.Z)));
-                        if (far.TryGetValue(next, out double known) && known <= way)
+                        double way = far[node] + (c != 0 && r != 0 ? 1.41421 : 1) * mesh * (1 + Math.Max(0, 0.6 - Room(next))), left = (At(next) - At(end)).Length;
+                        if (before[next] >= 0 && far[next] <= way || way + left > most)
                             continue;
                         (far[next], before[next]) = (way, node);
-                        queue.Enqueue(next, way + (at - Place(end)).Length);
+                        queue.Enqueue(next, way + left);
                     }
             }
-            if (!before.ContainsKey(end))
+            if (before[end] < 0)
                 return new();
-            var line = new List<Spot> { to };
+            var line = new List<Spot> { Distance(to.X, to.Z, through) < -0.2 ? to : At(end) }; // furniture may stand where one wants to go
             for (int node = end; node != start; node = before[node])
-                line.Add(Place(node));
+                line.Add(At(node));
             line.Add(from);
             line.Reverse();
             for (int round = 0; round < 3; round++) // no zigzag
                 for (int i = 1; i + 1 < line.Count; i++)
-                    if ((line[i - 1] + line[i] * 2 + line[i + 1]) * 0.25 is var soft && Distance(soft.X, soft.Z) < -shoulders)
+                    if ((line[i - 1] + line[i] * 2 + line[i + 1]) * 0.25 is var soft && Distance(soft.X, soft.Z, through) < -shoulders)
                         line[i] = soft;
             return line;
         }

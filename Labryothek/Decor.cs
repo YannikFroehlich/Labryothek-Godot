@@ -43,6 +43,8 @@ public partial class Decor : Node3D
 
     public bool RoomForCandles(Vector3 at) => candles.All(c => c.light.Position.DistanceTo(at) > CandleSpace);
 
+    public bool LightNear(Vector3 at, float near) => candles.Any(c => new Vector2(c.light.Position.X - at.X, c.light.Position.Z - at.Z).Length() < near);
+
     public bool LightIn(int x, int y) => candles.Any(c => ((int)c.light.Position.X, (int)c.light.Position.Z) == (x, y));
 
     /// <param name="spots">Foot of each candle and its height.</param>
@@ -78,6 +80,25 @@ public partial class Decor : Node3D
         var fire = new MeshInstance3D { Mesh = blaze, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(fire);
         Light(light, reach, new() { fire });
+    }
+
+    /// <summary>
+    /// Flames on candles that are there already.
+    /// </summary>
+    public void Lit(IEnumerable<Vector3> wicks, Vector3 light, float reach) => Burn(wicks, flame, light, reach);
+
+    private readonly QuadMesh hearth = new() { Size = new Vector2(0.26f, 0.32f), CenterOffset = new Vector3(0, 0.14f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
+
+    /// <summary>
+    /// The fire in a fireplace.
+    /// </summary>
+    public void Hearth(IEnumerable<Vector3> logs, Vector3 light, float reach) => Burn(logs, hearth, light, reach);
+
+    private void Burn(IEnumerable<Vector3> places, Mesh mesh, Vector3 light, float reach)
+    {
+        var flames = places.Select(at => new MeshInstance3D { Mesh = mesh, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = Seen + 9 }).ToList();
+        flames.ForEach(f => AddChild(f));
+        Light(light, reach, flames);
     }
 
     private void Light(Vector3 light, float reach, List<MeshInstance3D> flames)

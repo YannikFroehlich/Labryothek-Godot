@@ -23,14 +23,15 @@ namespace Labryothek.Core
 
         /// <param name="size">Of each side; 24 is small, 48 large.</param>
         /// <param name="style">One of <see cref="Styles"/>; null = any.</param>
-        public static Plan Generate(double size, Random random, string? style = null)
+        /// <param name="keys">And doors; up to three.</param>
+        public static Plan Generate(double size, Random random, string? style = null, int keys = 0)
         {
             for (int tries = 0; ; tries++)
             {
                 string chosen = style ?? Styles[random.Next(Styles.Length)];
                 var plan = new PlanGenerator(size, random).Create(chosen);
                 // Seldom a plan falls apart and only a corner of it is left
-                if (plan.Rooms.Count >= 3 && plan.Corridors.Count >= size * size / 45 || tries > 20)
+                if (plan.Rooms.Count >= 3 && plan.Corridors.Count >= size * size / 45 && plan.Furnish(keys, random) || tries > 40)
                     return plan;
             }
         }
@@ -323,7 +324,7 @@ namespace Labryothek.Core
             }
             foreach (double narrow in new[] { 1, 0.75 })
                 foreach (var one in tries)
-                    if (Dig(from, to, one, Math.Max(0.52, half * narrow)))
+                    if (Dig(from, to, one, Math.Max(0.56, half * narrow)))
                         return true;
             return false;
         }
@@ -383,7 +384,7 @@ namespace Labryothek.Core
 
         // ---- The maze ----
 
-        private double AnyWidth() => random.Next(100) switch { < 45 => Any(0.52, 0.62), < 85 => Any(0.65, 0.85), _ => Any(0.95, 1.2) };
+        private double AnyWidth() => random.Next(100) switch { < 45 => Any(0.56, 0.66), < 85 => Any(0.65, 0.85), _ => Any(0.95, 1.2) };
 
         /// <summary>
         /// Joins everything to one maze, mostly with a single way between two places, and a few more so there are loops.

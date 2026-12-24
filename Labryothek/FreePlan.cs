@@ -16,9 +16,9 @@ public partial class Main
 
     public static readonly int[] PlanSizes = { 26, 36, 46 }; // easy, medium, hard
 
-    public static Plan GeneratePlan(int difficulty, Random random) => PlanGenerator.Generate(PlanSizes[difficulty], random, Argument("plan") is { } style && PlanGenerator.Styles.Contains(style) ? style : null);
+    public static Plan GeneratePlan(int difficulty, Random random) => PlanGenerator.Generate(PlanSizes[difficulty], random, Argument("plan") is { } style && PlanGenerator.Styles.Contains(style) ? style : null, Difficulties[difficulty].keys);
 
-    // ponytail: no doors, keys, wardrobes and ghost yet (LABGODOT-42)
+    // Doors, keys and wardrobes are not in there: they belong to the plan
     private static List<Cell> CellsOf(Plan plan)
     {
         var map = new List<Cell>();
@@ -85,9 +85,81 @@ public partial class Main
         else if (next >= 0 && planWay[next].DistanceTo(here) < 0.9f)
             planWay.RemoveRange(0, next); // still on it
         else
-            planWay = plan!.Way(new(x, z), plan.Goal).Select(s => new Vector2((float)s.X, (float)s.Z)).ToList();
+            planWay = plan!.WayOn(new(x, z), game.HasKey).Select(s => new Vector2((float)s.X, (float)s.Z)).ToList();
         hint.Lay(planWay);
-        minimap.Paint(plan!, planWay);
+        minimap.Paint(plan!, planWay, game.HasKey);
+    }
+
+    private Block? DoorBlockAhead()
+    {
+        foreach (float far in new[] { 0.35f, 0.5f, 0.8f, 1.1f, 1.3f })
+        {
+            var at = new Spot(x + Mathf.Sin(yaw) * far, z - Mathf.Cos(yaw) * far);
+            if (plan!.Distance(at.X, at.Z) > 0)
+                return plan.Doors.FirstOrDefault(d => !d.Open && d.Distance(at) < 0.06); // the first thing in the way
+        }
+        return null;
+    }
+
+    private (Vector3 Inside, Vector3 Front, float Yaw, MazeMesh.WardrobeDoors? Doors)? WardrobeNear()
+    {
+        if (plan == null)
+            return maze.Wardrobes.TryGetValue((game.Player.X, game.Player.Y), out var here) ? (here.Inside, here.Front, here.Yaw, here.Doors) : null;
+        foreach (var one in maze.Wardrobes.Values)
+            if (new Vector2(one.Front.X - x, one.Front.Z - z).Length() < 0.75f)
+                return (one.Inside, one.Front, one.Yaw, one.Doors);
+        return null;
+    }
+
+    private void PickUpInPlan()
+    {
+        foreach (var (at, color) in plan!.Keys)
+            if (!game.HasKey(color) && new Vector2((float)at.X - x, (float)at.Z - z).Length() < 0.6f)
+                game.TakeKey(color);
+    }
+
+    // ---- Bookcases that move ----
+
+    private readonly Dictionary<int, Node3D> shelvesInPlan = new(); // by the corridor they close
+
+    private static void StandShelf(Node3D shelf, Block block) => shelf.Transform = new Transform3D(new Basis(Vector3.Up, Locks.Across(block)).ScaledLocal(new Vector3((float)block.Wide * 2, 1, 1)), new Vector3((float)block.At.X, 0, (float)block.At.Z));
+
+    /// <summary>
+    /// As <see cref="ShiftOne"/>, across corridors of any shape.
+    /// </summary>
+    private bool ShiftInPlan()
+    {
+        if (game.Ghost?.Mood is GhostMood.Hunting or GhostMood.Searching)
+            return false;
+        bool Hidden(Block block)
+        {
+            var away = new Vector2((float)block.At.X - x, (float)block.At.Z - z);
+            if (away.Length() < ShiftNear || game.Ghost is { } ghost && ((ghost.HomeSpot - block.At).Length < 1 || block.Distance(new(ghost.X, ghost.Z)) < 1.2))
+                return false;
+            if (away.Normalized().Dot(new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw))) < -0.1f) // behind the player
+                return true;
+            Spot way = block.Way, aside = new(-way.Z, way.X), eye = new(Head.X, Head.Y);
+            return !new[] { -0.65, 0.65 }.Any(a => new[] { -0.6, 0, 0.6 }.Any(b => plan!.Clear(eye, block.At + way * a + aside * (b * block.Wide))));
+        }
+        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, 0, (float)block.At.Z), 0.95f) && lighters.All(l => block.Distance(new(l.Position.X, l.Position.Z)) > 0.1);
+
+        var from = plan!.Shelves.Where(s => Hidden(s.Value)).OrderBy(_ => shiftPlaces.Next()).Select(s => s.Key).FirstOrDefault(-1);
+        if (from < 0)
+            return false;
+        var near = Enumerable.Range(0, plan.Corridors.Count).Where(c => plan.Across(c) is { } block && new Vector2((float)block.At.X - x, (float)block.At.Z - z).Length() < ShiftFar && Hidden(block) && Empty(block));
+        foreach (int to in near.OrderBy(_ => shiftPlaces.Next()).Take(6).ToList())
+            if (plan.MoveShelf(from, to))
+            {
+                shelvesInPlan.Remove(from, out var shelf);
+                StandShelf(shelvesInPlan[to] = shelf!, plan.Shelves[to]);
+                game.Ghost?.WayClosed(plan.Shelves[to].At);
+                planWay.Clear();
+                ShowHint(hintWay != null);
+                Shifted(shelf!.Position);
+                shiftsSeen++;
+                return true;
+            }
+        return false;
     }
 
     private void LayInPlan(Node3D lighter)
@@ -104,12 +176,48 @@ public partial class Main
     // ---- The check: walks to the goal and takes pictures on the way ----
 
     private float walkedPlan;
-    private int planShots;
+    private int planShots, doorsShot, shiftsSeen;
+    private bool hid, hidBefore;
     private readonly HashSet<Room> seenRooms = new();
+
+    /// <summary>
+    /// With "--rooms=1": a picture of every room from its edge, then the end.
+    /// </summary>
+    private void TourRooms()
+    {
+        var rooms = plan!.Rooms.Where(r => plan.Themes.ContainsKey(r)).ToList();
+        game.Ghost = null;
+        figure!.Visible = false;
+        notice.Stop();
+        if (shotAgo == 40 && planShots > 0) // the eyes got used to it
+        {
+            _ = Shot($"room{planShots:00}_{plan.Themes[rooms[planShots - 1]]}");
+            shotAgo = 41;
+        }
+        if (shotAgo < 45)
+            return;
+        if (planShots == rooms.Count)
+        {
+            GetTree().CreateTimer(0.3).Timeout += () => GetTree().Quit();
+            return;
+        }
+        var room = rooms[planShots++];
+        var middle = new Vector2((float)room.Middle.X, (float)room.Middle.Z);
+        var from = Enumerable.Range(0, 32).SelectMany(i => Enumerable.Range(0, 12).Select(far => middle + Vector2.Up.Rotated(i * Mathf.Tau / 32) * (0.8f + 0.3f * far)))
+            .Where(p => room.Distance(new(p.X, p.Y)) < 0.1 && plan.Distance(p.X, p.Y) < -0.42 && plan.Clear(new(p.X, p.Y), room.Middle)).DefaultIfEmpty(middle).MaxBy(p => p.DistanceTo(middle));
+        (x, z, pitch) = (from.X, from.Y, -0.08f);
+        yaw = Mathf.Atan2(middle.X - x, z - middle.Y);
+        shotAgo = 0;
+    }
 
     private void WalkPlan(float dt, double delta)
     {
         shotAgo++;
+        if (Argument("rooms") != null)
+        {
+            TourRooms();
+            return;
+        }
         if (planShots == 0)
         {
             Engine.TimeScale = 3;
@@ -126,11 +234,47 @@ public partial class Main
                     var line = plan!.Corridors[random.Next(plan.Corridors.Count)].Line;
                     (x, z) = ((float)line[line.Count / 2].X, (float)line[line.Count / 2].Z);
                 }
+                if (plan!.Distance(x, z) > -PlayerRadius + 0.02) // where a bookcase stands
+                    continue;
                 Slide(Vector2.Up.Rotated(i / 40 * 2.4f) * 0.2f);
                 Expect(plan!.Distance(x, z) < -PlayerRadius + 0.02, $"in the wall at {x:0.0} {z:0.0}");
             }
             (x, z) = (homeX, homeZ);
+            locks.DoorOpens += _ => doorsOpened++;
+            // Into the first wardrobe
+            var wardrobe = maze.Wardrobes.Values.First();
+            (x, z, yaw) = (wardrobe.Front.X, wardrobe.Front.Z, wardrobe.Yaw + Mathf.Pi);
+            _ = Shot("wardrobe");
+            ToggleHide();
+            Expect(hideTime >= 0, "no wardrobe at hand");
+            return;
         }
+        if (game.PlayerHidden)
+        {
+            _ = Shot("inside");
+            hid = true;
+            ToggleHide();
+            return;
+        }
+        if (hid && !hidBefore)
+        {
+            hidBefore = true;
+            Expect(plan!.Distance(x, z) < -PlayerRadius + 0.02, "steps out of the wardrobe into a wall");
+            PutPlayerAtStart();
+        }
+        if (caught >= 3 && game.Ghost != null) // it goes on alone, to see that the goal can be reached
+        {
+            game.Ghost = null;
+            figure!.Visible = false;
+        }
+        if (game.Ghost is { } ghost && !ghostShot && ghost.Sees(x, z, false) && new Vector2((float)ghost.X - x, (float)ghost.Z - z).Length() is > 1 and < 4)
+        {
+            ghostShot = true;
+            yaw = Mathf.Atan2((float)ghost.X - x, z - (float)ghost.Z);
+            _ = Shot("ghost");
+            return;
+        }
+        nextShift = Math.Min(nextShift, 3);
         if (time > 240)
         {
             GD.Print($"stuck at {x} {z}");
@@ -155,6 +299,14 @@ public partial class Main
             return;
         var ahead = planWay[Math.Min(2, planWay.Count - 1)];
         yaw = Mathf.LerpAngle(yaw, Mathf.Atan2(ahead.X - x, z - ahead.Y), Math.Min(1, 12 * dt));
+        if (DoorAhead() is { } door)
+        {
+            if (doorsShot++ == 0)
+                _ = Shot("door");
+            Expect(game.HasKey(door.KeyColor), "the way leads to a door without its key");
+            Interact();
+            return;
+        }
         var before = new Vector2(x, z);
         Move(1, 0, true, dt);
         walkedPlan += before.DistanceTo(new Vector2(x, z));
@@ -163,8 +315,10 @@ public partial class Main
     private void FinishPlan(bool reached)
     {
         Expect(reached, "goal not reached");
+        Expect(doorsOpened == plan!.Doors.Count(d => d.Open) && plan.Keys.Count == Difficulties[(int)options["difficulty"]].keys, "keys and doors");
+        Expect(hid, "not hidden");
         var times = checkTimes.Order().ToList();
-        GD.Print($"PLAN {plan!.Style} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed.Take(3)))}, {time:0} s, frame {times.Average():0.0} ms, worst percent {times[times.Count * 99 / 100]:0.0} ms, {buildTime} ms to build");
+        GD.Print($"PLAN {plan!.Style} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed.Take(3)))}, {time:0} s, {doorsOpened} of {plan.Doors.Count} doors, caught {caught}, ghost seen {ghostShot}, {shiftsSeen} shifts, frame {times.Average():0.0} ms, worst percent {times[times.Count * 99 / 100]:0.0} ms, {buildTime} ms to build");
         GetTree().Quit(failed.Count == 0 ? 0 : 1);
     }
 
