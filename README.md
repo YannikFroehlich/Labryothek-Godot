@@ -23,6 +23,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 
 ## Credits
 
+- Godot logo (`Pictures/godot.svg`): © Andrea Calabró, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Key in the lock: [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin (BigSoundBank), CC0.
 - Footsteps: three recordings from the first version of the game; their author is not known any more. If they are yours, please open an issue.
 
@@ -41,6 +42,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   a plank ceiling on beams, wardrobes with louvred doors. Wood and stone are noise textures, so there are no picture files for them.
 - `Decor.cs`: flickering candles on shelves and in corners (they nearly go out beside the ghost), cobwebs (`cobweb.gdshader`) under the ceiling,
   across corridors and in shelves, and books that fall out of the shelves by themselves, more often when the ghost is near. The ghost does not hear them.
+- `Intro.cs`: the logos when the game starts (Godot, YF Apps, Labryothek); the first maze is made behind them. The logo of YF Apps is `Sculpting/yf-apps-logo.svg`.
 - `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then it is really dark: candles, moonlight and a faint glow are all that is left. In the dark the ghost sees the player
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
   (one per 40 cells, they twinkle: `glint.gdshader`) lie in gaps between the books; F takes one and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,

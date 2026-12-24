@@ -903,7 +903,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -939,6 +939,26 @@ public partial class Main
             Expect(round == "first" || frames.Max() < 150, $"no still picture while it loads again: {frames.Max():0} ms");
             slowPieces.Clear();
         }
+    }
+
+    /// <summary>
+    /// The logos go on by themselves, and the last one waits for the maze.
+    /// </summary>
+    private async Task CheckIntro()
+    {
+        var line = new Vector2[] { new(0, 0), new(10, 0), new(10, 30) };
+        Expect(Intro.Part(line, 0).Length == 0 && Intro.Part(line, 0.5f)[^1].IsEqualApprox(new(10, 10)) && Intro.Part(line, 1)[^1].IsEqualApprox(line[2]), "a stroke is drawn as far as asked");
+        foreach (string name in new[] { "godot", "yf", "yf_dot", "title", "title_glow" })
+        {
+            await Wait(name == "godot" ? 0.8f : 1.4f);
+            await Shot($"intro_{name}");
+        }
+        making = Enumerable.Repeat(0, int.MaxValue).GetEnumerator(); // as if it took very long
+        await Wait(5);
+        Expect(IsInstanceValid(intro) && intro!.Modulate.A == 1, "the title waits for the maze");
+        making = null;
+        await Wait(1.5f);
+        Expect(!IsInstanceValid(intro), "then it goes");
     }
 
     /// <summary>

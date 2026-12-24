@@ -69,6 +69,7 @@ public partial class Main : Node3D
     private float wonTime = -1; // seconds since the player reached the goal; -1 = not yet
     private const float WinSeconds = 1.9f;
     private readonly Minimap minimap = new();
+    private Intro? intro;
     private HintPath hint = null!;
     private List<Cell>? hintWay; // null = the hint is off
 
@@ -294,6 +295,8 @@ public partial class Main : Node3D
         AddChild(loadingLayer);
         loadingLayer.AddChild(loading);
         loading.Theme = menu.Theme;
+        if (checkFolder == null || Argument("only") == "intro")
+            loadingLayer.AddChild(intro = new Intro(() => Loading, menu.Theme));
         editor.VisibilityChanged += () =>
         {
             if (editor.Visible)

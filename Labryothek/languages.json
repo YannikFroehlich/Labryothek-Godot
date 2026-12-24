@@ -1,4 +1,6 @@
 {
+  "Made with": ["Entwickelt mit", "Hecho con", "Créé avec", "Feito com", "Сделано на", "制作引擎"],
+  "presents": ["präsentiert", "presenta", "présente", "apresenta", "представляет", "出品"],
 "#codes": ["de", "es", "fr", "pt_BR", "ru", "zh_CN"],
 "#names": ["Deutsch", "Español", "Français", "Português", "Русский", "简体中文"],
 
