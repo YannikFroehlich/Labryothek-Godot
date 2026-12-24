@@ -435,10 +435,44 @@ def writing():
     write("logo_writing", [hall(x, 0.2, 1.4, 3 * ear) for ear, x in enumerate(sides)], -18)
 
 
+def thread():
+    """The logo of the game: walls push up out of the ground (0.1 to 1.4), a burning thread runs through them (1.3 to 2.6) and lights the goal.
+    The times are those of Intro.cs. The music begins at the same moment, in D minor like this."""
+    random.seed(31)
+    left, right = silence(5), silence(5)
+    ground = silence(5)
+    for k in range(10): # one letter after the other, stone on stone
+        rustle(ground, 0.1 + 0.08 * k, 0.5, 150 + 12 * k, 1.2, 0.5, 1.4)
+        ring(ground, 0.62 + 0.08 * k, ((62 + 3 * k, 0.16, 16), (143 + 5 * k, 0.07, 26)), 1, 0.004)
+    low = band = 0.0
+    start, long = 1.3, 1.3
+    for i in range(int(long * RATE)):
+        t = i / (long * RATE)
+        way, speed = t * t * (3 - 2 * t), 4 * t * (1 - t)
+        f = 2 * math.sin(math.pi * (1500 + 2600 * speed) / RATE)
+        low += f * band
+        band += f * (random.uniform(-1, 1) - low - 0.8 * band)
+        s = 0.34 * band * (0.15 + speed) * min(1, t * 20) * (0.75 + 0.25 * math.sin(TAU * 31 * t * long)) # like a fuse
+        s += 0.09 * speed * math.sin(TAU * (220 * t * long + 170 * way * t * long)) # and a tone that climbs with it
+        j = int(start * RATE) + i
+        left[j] += s * math.sqrt(1 - way * 0.85)
+        right[j] += s * math.sqrt(0.15 + way * 0.85)
+    for _ in range(26): # crackling, most of it where it is fastest
+        t = random.triangular(0, 1)
+        rustle(left if random.random() > t else right, start + t * long, 0.012, random.uniform(2200, 5200), 1.6, random.uniform(0.3, 0.8))
+    # The goal: a flame takes hold, a deep blow, and bells
+    rustle(ground, 2.58, 0.8, 300, 0.6, 0.45, 2.6)
+    rustle(ground, 2.58, 0.5, 1300, 0.7, 0.3, 2.4)
+    ring(ground, 2.6, ((36.7, 0.28, 2), (73.4, 0.24, 2.2), (110, 0.12, 2.6)), 1, 0.008)
+    for k, f in enumerate((587.3, 880, 1174.7, 1396.9)):
+        bells(left if k % 2 else right, 2.6 + 0.035 * k, f, 0.13, 2.2)
+    write("logo_thread", [hall([a + 0.7 * b for a, b in zip(x, ground)], 0.4, 2, 3 * ear) for ear, x in enumerate((left, right))], -18)
+
+
 def run(make):
     make()
 
 
 if __name__ == "__main__":
     with Pool(6) as pool:
-        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, writing), 1)
+        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, writing, thread), 1)
