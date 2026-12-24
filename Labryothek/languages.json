@@ -4,6 +4,7 @@
 
 "Language": ["Sprache (Language)", "Idioma (Language)", "Langue (Language)", "Idioma (Language)", "Язык (Language)", "语言 (Language)"],
 
+"The library rearranges itself": ["Die Bibliothek ordnet sich neu", "La biblioteca se reordena", "La bibliothèque se réorganise", "A biblioteca se reorganiza", "Библиотека перестраивается", "图书馆正在重新排列"],
 "Find the golden book in the dark maze": ["Finde das goldene Buch im dunklen Labyrinth", "Encuentra el libro dorado en el laberinto oscuro", "Trouvez le livre d'or dans le labyrinthe obscur", "Encontre o livro dourado no labirinto escuro", "Найди золотую книгу в тёмном лабиринте", "在黑暗的迷宫中找到金色之书"],
 "First time here?": ["Zum ersten Mal hier?", "¿Es tu primera vez aquí?", "Première visite ?", "Primeira vez aqui?", "Впервые здесь?", "第一次来这里？"],
 "Play the tutorial": ["Tutorial spielen", "Jugar el tutorial", "Jouer le tutoriel", "Jogar o tutorial", "Пройти обучение", "开始教程"],

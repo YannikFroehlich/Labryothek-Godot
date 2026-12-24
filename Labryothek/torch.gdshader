@@ -1,35 +1,34 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, cull_disabled;
-// The fire of the torch: upright, turned to the viewer, torn by noise that rushes upwards.
+render_mode unshaded, blend_premul_alpha, depth_draw_never, depth_test_disabled, shadows_disabled, cull_front, fog_disabled;
+// Its far sides are drawn, so it is still there when the eyes are inside the box; what stands before it is asked for instead.
+// A fire that stands upright in a box, however the box is turned. The box is 1 high for a full fire and only says where to look for it.
 
-uniform float power = 1.0; // goes down with the light
-uniform float lean = 0.0;  // blown aside when the torch moves
+#include "fire.gdshaderinc"
+
+instance uniform float power = 1.0; // goes down with the light
+instance uniform float own = 0.0;
+uniform sampler2D depth : hint_depth_texture, repeat_disable, filter_nearest;
+uniform vec3 trail[5];              // blown aside, in heights of the fire
+varying vec3 at;
+varying flat float size;
 
 void vertex() {
-	vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
-	VERTEX.y *= mix(0.35, 1.0, power);
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(right, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(cross(right, vec3(0.0, 1.0, 0.0)), 0.0), MODEL_MATRIX[3]);
-}
-
-float hash(vec2 p) {
-	vec3 q = fract(vec3(p.xyx) * 0.1031);
-	q += dot(q, q.yzx + 33.33);
-	return fract((q.x + q.y) * q.z);
-}
-
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+	VERTEX.y += 0.5; // from its foot up
+	at = VERTEX;
+	size = length(MODEL_MATRIX[1].xyz);
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(size, 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, size, 0.0), MODEL_MATRIX[3]);
 }
 
 void fragment() {
-	float t = mod(TIME, 200.0), y = 1.0 - UV.y, x = (UV.x - 0.5) * 2.0 - lean * y * y;
-	float slow = noise(vec2(x * 1.6, y * 2.4 - t * 2.6)) - 0.5, quick = noise(vec2(x * 5.0 + 7.0, y * 5.0 - t * 5.5)) - 0.5;
-	x += slow * 1.1 * y + quick * 0.25 * y;
-	float wide = 0.62 * sqrt(clamp(y * 4.0, 0.0, 1.0)) * pow(clamp(1.0 - y, 0.0, 1.0), 0.75) + 0.001;
-	float heat = (1.0 - smoothstep(0.1, 1.0, abs(x) / wide)) * (1.35 - y) + quick * 0.7 * y;
-	heat = clamp(heat * smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.75, 1.0, y)), 0.0, 1.0);
-	ALBEDO = mix(vec3(0.7, 0.05, 0.0), mix(vec3(1.0, 0.27, 0.02), vec3(1.0, 0.55, 0.13), smoothstep(0.5, 1.0, heat)), smoothstep(0.05, 0.6, heat)) * 1.7;
-	ALPHA = smoothstep(0.08, 0.5, heat) * mix(0.5, 1.0, power) * smoothstep(0.0, 0.03, power);
+	vec3 eye = (CAMERA_POSITION_WORLD - NODE_POSITION_WORLD) / size;
+	float low = mix(0.3, 1.0, smoothstep(0.0, 1.0, power)), slim = mix(0.55, 1.0, smoothstep(0.0, 0.7, power));
+	vec3 grown = vec3(slim, low, slim);
+	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).x, 1.0);
+	vec3 before = eye + (at - eye) * (solid.z / solid.w) / VERTEX.z; // the solid thing behind or in front of it
+	vec4 fire = fire_seen(eye / grown, normalize((at - eye) / grown), length((before - eye) / grown), mod(TIME, 300.0) * mix(1.25, 1.0, power), own, trail);
+	fire *= smoothstep(0.0, 0.06, power);
+	// Bright, but it keeps its colour
+	ALBEDO = fire.rgb * mix(0.8, 1.35, clamp(power, 0.0, 1.0)) / (1.0 + 0.6 * max(fire.r, fire.g));
+	ALBEDO *= vec3(1.0, 0.88, 0.72);
+	ALPHA = fire.a;
 }

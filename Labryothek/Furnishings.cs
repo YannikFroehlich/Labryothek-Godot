@@ -25,8 +25,31 @@ public partial class MazeMesh
         {
             AlbedoColor = new Color("3d6a2c"), Roughness = 0.5f, VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new Color(0.1f, 0.16f, 0.04f)
         },
-        ["glow"] = new StandardMaterial3D { AlbedoColor = new Color("2a0c04"), VertexColorUseAsAlbedo = true, EmissionEnabled = true, Emission = new Color(1, 0.22f, 0.03f), EmissionEnergyMultiplier = 1.6f }
+        ["glow"] = new StandardMaterial3D { AlbedoColor = new Color("2a0c04"), VertexColorUseAsAlbedo = true, EmissionEnabled = true, Emission = new Color(1, 0.22f, 0.03f), EmissionEnergyMultiplier = 1.6f },
+        ["brick"] = Grained("2a0f0a", "4d2116", "6d3524", new Vector3(3, 3, 1), 0.04f, 0.9f, 3), ["steel"] = Plain("8f8c86", 0.32f, 0.9f), ["bone"] = Grained("6f5f42", "a08d68", "bcab86", new Vector3(5, 5, 1), 0.05f, 0.6f, 1),
+        ["drape"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://drape.gdshader") },
+        ["petal"] = new StandardMaterial3D { AlbedoColor = new Color("cfc7b8"), Roughness = 0.6f, VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new Color(0.3f, 0.27f, 0.22f) },
+        ["gem"] = Gem,
+        ["glass"] = Pane, ["log"] = Embers(0), ["glow"] = Embers(1)
     };
+
+    public static readonly StandardMaterial3D Gem = new() { AlbedoColor = new Color("8d6fb0"), Roughness = 0.12f, MetallicSpecular = 0.8f, EmissionEnabled = true, Emission = new Color("5a3a80"), EmissionEnergyMultiplier = 0.12f }; // the doors put their colours in its place
+    private static readonly StandardMaterial3D Pane = new()
+    {
+        AlbedoColor = new Color(0.55f, 0.66f, 0.6f, 0.13f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.06f, MetallicSpecular = 0.9f
+    };
+
+    private static ShaderMaterial Embers(float ash)
+    {
+        var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://embers.gdshader") };
+        look.SetShaderParameter("ash", ash);
+        return look;
+    }
+
+    /// <summary>
+    /// One of the pieces of Sculpting/furniture.py by itself.
+    /// </summary>
+    public static MeshInstance3D Model(string name) => new() { Mesh = Pieces()[name].Mesh };
 
     private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>? pieces;
 
@@ -78,17 +101,39 @@ public partial class MazeMesh
             at.Origin.Y = 0.006f + random.NextSingle() * 0.002f;
         if (thing.Kind == "column" && !tall)
             return;
-        parent.AddChild(new MeshInstance3D
+        if (thing.Kind == "fireplace")
+            at.Origin -= at.Basis.Z * 0.11f; // its hearth reaches far out
+        void Put(Mesh what) => parent.AddChild(new MeshInstance3D
         {
-            Mesh = mesh, Transform = at, VisibilityRangeEnd = ThingsSeen, CastShadow = flat ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On
+            Mesh = what, Transform = at, VisibilityRangeEnd = ThingsSeen, CastShadow = flat ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On
         });
+        Put(mesh);
+        if (thing.Kind == "roundtable")
+        {
+            Put(Pieces()["tablecloth"].Mesh);
+            cloths.Add(parent.GetChild<MeshInstance3D>(-1));
+        }
         if (flames.Count == 0)
             return;
         var middle = at * (flames.Aggregate((a, b) => a + b) / flames.Count);
         if (thing.Kind == "fireplace")
-            Decor.Hearth(flames.Select(f => at * f), middle + at.Basis.Z * 0.45f + Vector3.Up * 0.15f, 3.4f);
+            Decor.Hearth(flames.Select(f => at * f), middle + at.Basis.Z * 0.42f + Vector3.Up * 0.12f, 3.8f);
         else if (Decor.RoomForCandles(middle))
             Decor.Lit(flames.Select(f => at * f), middle + Vector3.Up * 0.2f, thing.Kind == "candelabrum" ? 2.4f : 1.7f);
+    }
+
+    private readonly List<MeshInstance3D> cloths = new();
+
+    /// <summary>
+    /// Lifts the cloth of the table that stands there, if it has one.
+    /// </summary>
+    /// <param name="yaw">On which side, as the player looks.</param>
+    public void LiftCloth(Vector3 table, float yaw, float much)
+    {
+        if (cloths.Find(c => new Vector2(c.Position.X - table.X, c.Position.Z - table.Z).Length() < 0.2f) is not { } cloth)
+            return;
+        var way = cloth.Basis.Inverse() * new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
+        cloth.SetInstanceShaderParameter("lifted", new Vector2(Mathf.Atan2(way.Z, way.X), much));
     }
 
     /// <summary>

@@ -50,6 +50,19 @@ public partial class MazeMesh
             return Shown(with < 85 ? "crack" : "stone");
         }
 
+        if (stretch is >= 88 and < 94)
+        {
+            Timber(at, left, end, shade);
+            return Shown("timber");
+        }
+        if (stretch >= 94)
+        {
+            Paper(at, left, end, shade, wall.x % 3);
+            if (random.Next(100) < 50)
+                Painting(at, (left + end) / 2, !low);
+            return Shown("paper");
+        }
+
         void Mouldings()
         {
             carpenter.Box(Wood, at, new(left, 0, -0.06f), new(end, Plinth, 0.015f), 0, shade * 0.9f);
@@ -126,7 +139,7 @@ public partial class MazeMesh
             Bars(at, from, to, bottom, top, deep);
         else
             Glass(at, from, to, bottom, top, deep);
-        Decor.Moon(at.TranslatedLocal(new Vector3(0.5f, (bottom + top) / 2, 0)), (bottom + top) / 2 + above);
+        Decor.Moon(at.TranslatedLocal(new Vector3(0.5f, (bottom + top) / 2, 0)), (bottom + top) / 2 + above, bars);
         return bars ? "bars" : "window";
     }
 
@@ -231,6 +244,147 @@ public partial class MazeMesh
             carpenter.Box(Brass, at, new(end - side * 0.03f - 0.006f, top - 0.01f, -0.01f), new(end - side * 0.03f + 0.006f, top + 0.01f, 0.036f), 2, 0.6f);
         }
         Quad(at, new Vector2(wide, tall), new Vector3(x, top - tall / 2, 0.036f), "tapestry", 14);
+    }
+
+    /// <summary>
+    /// Beams with old plaster between them.
+    /// </summary>
+    private void Timber(Transform3D at, float left, float right, float shade)
+    {
+        float wide = right - left;
+        const float rail = 0.98f, thick = 0.045f;
+        carpenter.Box(Stone, at, new(left, 0, -0.1f), new(right, Height, -0.03f), 0, 0.3f, 0);
+        Quad(at, new Vector2(wide, Height), new Vector3((left + right) / 2, Height / 2, -0.012f), "plaster");
+        void Beam(Vector2 from, Vector2 to, float half, float front)
+        {
+            var way = to - from;
+            var beam = at * new Transform3D(new Basis(Vector3.Back, Mathf.Atan2(way.Y, way.X)), new Vector3(from.X, from.Y, 0));
+            carpenter.Box(Wood, beam, new(0, -half, -0.05f), new(way.Length(), half, front), 0, shade * Between(0.6f, 0.8f), 0.01f);
+        }
+        if (wide > 0.55f) // struts, set in between the others
+        {
+            float a = left + thick, b = right - thick;
+            switch (random.Next(4))
+            {
+                case 0:
+                    Beam(new(a, 0.12f), new(b, rail), 0.035f, 0.014f);
+                    break;
+                case 1:
+                    Beam(new(b, 0.12f), new(a, rail), 0.035f, 0.014f);
+                    break;
+                case 2: // a cross below
+                    Beam(new(a, 0.12f), new(b, rail), 0.032f, 0.012f);
+                    Beam(new(b, 0.12f), new(a, rail), 0.032f, 0.016f);
+                    break;
+                default: // knees under the upper beam
+                    Beam(new(a, 1.5f), new(a + 0.34f, 1.9f), 0.032f, 0.014f);
+                    Beam(new(b, 1.5f), new(b - 0.34f, 1.9f), 0.032f, 0.014f);
+                    break;
+            }
+        }
+        Beam(new(left, 0.06f), new(right, 0.06f), 0.06f, 0.03f);
+        Beam(new(left, rail), new(right, rail), 0.042f, 0.022f);
+        Beam(new(left, Height - 0.065f), new(right, Height - 0.065f), 0.065f, 0.034f);
+        foreach (float x in new[] { left + thick / 2, right - thick / 2 })
+            Beam(new(x, 0.1f), new(x, Height - 0.1f), thick / 2, 0.026f);
+    }
+
+    /// <summary>
+    /// Faded wallpaper above panels. The colour belongs to the room.
+    /// </summary>
+    private void Paper(Transform3D at, float left, float right, float shade, int color)
+    {
+        const float high = 0.62f;
+        float wide = right - left;
+        carpenter.Box(Wood, at, new(left, 0, -0.08f), new(right, Height, -0.03f), 0, shade * 0.4f, 0);
+        Quad(at, new Vector2(wide, Height - high), new Vector3((left + right) / 2, (Height + high) / 2, -0.004f), "wallpaper").SetInstanceShaderParameter("shade", (float)color);
+        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, high, -0.018f), 1, shade * 0.6f, 0.001f);
+        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, Plinth, 0.018f), 0, shade * 0.75f, 0.01f);
+        int parts = Math.Max(1, Mathf.RoundToInt(wide / 0.34f));
+        for (int i = 0; i < parts; i++)
+        {
+            float a = left + wide * i / parts, b = left + wide * (i + 1) / parts;
+            carpenter.Box(Wood, at, new(a, Plinth, -0.05f), new(a + 0.035f, high, 0.002f), 1, shade * 0.8f, 0.005f);
+            carpenter.Box(Wood, at, new(b - 0.035f, Plinth, -0.05f), new(b, high, 0.002f), 1, shade * 0.8f, 0.005f);
+            carpenter.Box(Wood, at, new(a + 0.06f, Plinth + 0.06f, -0.05f), new(b - 0.06f, high - 0.075f, -0.004f), 1, shade * 0.85f, 0.012f);
+        }
+        carpenter.Box(Wood, at, new(left, high - 0.045f, -0.05f), new(right, high, 0.014f), 0, shade * 0.85f, 0.006f);
+        carpenter.Box(Wood, at, new(left, high - 0.008f, -0.05f), new(right, high + 0.02f, 0.03f), 0, shade * 0.9f, 0.009f);
+        carpenter.Box(Wood, at, new(left, Top - 0.02f, -0.05f), new(right, Top + 0.03f, 0.018f), 0, shade * 0.8f, 0.01f);
+        carpenter.Box(Wood, at, new(left, Top + 0.02f, -0.05f), new(right, Height, 0.045f), 0, shade * 0.85f, 0.014f);
+    }
+
+    private static readonly string[] Finds = { "skull", "jar", "hourglass", "ammonite", "crystal", "jar", "skull" };
+
+    /// <summary>
+    /// A cabinet behind glass, with what somebody collected.
+    /// </summary>
+    private void Curios(Transform3D at, float left, float right, float shade)
+    {
+        const float foot = 0.6f, door = 0.028f;
+        Case(at, left, right, shade);
+        float from = left + Side, to = right - Side, middle = (left + right) / 2;
+        carpenter.Box(Wood, at, new(from, 0, -Depth), new(to, foot, -0.03f), 1, shade * 0.7f, 0.001f);
+        foreach (var (a, b) in new[] { (from, middle - 0.003f), (middle + 0.003f, to) }) // two doors below
+        {
+            carpenter.Box(Wood, at, new(a, Plinth, -0.04f), new(b, foot - 0.02f, -0.012f), 1, shade * 0.95f, 0.006f);
+            carpenter.Box(Wood, at, new(a + 0.05f, Plinth + 0.05f, -0.04f), new(b - 0.05f, foot - 0.07f, -0.002f), 1, shade * 1.1f, 0.012f);
+            float knob = a == from ? b - 0.022f : a + 0.022f;
+            carpenter.Box(Brass, at, new(knob - 0.007f, 0.36f, -0.02f), new(knob + 0.007f, 0.374f, 0.006f), 0, 0.8f, 0.006f);
+        }
+        carpenter.Box(Wood, at, new(from, foot - 0.02f, -Depth), new(to, foot + 0.012f, 0.012f), 0, shade, 0.007f);
+        var boards = new[] { foot + 0.012f, 1.04f, 1.42f };
+        int find = random.Next(Finds.Length);
+        foreach (float y in boards)
+        {
+            if (y > foot + 0.1f)
+                carpenter.Box(Wood, at, new(from, y - 0.014f, -Depth), new(to, y, -0.04f), 0, shade * 0.9f, 0.003f);
+            int many = Math.Max(2, Mathf.RoundToInt((to - from) / 0.2f));
+            for (int i = 0; i < many; i++)
+            {
+                if (random.Next(7) == 0)
+                    continue;
+                var thing = Model(Finds[find++ % Finds.Length]);
+                thing.Transform = at * new Transform3D(new Basis(Vector3.Up, Between(-0.5f, 0.5f)).Scaled(Vector3.One * Between(1.25f, 1.6f)), new Vector3(from + (to - from) * (i + 0.5f) / many + Between(-0.02f, 0.02f), y + 0.002f, -0.145f + Between(-0.02f, 0.02f)));
+                (thing.CastShadow, thing.VisibilityRangeEnd) = (GeometryInstance3D.ShadowCastingSetting.Off, 9);
+                level.AddChild(thing);
+            }
+        }
+        // The doors of glass
+        foreach (var (a, b) in new[] { (from, middle - 0.002f), (middle + 0.002f, to) })
+        {
+            foreach (float x in new[] { a, b - door })
+                carpenter.Box(Wood, at, new(x, foot + 0.012f, -0.026f), new(x + door, Top - 0.004f, -0.004f), 1, shade, 0.004f);
+            foreach (float y in new[] { foot + 0.012f, 1.235f, Top - 0.004f - door })
+                carpenter.Box(Wood, at, new(a + door, y, -0.026f), new(b - door, y + (y > 1.2f && y < 1.3f ? 0.012f : door), -0.005f), 0, shade, 0.004f);
+            float knob = a == from ? b - 0.014f : a + 0.014f;
+            carpenter.Box(Brass, at, new(knob - 0.006f, 1.15f, -0.01f), new(knob + 0.006f, 1.162f, 0.01f), 0, 0.8f, 0.005f);
+        }
+        level.AddChild(new MeshInstance3D
+        {
+            Mesh = new QuadMesh { Size = new Vector2(to - from, Top - foot), Material = Pane }, Transform = at.TranslatedLocal(new Vector3(middle, (Top + foot) / 2, -0.016f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 12
+        });
+    }
+
+    /// <summary>
+    /// The slab of a grave in a niche. Somebody still brings candles.
+    /// </summary>
+    private void Grave(Transform3D at, float left, float right)
+    {
+        const float half = 0.31f, deep = 0.2f, top = 5 * Height / 6;
+        Masonry(at, left, right, (0.5f - half, 0.5f + half, 0, 5));
+        carpenter.Box(Stone, at, new(0.5f - half - 0.02f, 0, -deep - 0.05f), new(0.5f + half + 0.02f, top + 0.02f, -deep), 1, 0.35f, 0.002f);
+        foreach (int side in new[] { -1, 1 })
+            for (int i = 0; i < 5; i++)
+                carpenter.Box(Stone, at, new(0.5f + side * half - 0.03f, i * top / 5 + 0.003f, -deep), new(0.5f + side * half + 0.03f, (i + 1) * top / 5 - 0.003f, Between(0.004f, 0.016f)), 1, Between(0.65f, 0.9f), 0.012f);
+        carpenter.Box(Stone, at, new(0.5f - half - 0.05f, top - 0.03f, -deep), new(0.5f + half + 0.05f, top + 0.05f, 0.03f), 0, 0.9f, 0.014f);
+        var slab = Model("graveslab");
+        slab.Transform = at.TranslatedLocal(new Vector3(0.5f, 0, -deep));
+        slab.VisibilityRangeEnd = ThingsSeen;
+        level.AddChild(slab);
+        var light = at * new Vector3(0.5f, 0.4f, 0.2f);
+        if (random.Next(100) < 55 && Decor.RoomForCandles(light))
+            Decor.Candles(new[] { (0.27f, 0.07f), (0.32f, 0.13f), (0.7f, 0.1f), (0.76f, 0.05f), (0.655f, 0.04f) }.Select(c => (at * new Vector3(c.Item1, 0, -0.04f + Between(-0.02f, 0.02f)), c.Item2)).ToList(), light, 1.6f);
     }
 
     /// <summary>

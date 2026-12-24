@@ -111,6 +111,62 @@ namespace Labryothek.Core
         private ILookup<int, int> Leading => leading ??= Enumerable.Range(0, Corridors.Count)
             .SelectMany(c => new[] { (place: Corridors[c].From, c), (place: Corridors[c].To, c) }).ToLookup(p => p.place, p => p.c);
 
+        private List<Block>? arches;
+
+        /// <summary>
+        /// Where a corridor opens into a room, at its narrowest there: an arch stands there, <see cref="Block.Wide"/> to each side open.
+        /// </summary>
+        public IReadOnlyList<Block> Arches
+        {
+            get
+            {
+                if (arches != null)
+                    return arches;
+                arches = new();
+                for (int number = 0; number < Corridors.Count; number++)
+                {
+                    var (line, half) = (Corridors[number].Line, Corridors[number].Half);
+                    bool Inside(int i) => Rooms.Any(r => r.Distance(line[i]) < 0.45);
+                    for (int i = 1; i < line.Count; i++)
+                    {
+                        if (Inside(i) == Inside(i - 1))
+                            continue;
+                        int step = Inside(i) ? -1 : 1, from = Inside(i) ? i - 1 : i;
+                        var best = Enumerable.Range(0, 6).Select(n => from + n * step).Where(n => n > 0 && n < line.Count - 1 && !Inside(n)).Select(n =>
+                        {
+                            var way = line[n + 1] - line[n - 1];
+                            way *= 1 / way.Length;
+                            Spot aside = new(-way.Z, way.X);
+                            double Wall(int side)
+                            {
+                                double far = 0;
+                                while (far < 2.5 && Bare(line[n].X + aside.X * side * far, line[n].Z + aside.Z * side * far) < 0)
+                                    far += 0.02;
+                                return far;
+                            }
+                            double right = Wall(1), left = Wall(-1);
+                            return new Block { At = line[n] + aside * ((right - left) / 2), Turn = Math.Atan2(way.Z, way.X), Wide = (right + left) / 2, Deep = 0.16 };
+                        }).Where(a => a.Wide is > 0.4 and < 1.5
+                            // Not where a door or a bookcase may come, and no two into each other
+                            && Enumerable.Range(0, Corridors.Count).All(c => Across(c) is not { } spot || (spot.At - a.At).Length > 0.72)
+                            && Wardrobes.All(w => PillarsOf(a).All(p => w.Distance(p.At) > 0.35)) && arches.All(o => (a.At - o.At).Length > a.Wide + o.Wide + 0.4)).MinBy(a => a.Wide);
+                        if (best != null)
+                            arches.Add(best);
+                    }
+                }
+                return arches;
+            }
+        }
+
+        private static IEnumerable<Block> PillarsOf(Block arch) =>
+            new[] { -1, 1 }.Select(side => new Block { At = arch.At + new Spot(-arch.Way.Z, arch.Way.X) * (side * (arch.Wide + 0.08)), Turn = arch.Turn, Wide = 0.16, Deep = 0.16 });
+
+        /// <summary>
+        /// What the arches stand on. Neither furniture nor anything on the walls comes near them.
+        /// </summary>
+        public IReadOnlyList<Block> Pillars => pillars ??= Arches.SelectMany(PillarsOf).ToList();
+        private List<Block>? pillars;
+
         private readonly Dictionary<int, Block?> across = new();
 
         /// <summary>
@@ -196,7 +252,7 @@ namespace Labryothek.Core
                        let middle = (a + b) * 0.5 let out1 = new Spot(a.Z - b.Z, b.X - a.X) * (1 / (b - a).Length)
                        let outwards = Bare(middle.X + out1.X * 0.2, middle.Z + out1.Z * 0.2) > 0 ? out1 * -1 : out1
                        let nook = new Nook(middle, middle + outwards * 0.42)
-                       where Distance(nook.Front.X, nook.Front.Z) < -0.38 && !Blocks.Any(block => block.Distance(middle) < 0.6) select nook).OrderBy(_ => random.Next()).ToList();
+                       where Distance(nook.Front.X, nook.Front.Z) < -0.38 && !Blocks.Any(block => block.Distance(middle) < 0.6) && !Pillars.Any(p => p.Distance(middle) < (b - a).Length / 2 + 0.15) select nook).OrderBy(_ => random.Next()).ToList();
             for (int i = 0; i < Keys.Count; i++)
             {
                 var (at, color) = Keys[i];
@@ -280,6 +336,9 @@ namespace Labryothek.Core
         {
             if (Shelves.ContainsKey(corridor) || Across(corridor) is not { Wide: < 0.85 } spot || Occupied(spot.At, 1.6) || Nooks.Any(n => (n.Front - spot.At).Length < 1.2))
                 return false;
+            var shelf = new Block { At = spot.At, Turn = spot.Turn, Wide = spot.Wide, Deep = 0.55 };
+            if (Things.Any(t => t.Block is { } block && Rim(block).Any(p => shelf.Distance(p) < 0.05)))
+                return false; // it would come to stand in the middle of it
             return Steps(StartPlace, Shelves.Keys.Where(c => c != gone).Append(corridor).ToHashSet()).Count == Places; // doors are the only way to what is behind them, so they stay that
         }
 

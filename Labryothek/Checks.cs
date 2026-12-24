@@ -681,7 +681,75 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["loading"] = CheckLoading };
+
+    /// <summary>
+    /// The largest maze is made while something moves on the screen; with "--plan=warren".
+    /// </summary>
+    private async Task CheckLoading()
+    {
+        foreach (string round in new[] { "first", "again" })
+        {
+            options["difficulty"] = 2;
+            var frames = new List<double>();
+            bool done = false;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Load(() => done = true);
+            int shots = 0;
+            double all = 0;
+            while (!done && all < 20)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                frames.Add(watch.Elapsed.TotalMilliseconds);
+                all += watch.Elapsed.TotalSeconds;
+                watch.Restart();
+                if (all > 0.5 && shots == 0)
+                {
+                    shots++;
+                    await Shot($"loading_{round}");
+                    watch.Restart();
+                }
+            }
+            Play();
+            await Shot($"loading_{round}_done");
+            var slow = frames.Select((ms, i) => (ms, i)).Where(f => f.ms > 50).ToList();
+            GD.Print($"loading {round}: {all:0.0} s in {frames.Count} pictures, slow: {string.Join(", ", slow.Select(f => $"{f.i}: {f.ms:0} ms"))}; pieces {string.Join(", ", slowPieces)}");
+            Expect(done && all < 8, "loads");
+            Expect(round == "first" || frames.Max() < 150, $"no still picture while it loads again: {frames.Max():0} ms");
+            slowPieces.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Pictures of the torch: how it burns down, and how its fire stays behind when the view turns and the player runs.
+    /// </summary>
+    private async Task CheckFlame()
+    {
+        var ghost = game.Ghost;
+        game.Ghost = null;
+        (figure!.Visible, notice.Visible, pitch) = (false, false, -0.35f);
+        foreach (int left in new[] { 100, 60, 30, 4 })
+        {
+            fuel = BurnSeconds * left / 100;
+            await Wait(0.4f);
+            await Shot($"flame_{left:000}");
+        }
+        fuel = BurnSeconds;
+        foreach (int side in new[] { -1, 1 })
+        {
+            for (float turned = 0; turned < 0.5f; turned += (float)GetProcessDeltaTime())
+            {
+                yaw += side * 5 * (float)GetProcessDeltaTime();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            await Shot($"flame_turn{(side < 0 ? "left" : "right")}");
+            Expect(draught > 0.2f, "turning quickly it burns low");
+        }
+        await Wait(2.5f);
+        Expect(draught < 0.02f, "and recovers");
+        (notice.Visible, pitch) = (true, 0);
+        game.Ghost = ghost;
+    }
 
     /// <summary>
     /// The bookcases move, again and again: never in view, and the way to the goal stays.

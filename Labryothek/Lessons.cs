@@ -22,12 +22,7 @@ public partial class Main
     private readonly KeyCaps lessonCaps = new(30);
     private readonly AudioStreamPlayer chime = new() { Bus = Sounds.Interface, VolumeDb = -14, PitchScale = 1.35f };
 
-    private void Learn()
-    {
-        NewMaze(learn: true);
-        Play();
-        black.Color = Colors.Black; // fades
-    }
+    private void Learn() => Load(Play, learn: true);
 
     private void StartLessons()
     {

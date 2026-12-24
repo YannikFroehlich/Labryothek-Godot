@@ -70,16 +70,23 @@ public partial class Decor : Node3D
         Light(light, reach, flames);
     }
 
-    private readonly QuadMesh blaze = new() { Size = new Vector2(0.13f, 0.27f), CenterOffset = new Vector3(0, 0.135f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
+    private static readonly ShaderMaterial Blaze = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
+
+    private MeshInstance3D Flames(Vector3 at, float tall)
+    {
+        var fire = PlayerFigure.FireIn(Blaze, tall);
+        (fire.Position, fire.VisibilityRangeEnd) = (at, Seen + 9);
+        fire.SetInstanceShaderParameter("own", at.X * 7.3f + at.Z * 3.1f);
+        AddChild(fire);
+        return fire;
+    }
 
     /// <summary>
     /// The fire of a torch on a wall. It flickers like the candles.
     /// </summary>
     public void Fire(Vector3 at, Vector3 light, float reach)
     {
-        var fire = new MeshInstance3D { Mesh = blaze, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        AddChild(fire);
-        Light(light, reach, new() { fire });
+        Light(light, reach, new() { Flames(at - Vector3.Up * 0.03f, 0.33f) });
     }
 
     /// <summary>
@@ -87,12 +94,20 @@ public partial class Decor : Node3D
     /// </summary>
     public void Lit(IEnumerable<Vector3> wicks, Vector3 light, float reach) => Burn(wicks, flame, light, reach);
 
-    private readonly QuadMesh hearth = new() { Size = new Vector2(0.26f, 0.32f), CenterOffset = new Vector3(0, 0.14f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
-
     /// <summary>
-    /// The fire in a fireplace.
+    /// The fire in a fireplace: several that go into each other, and sparks.
     /// </summary>
-    public void Hearth(IEnumerable<Vector3> logs, Vector3 light, float reach) => Burn(logs, hearth, light, reach);
+    public void Hearth(IEnumerable<Vector3> logs, Vector3 light, float reach)
+    {
+        var fires = logs.Select((at, i) => Flames(at - Vector3.Up * 0.03f, 0.33f + 0.05f * (i * 2 % 5 % 3))).ToList();
+        AddChild(new CpuParticles3D
+        {
+            Position = fires[0].Position.Lerp(fires[^1].Position, 0.5f), Amount = 12, Lifetime = 1.3, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.09f, Direction = Vector3.Up, Spread = 18,
+            Gravity = new Vector3(0, 0.12f, 0), InitialVelocityMin = 0.08f, InitialVelocityMax = 0.32f, ScaleAmountMin = 0.4f, VisibilityRangeEnd = Seen, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Mesh = new SphereMesh { Radius = 0.0022f, Height = 0.0044f, RadialSegments = 6, Rings = 3, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(2, 0.7f, 0.15f) } }
+        });
+        Light(light, reach, fires);
+    }
 
     private void Burn(IEnumerable<Vector3> places, Mesh mesh, Vector3 light, float reach)
     {
@@ -124,22 +139,45 @@ public partial class Decor : Node3D
     /// </summary>
     /// <param name="window">Its middle, with z pointing into the room.</param>
     /// <param name="fall">How far the floor lies below the window.</param>
-    public void Moon(Transform3D window, float fall)
+    public void Moon(Transform3D window, float fall, bool bars)
     {
-        const float steep = 1.45f, back = 1.8f; // down per cell into the room; how far outside it hangs
+        const float steep = 1.05f, back = 1.8f; // down per cell into the room; how far outside it hangs
         moons.Add(window.Origin);
         Vector3 from = window * new Vector3(0, back * steep, -back), way = window.Basis * new Vector3(0, -steep, 1).Normalized();
         AddChild(new SpotLight3D
         {
-            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 14, LightVolumetricFogEnergy = 1,
+            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 16, LightVolumetricFogEnergy = 0.7f,
             SpotRange = (back + fall / steep) * Mathf.Sqrt(1 + steep * steep) + 1.2f, SpotAngle = 13, SpotAngleAttenuation = 0.2f, SpotAttenuation = 0.3f, ShadowEnabled = true, ShadowBlur = 0.6f, ShadowBias = 0.02f,
             DistanceFadeEnabled = true, DistanceFadeBegin = Seen + 3, DistanceFadeLength = 3, DistanceFadeShadow = Seen
         });
+        Beam(window, fall, steep, bars);
         AddChild(new OmniLight3D // what the floor and the glass throw back
         {
             Position = window * new Vector3(0, -0.2f, 0.35f), LightColor = new Color(0.45f, 0.6f, 1), LightEnergy = 0.35f, OmniRange = 1.6f, LightVolumetricFogEnergy = 0.3f,
             DistanceFadeEnabled = true, DistanceFadeBegin = Seen, DistanceFadeLength = 3
         });
+    }
+
+    private readonly Dictionary<float, BoxMesh> beams = new(); // by how far they fall
+
+    /// <summary>
+    /// The light one sees in the air; moonbeam.gdshader looks for it in this box.
+    /// </summary>
+    private void Beam(Transform3D window, float fall, float steep, bool bars)
+    {
+        if (!beams.TryGetValue(fall, out var box))
+        {
+            Vector3 low = new(-0.32f, -fall, -0.02f), high = new(0.32f, 0.56f, (fall + 0.5f) / steep + 0.05f);
+            var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://moonbeam.gdshader") };
+            look.SetShaderParameter("steep", steep);
+            look.SetShaderParameter("low", low);
+            look.SetShaderParameter("high", high);
+            beams[fall] = box = new BoxMesh { Size = high - low, Material = look };
+        }
+        var beam = new MeshInstance3D { Mesh = box, Transform = window, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = Seen + 3, IgnoreOcclusionCulling = true };
+        beam.SetInstanceShaderParameter("own", window.Origin.X * 0.37f + window.Origin.Z * 0.71f);
+        beam.SetInstanceShaderParameter("iron", bars ? 1f : 0);
+        AddChild(beam);
     }
 
     // ---- Leaves and scrolls ----

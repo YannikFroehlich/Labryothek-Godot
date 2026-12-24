@@ -1,0 +1,131 @@
+using Godot;
+using Labryothek.Core;
+
+namespace Labryothek;
+
+/// <summary>
+/// A maze takes a second or two to make. It is made in small pieces between the pictures, behind a screen on which a candle burns.
+/// </summary>
+public partial class Main
+{
+    private const double PieceMs = 7;     // of each picture for the maze, so there is always time for the candle
+    private const int Looks = 12;         // pictures of the new maze nobody sees: the graphics card gets to know everything round the player
+    private const float FadeSeconds = 0.5f;
+    private const float UsualPieces = 60; // about that many; only for the thread of gold
+
+    private readonly LoadingScreen loading = new();
+    private IEnumerator<int>? making;
+    private Action? afterwards;
+    private int looks, piecesDone;
+    private readonly List<string> slowPieces = new(); // for the check
+    private (float, string?, float, float) made; // which options the current maze was made with
+
+    private (float, string?, float, float) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"]);
+
+    /// <summary>
+    /// Nothing can be played yet.
+    /// </summary>
+    private bool Loading => making != null || looks > 0;
+
+    /// <summary>
+    /// Makes a maze behind the loading screen.
+    /// </summary>
+    private void Load(Action then, string? map = null, List<Cell>? test = null, bool learn = false)
+    {
+        if (checkFolder != null && Argument("only") != "loading") // the checks go on in the next line
+        {
+            NewMaze(map, test, learn);
+            then();
+            return;
+        }
+        if (Loading)
+            return;
+        making = MakeMaze(map, test, learn).GetEnumerator();
+        piecesDone = 0;
+        Uncover(then);
+    }
+
+    /// <summary>
+    /// Goes on with the current maze once all of it was drawn.
+    /// </summary>
+    private void Uncover(Action then)
+    {
+        (afterwards, looks) = (then, Looks);
+        menu.Visible = editor.Visible = hud.Visible = false;
+        loading.Open();
+    }
+
+    /// <returns>True while there is nothing else to do in this frame.</returns>
+    private bool KeepLoading(double delta)
+    {
+        loading.Animate((float)delta, making == null ? 1 : 0.95f * (1 - Mathf.Exp(-2 * piecesDone / UsualPieces)));
+        if (making != null)
+        {
+            var spent = System.Diagnostics.Stopwatch.StartNew();
+            do
+            {
+                double before = spent.Elapsed.TotalMilliseconds;
+                bool more = making.MoveNext();
+                if (spent.Elapsed.TotalMilliseconds - before > 40)
+                    slowPieces.Add($"{piecesDone}: {spent.Elapsed.TotalMilliseconds - before:0} ms");
+                if (!more)
+                {
+                    making = null;
+                    break;
+                }
+                piecesDone++;
+            }
+            while (spent.Elapsed.TotalMilliseconds < PieceMs);
+            return true;
+        }
+        if (looks-- == Looks)
+            (camera.Position, lantern.Position) = (new Vector3(x, FloorAt(x, z) + EyeHeight, z), new Vector3(x, FloorAt(x, z) + EyeHeight, z));
+        camera.Rotation = new Vector3(0, -yaw + looks * Mathf.Tau / Looks, 0);
+        if (looks > 0)
+            return true;
+        (lastLook, torchLook, heroYaw) = (new Vector2(yaw, pitch), new Vector2(yaw, pitch), yaw);
+        afterwards!();
+        loading.Close(FadeSeconds);
+        return false;
+    }
+}
+
+public partial class LoadingScreen : ColorRect
+{
+    private readonly ShaderMaterial look = new() { Shader = GD.Load<Shader>("res://loading.gdshader") };
+    private readonly Label text = new() { Text = "The library rearranges itself", HorizontalAlignment = HorizontalAlignment.Center, AnchorRight = 1, AnchorTop = 0.82f, AnchorBottom = 0.82f, OffsetBottom = 40 };
+    private float age, shown;
+
+    public LoadingScreen()
+    {
+        SetAnchorsPreset(LayoutPreset.FullRect);
+        (Material, Visible) = (look, false);
+        text.AddThemeFontSizeOverride("font_size", 24);
+        text.AddThemeColorOverride("font_color", new Color("b99a63"));
+        AddChild(text);
+    }
+
+    public void Open()
+    {
+        (Visible, shown, MouseFilter, Modulate) = (true, 0, MouseFilterEnum.Stop, Colors.White);
+        look.SetShaderParameter("gone", 0);
+        Animate(0, 0);
+    }
+
+    public void Close(float seconds)
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        var fade = CreateTween();
+        fade.TweenMethod(Callable.From((float gone) => { look.SetShaderParameter("gone", gone); text.SelfModulate = Colors.White with { A = 1 - gone }; }), 0f, 1f, seconds);
+        fade.TweenCallback(Callable.From(() => { Visible = false; text.SelfModulate = Colors.White; }));
+    }
+
+    public void Animate(float dt, float done)
+    {
+        age += dt;
+        shown = Mathf.Lerp(shown, done, 1 - Mathf.Exp(-6 * dt));
+        look.SetShaderParameter("size", Size);
+        look.SetShaderParameter("age", age);
+        look.SetShaderParameter("done", shown);
+    }
+}

@@ -50,8 +50,7 @@ public partial class Main : Node3D
     private readonly PlayerFigure hero = new();
     private readonly OmniLight3D heroLight = new() { LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 5, OmniAttenuation = 0.4f, LightCullMask = PlayerFigure.Layer }; // the lantern again, for what is right beside it
     private float heroYaw;    // the body follows the view
-    private float torchIn, torchLean; // 0..1: drawn in because there is no room ahead; how the flame is blown aside
-    private Vector3 torchWas;
+    private float torchIn, draught; // 0..1: drawn in because there is no room ahead; how much the air tears at the flame
     private Vector2 torchLag, torchLagSpeed, torchLook; // it has weight: comes after when the view turns, and swings a little beyond
     private float torchInSpeed;
     private float swingPhase; // of the steps, for hand and head: scraping along a wall the feet falter, these do not
@@ -237,22 +236,30 @@ public partial class Main : Node3D
         menu = new Menu(options);
         menu.Start += () =>
         {
-            NewMaze(test: testMaze, learn: learning);
-            Play();
+            if (backdrop && testMaze == null && !learning && made == Wanted)
+            {
+                // The maze behind the menu is the one that was asked for
+                backdrop = false;
+                figure?.Forget();
+                PutPlayerAtStart();
+                SayWhatToDo();
+                Uncover(Play);
+            }
+            else
+                Load(Play, test: testMaze, learn: learning);
         };
         menu.Learn += Learn;
-        menu.Again += () =>
-        {
-            NewMaze(mapFile, testMaze);
-            Play();
-        };
+        menu.Again += () => Load(Play, mapFile, testMaze);
         menu.Continue += Play;
         menu.ToMain += () =>
         {
             bool tested = testMaze != null;
-            ShowMainMenu();
-            if (tested)
-                menu.Visible = !(editor.Visible = true);
+            Load(() =>
+            {
+                ShowBackdrop();
+                if (tested)
+                    menu.Visible = !(editor.Visible = true);
+            });
         };
         menu.Build += () => menu.Visible = !(editor.Visible = true);
         menu.Quit += () => GetTree().Quit();
@@ -267,12 +274,12 @@ public partial class Main : Node3D
             editor.Visible = false;
             menu.Open(Menu.Page.Main);
         };
-        editor.Play += maze =>
-        {
-            NewMaze(test: maze);
-            Play();
-        };
+        editor.Play += maze => Load(Play, test: maze);
         menuLayer.AddChild(editor);
+        var loadingLayer = new CanvasLayer { Layer = 2 }; // over everything
+        AddChild(loadingLayer);
+        loadingLayer.AddChild(loading);
+        loading.Theme = menu.Theme;
         editor.VisibilityChanged += () =>
         {
             if (editor.Visible)
@@ -286,7 +293,7 @@ public partial class Main : Node3D
 
         Input.JoyConnectionChanged += (_, connected) =>
         {
-            if (!connected && Controls.UsingPad && !InMenu && wonTime < 0)
+            if (!connected && Controls.UsingPad && !InMenu && !Loading && wonTime < 0)
                 Pause();
         };
 
@@ -296,9 +303,18 @@ public partial class Main : Node3D
             Play();
             return;
         }
+        if (checkFolder == null)
+        {
+            menu.Visible = false;
+            Load(() =>
+            {
+                ShowBackdrop();
+                if (!menu.Welcomed)
+                    menu.ShowWelcome(0);
+            });
+            return;
+        }
         ShowMainMenu();
-        if (checkFolder == null && !menu.Welcomed)
-            menu.ShowWelcome(0);
         if (Argument("only") != null)
             CheckOnly(Argument("only")!);
         else if (Argument("icons") != null)
@@ -336,6 +352,11 @@ public partial class Main : Node3D
     private void ShowMainMenu()
     {
         NewMaze();
+        ShowBackdrop();
+    }
+
+    private void ShowBackdrop()
+    {
         backdrop = true;
         if (plan != null)
         {
@@ -471,8 +492,18 @@ public partial class Main : Node3D
     /// <param name="map">The file of a maze; null = whatever is chosen in the menu.</param>
     /// <param name="test">A maze from the level builder to try out instead.</param>
     /// <param name="learn">The tutorial.</param>
+    /// <remarks>All at once, for the checks; the game takes it piece by piece (<see cref="Load"/>).</remarks>
     private void NewMaze(string? map = null, List<Cell>? test = null, bool learn = false)
     {
+        foreach (int _ in MakeMaze(map, test, learn)) { }
+    }
+
+    /// <summary>
+    /// Makes a maze in pieces that take a few milliseconds each, so something can move on the screen meanwhile.
+    /// </summary>
+    private IEnumerable<int> MakeMaze(string? map, List<Cell>? test, bool learn)
+    {
+        made = Wanted;
         var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
         int difficulty = (int)options["difficulty"];
         testMaze = test;
@@ -485,11 +516,19 @@ public partial class Main : Node3D
             mapFile = null;
         tower = chosen == null && options["own"] == 2;
         // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
-        plan = chosen == null && !tower && (checkFolder == null || Argument("plan") != null) ? GeneratePlan(difficulty, random) : null;
+        bool free = chosen == null && !tower && (checkFolder == null || Argument("plan") != null), high = tower;
+        var thinking = System.Threading.Tasks.Task.Run(() =>
+        {
+            var plan = free ? GeneratePlan(difficulty, random) : null;
+            return (plan, cells: plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random));
+        });
+        while (!thinking.Wait(2))
+            yield return 0;
+        plan = thinking.Result.plan;
         planWay.Clear();
         if (plan != null)
-            chosen = CellsOf(plan);
-        game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
+            chosen = thinking.Result.cells;
+        game = new GameLogic(thinking.Result.cells, furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = game.Map.Any(c => c.Level > 0);
         game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
@@ -497,13 +536,17 @@ public partial class Main : Node3D
         (played, caught) = (0, 0);
         caughtScreen.Stop();
 
+        yield return 0;
         level.QueueFree();
         level = new Node3D();
         AddChild(level);
+        yield return 0;
         var building = System.Diagnostics.Stopwatch.StartNew();
-        maze = BuildMaze(generated: chosen == null);
+        foreach (int part in BuildMaze(generated: chosen == null))
+            yield return part;
         buildTime = building.ElapsedMilliseconds;
         taking = -1;
+        yield return 0;
         locks = plan != null ? new Locks(game, plan, maze.Nooks) : new Locks(game, maze.Nooks);
         level.AddChild(locks);
         locks.DoorOpens += place =>
@@ -535,19 +578,30 @@ public partial class Main : Node3D
             });
 
         var end = game.Map.First(c => c.Type == CellType.End);
+        yield return 0;
         goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, 0, (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
         level.AddChild(goal);
         wonTime = -1;
 
+        yield return 0;
         hint = new HintPath();
         level.AddChild(hint);
         ShowHint(false);
 
+        yield return 0;
         CreateGhost();
+        yield return 0;
         PutPlayerAtStart();
+        yield return 0;
         LayLighters();
+        yield return 0;
         StartLessons();
-        if (learn)
+        SayWhatToDo();
+    }
+
+    private void SayWhatToDo()
+    {
+        if (learning)
             notice.Stop();
         else
             notice.Show("Find the golden book", tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
@@ -634,7 +688,7 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (wonTime >= 0)
+        if (wonTime >= 0 || Loading)
             return; // nothing interrupts that
         if (input is InputEventMouseMotion motion && !InMenu && !Busy && Input.MouseMode == Input.MouseModeEnum.Captured)
         {
@@ -660,7 +714,7 @@ public partial class Main : Node3D
         else if (escape || input.IsActionPressed("pause"))
             Pause();
         else if (input.IsActionPressed("new_maze"))
-            NewMaze(test: testMaze, learn: learning);
+            Load(Play, test: testMaze, learn: learning);
         else if (input.IsActionPressed("hide"))
             Interact();
         else if (input.IsActionPressed("hint"))
@@ -689,6 +743,8 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        if (Loading && KeepLoading(delta))
+            return;
         bool playing = !InMenu; // the world stands still in the pause menu
         float dt = (float)Math.Min(delta, 0.1);
         if (backdrop)
@@ -755,7 +811,7 @@ public partial class Main : Node3D
             + nods * new Vector3(0.0035f * Mathf.Cos(2 * swingPhase), 0, -0.0045f * Mathf.Sin(swingPhase)) + options["headbob"] * new Vector3(0, 0, -0.012f * strafing);
         shake = Mathf.MoveToward(shake, 0, dt * 1.6f);
         float jolt = Math.Max(grip, shake * 0.45f) * options["shake"];
-        camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway + new Vector3(-0.55f * bow, -bowAside * bow, 0.035f * hands + 0.12f * bow * (0.4f - bowAside));
+        camera.Rotation = new Vector3(pitch + jolt * 0.03f * Mathf.Sin(time * 71), -yaw + jolt * 0.03f * Mathf.Sin(time * 59), jolt * 0.05f * Mathf.Sin(time * 47) - LeanRoll * leaning) + sway + new Vector3(-0.55f * bow - 0.09f * offer, -bowAside * bow + 0.03f * offer, 0.035f * hands + 0.12f * bow * (0.4f - bowAside));
         FilmTurning((float)delta);
         // Held to the right, so corners throw visible shadows, and ahead of the body
         if (backdrop)
@@ -769,7 +825,10 @@ public partial class Main : Node3D
         }
         camera.Fov = options["view"] - 17 * grip;
         dim = Mathf.Lerp(dim, game.PlayerHidden || climbingIn && hideTime > 1.3f ? 0.75f : 0, Math.Min(1, 6 * dt));
-        lantern.LightEnergy = (1 - dim) * 1.5f * TorchLight();
+        // Torn along quickly it burns low, and recovers when the hand is still again
+        float rush = backdrop ? 0 : Mathf.Clamp((sweep.Length() - 1.6f) / 6, 0, 1) + 0.3f * Mathf.Clamp((pace - 1) / 1.6f, 0, 1) * bob;
+        draught = Mathf.Lerp(draught, Math.Min(1, rush), 1 - Mathf.Exp((rush > draught ? -9 : -2.2f) * dt));
+        lantern.LightEnergy = (1 - dim) * 1.5f * TorchLight() * (1 - 0.45f * draught);
         lantern.LightEnergy *= 1 - 0.75f * grip;
         heroLight.LightEnergy = lantern.LightEnergy * 0.45f;
         SeeInTheDark(dt);
@@ -785,10 +844,12 @@ public partial class Main : Node3D
             lantern.LightEnergy *= 1 - 0.75f * Math.Max(near, spotted > 0 ? 1 : 0) * Mathf.SmoothStep(0.3f, 0.9f, Mathf.Sin(time * 13) * Mathf.Sin(time * 5.1f) + 0.4f * Mathf.Sin(time * 31));
         }
 
-        var blown = (lantern.Position - torchWas) / Math.Max(dt, 0.0001f);
-        torchWas = lantern.Position;
-        torchLean = Mathf.Lerp(torchLean, Mathf.Clamp(-0.3f * blown.Dot(camera.Basis.X), -0.8f, 0.8f), 1 - Mathf.Exp(-9 * dt));
-        hero.Burn(lantern.LightEnergy / 1.6f, torchLean);
+        hero.Burn(lantern.LightEnergy / 1.6f, relight >= SparkAt ? Mathf.Lerp(leftBefore, 1, Mathf.SmoothStep(SparkAt, RelightSeconds, relight)) : fuel / BurnSeconds, dt);
+        outFor = fuel > 0 ? 0 : outFor + dt;
+        hero.Embers = fuel > 0 ? 0 : Mathf.Exp(-outFor / 8);
+        hero.Fumes = outFor is > 0 and < 6 || relight is > 1.6f and < SparkAt + 0.1f; // before it burns it smokes
+        if (hideout.Doors == null)
+            RaiseCloth(dt);
         AnimateMood(dt, figure == null || backdrop ? 0 : Mathf.Clamp(1 - Distance(figure) / 6, 0, 1));
         lantern.LightEnergy += Ember * eyes; // glows on without a flame
         lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
@@ -839,7 +900,7 @@ public partial class Main : Node3D
         // Looking down the head comes forward over the chest: otherwise there would be nothing but chest
         (hero.Position, hero.Rotation) = (new Vector3(x, ground, z), new Vector3(0, -heroYaw, 0));
         var inside = hero.Transform.AffineInverse();
-        hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * (new Vector3(0.12f + torchTilt.X, 0.9f, -0.4f - torchTilt.Y).Lerp(CrawlStick, crawl) + new Vector3(-0.42f, 0, 0.1f) * offer + new Vector3(0.1f, 0, 0.3f) * flourish));
+        hero.Torch = (inside * lantern.Position, inside.Basis * new Basis(Vector3.Up, -yaw) * LeanTilt * StickWay);
         hero.Reach = (inside * grab.At, grab.Much, locks.Busy ? locks.Hand.Turn : 0, locks.Busy ? new Vector3(0.55f, 0.3f, -1) : new Vector3(0.15f, 0, -1));
         hero.Hold = relight >= 0 ? (lighterCurl, lighterThumb) : (0.95f, 0);
         var eyes = inside * camera.Position + new Vector3(0, 0, 0.03f + 0.12f * down + 0.03f * crouch - 0.4f * peer) * (1 - crawl); // at a lock the shoulder goes along with the arm
@@ -891,7 +952,7 @@ public partial class Main : Node3D
         SwingTorch(dt);
         float much = pace * bob * (1 - 0.7f * torchIn), swing = Mathf.Sin(swingPhase + 0.9f);
         torchTilt = much * new Vector2(0.1f * Mathf.Sin(swingPhase), 0.13f * swing) + 3.2f * new Vector2(-torchLag.X, torchLag.Y);
-        var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.1f, -0.05f, -0.33f), offer); // held out to the lighter
+        var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.045f, -0.085f, -0.36f), offer); // held out to the lighter
         var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, ground, z));
         // Running it is held ahead and leans forward, sneaking low and close; near the ghost the hand trembles
         float run = Mathf.Clamp((pace - 1) / 1.6f, 0, 1), sneak = Mathf.Clamp((1 - pace) / 0.6f, 0, 1), fear = chill * chill;
@@ -945,6 +1006,7 @@ public partial class Main : Node3D
             turned = Vector2.Zero;
         sweep = sweep.Lerp(turned / Math.Max(dt, 0.0001f), 1 - Mathf.Exp(-30 * dt)); // the mouse reports less often than there are frames
         float high = Mathf.DegToRad(camera.Fov), wide = high * GetViewport().GetVisibleRect().Size.Aspect();
+        lens.SetShaderParameter("pixels", GetViewport().GetVisibleRect().Size);
         lens.SetShaderParameter("sweep", (new Vector2(sweep.X / wide, sweep.Y / high) * Shutter * options["blur"]).LimitLength(0.05f));
     }
 
@@ -1207,23 +1269,55 @@ public partial class Main : Node3D
     /// </summary>
     private (Vector3 Inside, Vector3 Front, float Yaw, MazeMesh.WardrobeDoors? Doors)? TableAhead()
     {
+        var look = new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw));
         foreach (var table in plan?.Things.Where(t => t.Kind == "roundtable") ?? Array.Empty<Thing>())
         {
             var middle = new Vector2((float)table.At.X, (float)table.At.Z);
             var from = new Vector2(x, z) - middle;
-            var front = new[] { 0.68f, 0.76f, 0.84f }.Select(far => middle + from.Normalized() * far).FirstOrDefault(f => Free(f.X, f.Y));
-            if (from.Length() < 1.05f && from.Normalized().Dot(new Vector2(-Mathf.Sin(yaw), Mathf.Cos(yaw))) > 0.7f && front != default)
-                return (new Vector3(middle.X, 0, middle.Y), new Vector3(front.X, 0, front.Y), Mathf.Atan2(from.X, -from.Y), null);
+            if (from.Length() < 1.25f && from.Normalized().Dot(look) < -0.7f && WayOut(middle, from.Angle()) is { } way && Mathf.Abs(Mathf.AngleDifference(way.Angle, from.Angle())) < 1.1f)
+                return (new Vector3(middle.X, 0, middle.Y), way.Front, way.Yaw, null);
         }
         foreach (var way in new[] { Vector2I.Up, Vector2I.Right, Vector2I.Down, Vector2I.Left })
-            if (game.Furniture.TryGetValue((game.Player.X + way.X, game.Player.Y + way.Y), out var piece) && piece == Furniture.Table
-                && new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw)).Dot(way) > 0.6f)
+            if (game.Furniture.TryGetValue((game.Player.X + way.X, game.Player.Y + way.Y), out var piece) && piece == Furniture.Table && look.Dot(way) > 0.6f)
             {
                 var back = new Vector3(-way.X, 0, -way.Y);
                 var middle = new Vector3(game.Player.X + way.X + 0.5f, 0, game.Player.Y + way.Y + 0.5f);
-                return (middle - back * 0.08f, middle + back * 0.8f, Mathf.Atan2(back.X, -back.Z), null);
+                return (middle, middle + back * 0.8f, Mathf.Atan2(back.X, -back.Z), null);
             }
         return null;
+    }
+
+    /// <summary>
+    /// Where one gets in or out under a table: between two of its legs, where there is room to stand up; the one closest to a direction.
+    /// </summary>
+    private (Vector3 Front, float Yaw, float Angle)? WayOut(Vector2 middle, float wanted)
+    {
+        var table = plan?.Things.FirstOrDefault(t => t.Kind == "roundtable" && new Vector2((float)t.At.X, (float)t.At.Z).DistanceTo(middle) < 0.1f);
+        var ways = from side in Enumerable.Range(0, 4)
+                   let gap = (float)(table?.Turn ?? 0) + side * Mathf.Pi / 2
+                   let angle = gap + (table == null ? 0 : Mathf.Clamp(Mathf.AngleDifference(gap, wanted), -0.3f, 0.3f)) // the legs are not far
+                   let front = new[] { 0.74f, 0.82f, 0.9f, 1 }.Select(far => middle + Vector2.FromAngle(angle) * far).FirstOrDefault(f => Free(f.X, f.Y))
+                   where front != default
+                   orderby Mathf.Abs(Mathf.AngleDifference(angle, wanted))
+                   select ((Vector3, float, float)?)(new Vector3(front.X, 0, front.Y), Mathf.Atan2(Mathf.Cos(angle), -Mathf.Sin(angle)), angle);
+        return ways.FirstOrDefault();
+    }
+
+    private float outFor, raised, raisedAt; // seconds since the torch went out; how far the cloth of the table is lifted, and on which side
+
+    /// <summary>
+    /// The cloth gives way to whoever crawls through; from below the player lifts it a little to look out.
+    /// </summary>
+    private void RaiseCloth(float dt)
+    {
+        float Part(float from, float to) => Mathf.SmoothStep(from, to, hideTime);
+        bool below = hideTime < 0 && game.PlayerHidden;
+        float goal = below ? 0.42f : hideTime < 0 ? 0 : climbingIn ? Part(0.3f, 0.65f) * (1 - 0.58f * Part(1.5f, 2.1f)) : Mathf.Lerp(0.42f, 1, Part(0.05f, 0.4f)) * (1 - Part(1.25f, 1.65f));
+        if (goal == 0 && raised == 0)
+            return;
+        raised = hideTime < 0 ? Mathf.MoveToward(raised, goal, 2.5f * dt) : goal;
+        raisedAt = below ? Mathf.LerpAngle(raisedAt, yaw, 1 - Mathf.Exp(-7 * dt)) : hideTime >= 0 ? climbingIn ? hideout.Yaw : Mathf.LerpAngle(raisedAt, hideout.Yaw, Math.Min(1, 9 * dt)) : raisedAt;
+        maze.LiftCloth(hideout.Inside, raisedAt, raised);
     }
 
     /// <summary>
@@ -1244,6 +1338,8 @@ public partial class Main : Node3D
                 return;
             }
         }
+        else if (hideout.Doors == null && WayOut(new Vector2(hideout.Inside.X, hideout.Inside.Z), new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw)).Angle()) is { } way)
+            (hideout.Front, hideout.Yaw) = (way.Front, way.Yaw); // out where one looks
         hideTime = 0;
         hideFrom = (new Vector2(x, z), yaw, pitch);
         climbingIn = !game.PlayerHidden;
@@ -1313,7 +1409,11 @@ public partial class Main : Node3D
         float yawWas = yaw, roundWas = crawlRound;
         // Evenly while the hands work: each stays where it is put down
         float Evenly(float from, float to) => Mathf.Clamp((hideTime - from) / (to - from), 0, 1);
-        var at = climbingIn ? hideFrom.at.Lerp(front, part(0, 0.4f)).Lerp(inside, Evenly(0.6f, 1.5f)) : inside.Lerp(front, Evenly(0.35f, 1.25f));
+        // Round the table to the gap between its legs, not through a corner of it
+        Vector2 stood = hideFrom.at - inside, gap = front - inside;
+        float there = part(0, 0.45f);
+        var beside = inside + Vector2.FromAngle(Mathf.LerpAngle(stood.Angle(), gap.Angle(), there)) * Mathf.Lerp(stood.Length(), gap.Length(), there);
+        var at = climbingIn ? beside.Lerp(inside, Evenly(0.6f, 1.5f)) : inside.Lerp(front, Evenly(0.35f, 1.25f));
         (x, z) = (at.X, at.Y);
         yaw = climbingIn ? Mathf.LerpAngle(hideFrom.yaw, hideout.Yaw + Mathf.Pi, part(0, 0.35f)) + Mathf.Pi * part(1.5f, 2.15f)
                          : Mathf.LerpAngle(hideFrom.yaw, hideout.Yaw, part(0, 0.35f));

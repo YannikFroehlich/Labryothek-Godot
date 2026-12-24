@@ -9,7 +9,7 @@ namespace Labryothek;
 /// </summary>
 public partial class MazeMesh
 {
-    private enum Look { Shelves, Stone, Panels }
+    private enum Look { Shelves, Stone, Panels, Timber, Paper, Pillar } // Pillar = plain, behind the foot of an arch
 
     private sealed record Piece(Vector2 From, Vector2 To, int Level, float LeftGap, float RightGap, Look Look, bool Outer)
     {
@@ -19,20 +19,38 @@ public partial class MazeMesh
 
     public MazeMesh(Plan plan, Node3D parent)
     {
-        (game, cells, level) = (null!, new(), parent);
+        (this.plan, game, cells, level) = (plan, null!, new(), parent);
         Decor = new Decor();
+    }
+
+    private readonly Plan? plan;
+
+    private IEnumerable<int> BuildPlan(Plan plan)
+    {
+        var parent = level;
         var tall = new Plan(plan.Style, plan.Wide, plan.Deep, plan.Rooms.Where(r => r.Tall).ToList(), Array.Empty<Spot>(), Array.Empty<Corridor>(), plan.Start, plan.Goal);
         var noise = new FastNoiseLite { Frequency = 0.11f, Seed = (int)(plan.Start.X * 100 + plan.Goal.Z * 1000) };
         Look LookAt(Vector2 at)
         {
             if (plan.Rooms.Select((room, i) => (room, i)).FirstOrDefault(r => r.room.Distance(new(at.X, at.Y)) < 0.3) is { room: not null } inside)
-                return ((inside.i * 7 + noise.Seed) % 5) switch { 0 => Look.Stone, 1 => Look.Panels, _ => Look.Shelves }; // a room is of one kind
-            return noise.GetNoise2D(at.X, at.Y) switch { > 0.24f => Look.Stone, < -0.3f => Look.Panels, _ => Look.Shelves };
+            {
+                bool one = inside.i % 2 == 0;
+                return plan.Themes.GetValueOrDefault(inside.room) switch // a room is of one kind, one that suits it
+                {
+                    RoomTheme.Fireside => one ? Look.Timber : Look.Panels, RoomTheme.Garden => one ? Look.Stone : Look.Timber,
+                    RoomTheme.Study => one ? Look.Paper : Look.Panels, RoomTheme.Statues => one ? Look.Paper : Look.Stone, _ => Look.Shelves
+                };
+            }
+            bool other = noise.GetNoise2D(at.X + 300, at.Y) > 0;
+            return noise.GetNoise2D(at.X, at.Y) switch { > 0.2f => other ? Look.Stone : Look.Timber, < -0.2f => other ? Look.Paper : Look.Panels, _ => Look.Shelves };
         }
 
         var pieces = Cut(plan, 0, LookAt).Concat(Cut(tall, 1, LookAt)).ToLookup(p => ChunkAt(p.Middle));
         var posts = Corners(plan, 0).Concat(Corners(tall, 1)).ToLookup(p => ChunkAt(p.At));
         var beams = Beams(plan).ToLookup(b => ChunkAt(new Vector2(b.At.Origin.X, b.At.Origin.Z)));
+        yield return 0;
+        Pieces();
+        yield return 0;
         for (int chunkX = 0; chunkX * ChunkSize < plan.Wide; chunkX++)
             for (int chunkZ = 0; chunkZ * ChunkSize < plan.Deep; chunkZ++)
             {
@@ -85,6 +103,7 @@ public partial class MazeMesh
                     shelves.Add((area, lying.Build()));
                     parent.AddChild(shelves[^1].books);
                 }
+                yield return 0;
             }
         AddOccluder(parent);
         parent.AddChild(Decor);
@@ -106,7 +125,26 @@ public partial class MazeMesh
                 float before = Gap(wall, i), after = Gap(wall, (i + 1) % wall.Count);
                 var behind = middle - inwards * 2.2f;
                 bool outer = behind.X < 0.6f || behind.Y < 0.6f || behind.X > plan.Wide - 0.6 || behind.Y > plan.Deep - 0.6;
-                yield return new(from, to, level, before, after, look(middle), outer);
+                var way = (to - from).Normalized();
+                float length = from.DistanceTo(to), gone = 0;
+                // Behind the pillar of an arch the wall is plain; what is left to both sides goes on as it was
+                if (level == 0)
+                    foreach (float foot in plan.Pillars.Select(p => Flat(p.At)).Where(p => p.DistanceTo(middle) < length / 2 + 0.6f && Mathf.Abs((p - from).Cross(way)) < 0.36f).Select(p => (p - from).Dot(way)).Order())
+                    {
+                        float start = Math.Max(foot - 0.27f, gone), end = Math.Min(foot + 0.27f, length);
+                        if (end - start < 0.02f)
+                            continue;
+                        if (start - gone < 0.12f)
+                            start = gone;
+                        if (length - end < 0.12f)
+                            end = length;
+                        if (start > gone)
+                            yield return new(from + way * gone, from + way * start, level, gone == 0 ? before : 0, 0, look(middle), outer);
+                        yield return new(from + way * start, from + way * end, level, start == 0 ? before : 0, end >= length ? after : 0, Look.Pillar, false);
+                        gone = end;
+                    }
+                if (length - gone > 0.01f)
+                    yield return new(from + way * gone, to, level, gone == 0 ? before : 0, after, look(middle), outer);
             }
     }
 
@@ -201,9 +239,14 @@ public partial class MazeMesh
         foreach (var (cornerX, cornerY) in new[] { (left, 0f), (right, 0f), (right, Height), (left, Height) })
             hiding.Add(at * new Vector3(cornerX, cornerY, -Depth - 0.01f));
 
+        if (piece.Look == Look.Pillar)
+        {
+            Masonry(at, left, right);
+            return;
+        }
         float shade = Between(0.85f, 1.1f);
         var place = new Spot(piece.Middle.X, piece.Middle.Y);
-        bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < 0.5);
+        bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < piece.Length / 2 + 0.1);
         bool nook = low && plan.Nooks.Any(n => (n.Wall - place).Length < 0.05);
         if (!nook && piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
         {
@@ -214,6 +257,11 @@ public partial class MazeMesh
         bool covered = behind || low && plan.Doors.Any(d => d.Distance(place) < 0.5); // nothing hangs there
         if (piece.Look == Look.Stone && !nook)
         {
+            if (kind >= 84 && low && wide > 0.8f && !covered)
+            {
+                Grave(at, left, right);
+                return;
+            }
             Masonry(at, left, right);
             if (wide < 0.7f || covered)
                 return;
@@ -223,7 +271,21 @@ public partial class MazeMesh
                 Quad(at, new Vector2(wide, Height), new Vector3((left + right) / 2, Height / 2, 0.012f), "crack");
             else if (kind < 70)
                 Ivy(at, left, right);
-            else if (kind < 80)
+            else if (kind < 78)
+                Painting(at, (left + right) / 2, !low);
+            return;
+        }
+        if (piece.Look is Look.Timber or Look.Paper && !nook)
+        {
+            if (piece.Look == Look.Timber)
+                Timber(at, left, right, shade);
+            else
+                Paper(at, left, right, shade, (1 + plan.Rooms.ToList().FindIndex(r => r.Distance(place) < 0.3)) % 3); // the same all round a room
+            if (wide < 0.7f || covered)
+                return;
+            if (kind < 14 && low)
+                TorchHolder(at);
+            else if (kind < (piece.Look == Look.Paper ? 60 : 34))
                 Painting(at, (left + right) / 2, !low);
             return;
         }
@@ -248,6 +310,8 @@ public partial class MazeMesh
             Charts(at, left, right, shade);
         else if (wide > 0.7f && kind > 90)
             Broken(at, left, right, shade);
+        else if (wide > 0.7f && kind > 82 && low)
+            Curios(at, left, right, shade);
         else
         {
             bool candle = low && wide > 0.6f && random.Next(100) < 35 && Decor.RoomForCandles(at * new Vector3(0.5f, 1, 0.12f));
@@ -307,6 +371,8 @@ public partial class MazeMesh
     /// </summary>
     private static IEnumerable<(Transform3D At, float Half, bool Arch)> Beams(Plan plan)
     {
+        foreach (var arch in plan.Arches)
+            yield return (new Transform3D(new Basis(Vector3.Up, Locks.Across(arch)), new Vector3((float)arch.At.X, 0, (float)arch.At.Z)), (float)arch.Wide, true);
         foreach (var corridor in plan.Corridors)
         {
             double gone = 0.9;
@@ -318,12 +384,12 @@ public partial class MazeMesh
                 bool now = plan.Rooms.Any(r => r.Distance(corridor.Line[i]) < 0.45);
                 var at = new Transform3D(new Basis(new Vector3(-way.Y, 0, way.X), Vector3.Up, new Vector3(-way.Y, 0, way.X).Cross(Vector3.Up)), new Vector3(to.X, 0, to.Y));
                 if (now != inside)
-                    yield return (at, (float)corridor.Half[i], true);
-                else if (!now && gone > 1.7)
+                    gone = 0.9;
+                else if (!now && gone > 1.7 && plan.Arches.All(a => (a.At - corridor.Line[i]).Length > 0.6))
                     yield return (at, (float)corridor.Half[i], false);
                 else
                     continue;
-                (gone, inside) = (0, now);
+                (gone, inside) = (now != inside ? 0.9 : 0, now);
             }
         }
     }
@@ -337,7 +403,7 @@ public partial class MazeMesh
         float spring = Math.Max(0.9f, Height - 0.1f - half * 0.75f), rise = Height - 0.1f - spring;
         foreach (int side in new[] { -1, 1 })
         {
-            float inner = side * (half - 0.04f), outer = side * (half + 0.24f);
+            float inner = side * (half - 0.07f), outer = side * (half + 0.24f);
             for (int i = 0; i < 4; i++)
                 carpenter.Box(Stone, at, new(Math.Min(inner, outer), i * spring / 4 + 0.003f, -deep), new(Math.Max(inner, outer), (i + 1) * spring / 4 - 0.003f, deep), 0, Between(0.7f, 1), 0.016f);
             carpenter.Box(Stone, at, new(Math.Min(inner - side * 0.035f, outer), spring - 0.03f, -deep - 0.035f), new(Math.Max(inner - side * 0.035f, outer), spring + 0.045f, deep + 0.035f), 0, 0.95f, 0.014f);
@@ -346,7 +412,7 @@ public partial class MazeMesh
         for (int i = 0; i < stones; i++)
         {
             float a = Mathf.Pi * (i + 0.5f) / stones;
-            Vector2 on = new((half - 0.04f + thick / 2) * Mathf.Cos(a), spring + (rise + thick / 2 - 0.05f) * Mathf.Sin(a));
+            Vector2 on = new((half - 0.07f + thick / 2) * Mathf.Cos(a), spring + (rise + thick / 2 - 0.05f) * Mathf.Sin(a));
             float next = Mathf.Pi * (i + 1.5f) / stones, last = Mathf.Pi * (i - 0.5f) / stones;
             var way = new Vector2(half * (Mathf.Cos(last) - Mathf.Cos(next)), rise * (Mathf.Sin(last) - Mathf.Sin(next)));
             var stone = at * new Transform3D(new Basis(Vector3.Back, Mathf.Atan2(way.Y, way.X)), new Vector3(on.X, on.Y, 0));

@@ -249,7 +249,15 @@ public partial class Main
         {
             _ = Shot(underTable ? "under" : "inside");
             hid = true;
+            float came = hideout.Yaw;
+            if (underTable)
+            {
+                yaw = came + Mathf.Pi; // turned round, out on the other side
+                GetTree().CreateTimer(0.7).Timeout += () => _ = Shot("crawl_out");
+            }
             ToggleHide();
+            var over = new Vector2(hideout.Inside.X, hideout.Inside.Z) - 0.9f * new Vector2(Mathf.Sin(came), -Mathf.Cos(came));
+            Expect(!underTable || !Free(over.X, over.Y) || Mathf.Abs(Mathf.AngleDifference(hideout.Yaw, yaw)) < 0.7f, "crawls out where it came in, not where it looks");
             return;
         }
         if (hid && !hidBefore)
@@ -260,7 +268,7 @@ public partial class Main
                 var middle = new Vector2((float)table.At.X, (float)table.At.Z);
                 var way = Enumerable.Range(0, 24).Select(i => Vector2.Up.Rotated(i * Mathf.Tau / 24)).FirstOrDefault(w => Free(middle.X + 0.8f * w.X, middle.Y + 0.8f * w.Y));
                 (x, z, yaw, pitch) = (middle.X + 0.8f * way.X, middle.Y + 0.8f * way.Y, Mathf.Atan2(-way.X, way.Y), -0.3f);
-                Expect(way == default || TableAhead() != null, "no hiding under the table");
+                Expect(TableAhead() != null, "no hiding under the table");
                 _ = Shot("table");
                 hidBefore = false;
                 hid = true;
@@ -268,6 +276,8 @@ public partial class Main
                 {
                     underTable = true;
                     ToggleHide();
+                    foreach (float when in new[] { 0.35f, 0.75f, 1.1f })
+                        GetTree().CreateTimer(when).Timeout += () => _ = Shot($"crawl_in{when * 100:000}");
                     return;
                 }
                 (hidBefore, pitch) = (true, 0);

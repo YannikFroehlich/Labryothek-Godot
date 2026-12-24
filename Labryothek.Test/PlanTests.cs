@@ -43,6 +43,38 @@ namespace Labryothek.Test
             }
         }
 
+        [TestMethod]
+        [DynamicData(nameof(StylesAndSizes))]
+        public void NothingStandsInAnythingElse(string style, int size)
+        {
+            for (int seed = 11; seed <= 12; seed++)
+            {
+                var plan = PlanGenerator.Generate(size, new Random(seed), style, size / 10 - 1);
+                string which = $"{style} {size} seed {seed}";
+                for (int i = 0; i < 12; i++)
+                    plan.MoveShelf(plan.Shelves.Keys.First(), (seed * 31 + i * 17) % plan.Corridors.Count);
+                var things = plan.Things.Where(t => t.Block != null).ToList();
+                TestContext.WriteLine($"{which}: {plan.Arches.Count} arches, {string.Join(", ", things.GroupBy(t => t.Kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}"))}");
+                static IEnumerable<Spot> Rim(Block b) => from a in new[] { -1, -0.5, 0, 0.5, 1 } from c in new[] { -1, 0, 1 } select b.At + b.Way * (c * b.Deep) + new Spot(-b.Way.Z, b.Way.X) * (a * b.Wide);
+                foreach (var thing in things)
+                {
+                    foreach (var (what, block) in things.Where(o => o != thing).Select(o => (o.Kind, Block: o.Block!)).Concat(plan.Pillars.Select(p => (Kind: "pillar", Block: p))).Concat(plan.Shelves.Values.Select(s => (Kind: "bookcase", Block: s))).Concat(plan.Doors.Select(d => (Kind: "door", Block: d))).Concat(plan.Wardrobes.Select(w => (Kind: "wardrobe", Block: w))))
+                        Assert.IsTrue(Rim(thing.Block!).All(p => block.Distance(p) > -0.015), $"{which}: {thing.Kind} in a {what} at {thing.At}");
+                    Assert.IsTrue(Rim(thing.Block!).All(p => plan.Bare(p.X, p.Z) < 0.02), $"{which}: {thing.Kind} in a wall at {thing.At}");
+                }
+                foreach (var table in things.Where(t => t.Kind == "roundtable"))
+                    Assert.IsTrue(Enumerable.Range(0, 4).Select(i => table.Turn + i * Math.PI / 2).Count(a => new[] { 0.74, 0.82, 0.9, 1 }.Any(far => plan.Distance(table.At.X + Math.Cos(a) * far, table.At.Z + Math.Sin(a) * far) < -0.3)) >= 2, $"{which}: nobody gets under the table at {table.At}");
+                foreach (var wardrobe in plan.Wardrobes)
+                    Assert.IsTrue(wardrobe.At + wardrobe.Way * 0.51 is var front && plan.Distance(front.X, front.Z) < -0.28, $"{which}: no room before the wardrobe at {wardrobe.At}, {plan.Distance(front.X, front.Z):0.00}");
+                foreach (var nook in plan.Nooks)
+                    Assert.IsTrue(plan.Pillars.All(p => p.Distance(nook.Wall) > 0.3), $"{which}: a pillar before a nook");
+                foreach (var room in plan.Rooms)
+                    Assert.IsTrue(things.Where(t => room.Distance(t.At) < 0 && (t.Kind is "palm" or "fern" or "bigleaf" or "shrub" or "snakeplant" or "ficus" or "ivystand" or "lily" or "dragontree" or "withered")).GroupBy(t => t.Kind).All(g => g.Count() <= 4), $"{which}: too many of one plant");
+            }
+        }
+
+        public TestContext TestContext { get; set; } = null!;
+
         /// <summary>
         /// Everywhere somebody as wide as the player gets from the start.
         /// </summary>

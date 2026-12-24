@@ -30,6 +30,7 @@ LOOKS = {  # only for the preview, the game has its own
     "wood": (0.16, 0.07, 0.03), "leather": (0.25, 0.03, 0.02), "cloth": (0.05, 0.12, 0.07), "wine": (0.2, 0.02, 0.03), "brass": (0.7, 0.45, 0.13), "iron": (0.05, 0.05, 0.05),
     "stone": (0.35, 0.32, 0.28), "marble": (0.7, 0.68, 0.62), "leaf": (0.07, 0.2, 0.04), "clay": (0.4, 0.15, 0.07), "soil": (0.05, 0.03, 0.02),
     "paper": (0.75, 0.65, 0.45), "glow": (1, 0.35, 0.05), "globe": (0.5, 0.4, 0.2), "wax": (0.8, 0.7, 0.5), "cover": (0.2, 0.05, 0.05),
+    "drape": (0.2, 0.02, 0.03), "steel": (0.5, 0.5, 0.5), "gem": (0.9, 0.5, 0.1), "log": (0.06, 0.04, 0.03), "bone": (0.6, 0.52, 0.38), "glass": (0.3, 0.4, 0.38), "petal": (0.8, 0.75, 0.7), "brick": (0.25, 0.08, 0.05),
 }
 
 
@@ -38,7 +39,7 @@ def material(name):
         return bpy.data.materials[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    m.use_backface_culling = name != "leaf"
+    m.use_backface_culling = name not in ("leaf", "drape", "petal")
     nodes, links = m.node_tree.nodes, m.node_tree.links
     shader = nodes["Principled BSDF"]
     shader.inputs["Roughness"].default_value = 0.35 if name in ("leather", "brass") else 0.7
@@ -102,6 +103,20 @@ class Piece:
         bmesh.ops.bevel(part, geom=part.edges[:], offset=bevel, segments=segments, profile=0.5, affect="EDGES")
         turned = Euler(turn).to_matrix() @ Vector((0, 0, size[2] / 2))
         self.take(part, look, Vector(at) + turned, turn, tint if tint is not None else rng.uniform(0.85, 1.1), grain)
+
+    def prism(self, look, outline, front, back, at=(0, 0, 0), turn=(0, 0, 0), tint=1.0, bevel=0.008, smooth=True):
+        """An outline of (x, z), going round any way, as thick as from front to back."""
+        part = bmesh.new()
+        ends = [[part.verts.new((x, y, z)) for x, z in outline] for y in (front, back)]
+        part.faces.new(ends[0])
+        part.faces.new(ends[1][::-1])
+        for k in range(len(outline)):
+            j = (k + 1) % len(outline)
+            part.faces.new((ends[0][j], ends[0][k], ends[1][k], ends[1][j]))
+        bmesh.ops.recalc_face_normals(part, faces=part.faces[:])
+        if bevel:
+            bmesh.ops.bevel(part, geom=part.edges[:], offset=bevel, segments=2, profile=0.5, affect="EDGES")
+        self.take(part, look, at, turn, tint, smooth=smooth)
 
     def cushion(self, look, size, at, turn=(0, 0, 0), puff=0.25, round=0.35, tint=1.0, buttons=None, cuts=11):
         """A stuffed box: round edges, swollen faces, drawn in where buttons are (columns, rows; on its front)."""
@@ -198,7 +213,7 @@ class Piece:
         self.flames.append(Vector(at) + Vector((0, 0, tall)))
 
     def done(self):
-        bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if self.slots[f.material_index] != "leaf"])
+        bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if self.slots[f.material_index] not in ("leaf", "drape", "petal")])
         shade(self)
         mesh = bpy.data.meshes.new(self.name)
         bmesh.ops.scale(self.bm, vec=(1 / UNIT,) * 3, verts=self.bm.verts)
@@ -478,47 +493,67 @@ def chair():
     return p.done()
 
 
+TABLE = 0.8  # its radius, and how high it is
+
+
 def roundtable():
-    """With a cloth that hangs down far enough to hide below."""
+    """Large enough to hide below; its cloth is a piece of its own, so the game can lift it."""
     p = Piece("roundtable")
-    p.lathe("wood", [(0.02, 0.7), (0.49, 0.7), (0.52, 0.715), (0.53, 0.735), (0.52, 0.752), (0.02, 0.752)], sides=40, tint=1.0)
-    p.lathe("wood", [(0.4, 0.62), (0.43, 0.62), (0.43, 0.7), (0.4, 0.7), (0.4, 0.62)], sides=40, tint=0.8)
+    r = TABLE
+    p.lathe("wood", [(0.02, 0.75), (r - 0.05, 0.75), (r - 0.02, 0.765), (r - 0.005, 0.785), (r - 0.02, 0.8), (0.02, 0.8)], sides=56, tint=1.0)
+    for i in range(16):  # the frame under it, bent of short pieces
+        a = math.tau * (i + 0.5) / 16
+        p.box("wood", (0.255, 0.026, 0.09), (math.cos(a) * 0.64, math.sin(a) * 0.64, 0.66), (0, 0, a + math.pi / 2), 0.004, tint=rng.uniform(0.7, 0.85), grain=0)
+    for a in (math.pi / 4, 3 * math.pi / 4):
+        p.box("wood", (1.24, 0.06, 0.05), (0, 0, 0.7), (0, 0, a), 0.006, tint=0.7, grain=0)
+    for i in range(4):  # between them there is room to crawl through
+        a = math.tau * (i + 0.5) / 4
+        x, y = math.cos(a) * 0.64, math.sin(a) * 0.64
+        p.box("wood", (0.075, 0.075, 0.16), (x, y, 0.59), (0, 0, a), 0.008, tint=0.85, grain=2)
+        p.lathe("wood", [(0.02, 0), (0.034, 0.012), (0.036, 0.035), (0.02, 0.055), (0.026, 0.08), (0.022, 0.2), (0.036, 0.36), (0.045, 0.44), (0.038, 0.5), (0.022, 0.53), (0.036, 0.555), (0.036, 0.6)], (x, y, 0), sides=18, tint=0.8)
+    p.book((-0.35, 0.25, 0.81), 0.5, (0.2, 0.28, 0.05))
+    p.book((-0.34, 0.27, 0.86), 0.1, (0.17, 0.24, 0.04))
+    p.book((-0.35, 0.26, 0.9), -0.3, (0.15, 0.21, 0.03))
+    for side in (-1, 1):  # an open one
+        p.cushion("paper", (0.15, 0.22, 0.02), (0.1 + side * 0.075, -0.32, 0.826), (0, side * 0.09, 0), puff=0.3, round=0.3, cuts=5)
+    p.box("cover", (0.33, 0.24, 0.006), (0.1, -0.32, 0.81), bevel=0.002, tint=(0.5, 0.6, 1))
     for i in range(4):
-        a = math.tau * i / 4 + 0.4
-        turned_leg(p, math.cos(a) * 0.4, math.sin(a) * 0.4, 0.7, 0.036)
-    # The cloth: lies on top and falls in folds
-    part, sides = bmesh.new(), 144
-    rows = []
-    for r, z, fold in [(0.02, 0.758, 0), (0.25, 0.758, 0), (0.45, 0.758, 0), (0.52, 0.757, 0), (0.536, 0.75, 0.1), (0.543, 0.73, 0.35), (0.545, 0.68, 0.65), (0.548, 0.6, 0.9), (0.552, 0.5, 1), (0.556, 0.42, 1.05), (0.557, 0.4, 1.05), (0.55, 0.402, 1.05)]:
+        p.box("paper", (0.18, 0.25, 0.0015), (0.42 + rng.uniform(-0.04, 0.04), 0.05 + rng.uniform(-0.04, 0.04), 0.811 + i * 0.0016), (0, 0, rng.uniform(-0.5, 0.5)), 0.0003, rng.uniform(0.8, 1.05))
+    p.lathe("brass", [(0.06, 0), (0.06, 0.006), (0.012, 0.02), (0.014, 0.07), (0.028, 0.08), (0.02, 0.09)], (0.12, 0.3, 0.81), sides=16)
+    p.candle((0.12, 0.3, 0.9), 0.12)
+    return p.done()
+
+
+def tablecloth():
+    """Lies on the table and falls in folds to a hand above the floor; one thin layer, seen from both sides. Its v runs from the edge of the table (0) to the hem (1)."""
+    p = Piece("tablecloth")
+    sides, r = 208, TABLE
+    part, rows, down = bmesh.new(), [], {}
+    lines = [(0.02, 0.806, 0, 0), (r * 0.5, 0.806, 0, 0), (r - 0.06, 0.806, 0, 0), (r - 0.012, 0.805, 0.02, 0), (r + 0.004, 0.795, 0.15, 0.02)]
+    lines += [(r + 0.006 + 0.03 * t ** 0.7, 0.795 - 0.6 * t, 0.15 + 0.95 * t ** 0.6, t) for t in np.linspace(0.06, 1, 13)]
+    for radius, z, fold, t_ in lines:
         ring = []
         for i in range(sides):
             a = math.tau * i / sides
-            deep = fold * (0.022 * math.sin(a * 16 + 1.2 * math.sin(a * 3)) + 0.008 * math.sin(a * 7 + 2))
-            hem = 0.02 * math.sin(a * 4 + 0.7) * max(0, 0.7 - z) / 0.3
-            ring.append(part.verts.new(((r + deep) * math.cos(a), (r + deep) * math.sin(a), z + hem)))
+            deep = fold * (0.032 * math.sin(a * 17 + 1.3 * math.sin(a * 3)) + 0.012 * math.sin(a * 8 + 2) + 0.006 * math.sin(a * 41 + 3 * math.sin(a * 5)))
+            hem = 0.018 * math.sin(a * 4 + 0.7) * t_
+            v = part.verts.new(((radius + deep) * math.cos(a), (radius + deep) * math.sin(a), z + hem))
+            down[v] = t_
+            ring.append(v)
         rows.append(ring)
+    faces = []
     for low, high in zip(rows, rows[1:]):
         for i in range(sides):
-            part.faces.new((low[i], high[i], high[(i + 1) % sides], low[(i + 1) % sides]))
+            faces.append(part.faces.new((low[i], high[i], high[(i + 1) % sides], low[(i + 1) % sides])))
     part.faces.new(rows[0])
-    inside = [[part.verts.new(v.co - Vector((v.co.x, v.co.y, 0)).normalized() * 0.006) for v in row] for row in (rows[-1], rows[6], rows[4])]
-    for low, high in zip(inside, inside[1:]):  # seen from below
-        for i in range(sides):
-            part.faces.new((low[i], high[i], high[(i + 1) % sides], low[(i + 1) % sides]))
-    p.take(part, "wine", grain=2)
-    for i in range(96):  # fringe
-        a = math.tau * i / 96
-        r = 0.553 + 1.05 * (0.022 * math.sin(a * 16 + 1.2 * math.sin(a * 3)) + 0.008 * math.sin(a * 7 + 2))
-        z = 0.402 + 0.02 * math.sin(a * 4 + 0.7)
-        p.tube("brass", [(r * math.cos(a), r * math.sin(a), z), ((r + 0.002) * math.cos(a + 0.004), (r + 0.002) * math.sin(a + 0.004), z - 0.035)], [0.0035, 0.005], sides=4, tint=0.9)
-    p.book((-0.15, 0.1, 0.76), 0.5, (0.2, 0.28, 0.05))
-    p.book((-0.14, 0.12, 0.81), 0.1, (0.17, 0.24, 0.04))
-    # An open one
-    for side in (-1, 1):
-        p.cushion("paper", (0.15, 0.22, 0.02), (0.14 + side * 0.075, -0.16, 0.776), (0, side * 0.09, 0), puff=0.3, round=0.3, cuts=5)
-    p.box("cover", (0.33, 0.24, 0.006), (0.14, -0.16, 0.76), bevel=0.002, tint=(0.5, 0.6, 1))
-    p.lathe("brass", [(0.05, 0), (0.05, 0.006), (0.01, 0.02), (0.012, 0.06), (0.024, 0.07), (0.018, 0.08)], (0.2, 0.22, 0.76), sides=16)
-    p.candle((0.2, 0.22, 0.84), 0.1)
+    before = len(p.bm.faces)
+    order = [[(math.atan2(v.co.y, v.co.x) / math.tau + 0.5, down[v]) for v in f.verts] for f in part.faces]
+    p.take(part, "drape", grain=2)
+    p.bm.faces.ensure_lookup_table()
+    for f, uvs in zip(p.bm.faces[before:], order):  # round the table, not from the sides
+        around = [u for u, _ in uvs]
+        for loop, (u, v) in zip(f.loops, uvs):
+            loop[p.uv].uv = (u + 1 if max(around) - u > 0.5 else u, 1 - v)
     return p.done()
 
 
@@ -665,37 +700,126 @@ def chest():
     return p.done()
 
 
+def volute(p, x, y, z, size, wide, look="stone", tint=1.0):
+    """A bracket that rolls up below what it carries, seen from the side."""
+    line = [(math.cos(a) * size * (0.42 - 0.052 * a), math.sin(a) * size * (0.42 - 0.052 * a)) for a in np.linspace(0, math.tau * 1.15, 30)]
+    for part in range(3):
+        off = (part - 1) * wide * 0.33
+        p.tube(look, [(x + off, y - size * 0.35 - u, z - size * 0.42 + v) for u, v in line], [wide * (0.2 - 0.004 * k) for k in range(30)], sides=8, tint=tint)
+    p.tube(look, [(x, y - size * 0.62, z - size * 0.5), (x, y - size * 0.4, z - size * 1.05), (x, y - size * 0.12, z - size * 1.7), (x, y, z - size * 2.3)], [wide * 0.48, wide * 0.42, wide * 0.33, wide * 0.2], sides=12, tint=tint * 0.95)
+
+
+def log(p, a, b, thick, knots=3):
+    """Split and burnt wood: its bark is torn, its ends are cut."""
+    a, b = Vector(a), Vector(b)
+    part, rows, around, along = bmesh.new(), [], 18, 22
+    way = (b - a).normalized()
+    side = way.orthogonal().normalized()
+    up = way.cross(side)
+    seed = rng.uniform(0, 50)
+    for i in range(along + 1):
+        t = i / along
+        row = []
+        for k in range(around):
+            c = math.tau * k / around
+            r = thick * (1 + 0.13 * math.sin(3 * c + seed) + 0.09 * math.sin(7 * c + 5 * t + seed) + 0.1 * math.sin(9 * t + 2 * c + seed) - 0.16 * max(0, math.sin(13 * c + 2 * math.sin(6 * t))) ** 4)
+            r *= 0.94 if i in (0, along) else 1
+            bend = up * 0.03 * math.sin(math.pi * t + seed)
+            row.append(part.verts.new(a.lerp(b, t) + bend + (side * math.cos(c) + up * math.sin(c)) * r))
+        rows.append(row)
+    for low, high in zip(rows, rows[1:]):
+        for k in range(around):
+            part.faces.new((low[k], low[(k + 1) % around], high[(k + 1) % around], high[k]))
+    part.faces.new(rows[0][::-1])
+    part.faces.new(rows[-1])
+    p.take(part, "log", tint=1.0, lit=0.9)
+
+
 def fireplace():
-    """Its back at y = 0.2; the game lights the fire."""
+    """Its back at y = 0.2; the game lights the fire. A carved mantel on two brackets, a deep hearth of old bricks, the fire on iron dogs."""
     p = Piece("fireplace")
+    # The hearth: two steps
+    p.box("stone", (2.1, 0.86, 0.06), (0, -0.2, 0), tint=0.7, bevel=0.018)
+    for i in range(5):
+        p.box("stone", (0.385, 0.7, 0.05), (-0.78 + i * 0.39, -0.14, 0.055), tint=rng.uniform(0.75, 0.95), bevel=0.01)
+    # Its inside: bricks in rows, drawn together towards the back
+    for row in range(17):
+        z = 0.105 + row * 0.073
+        for side in (-1, 1):
+            for k in range(2):
+                p.box("brick", (0.17, 0.05, 0.066), (side * (0.545 - 0.03 - k * 0.06), -0.06 + k * 0.17 + (0.04 if row % 2 else 0), z), (0, 0, math.pi / 2 + side * 0.33), 0.006, tint=rng.uniform(0.5, 0.95) * (1 - 0.03 * row), grain=0)
+        for k in range(-4, 5):
+            if abs(k * 0.125 + (0.0625 if row % 2 else 0)) < 0.5:
+                p.box("brick", (0.119, 0.05, 0.066), (k * 0.125 + (0.0625 if row % 2 else 0), 0.17 + rng.uniform(-0.006, 0.006), z), (0, 0, 0), 0.006, tint=rng.uniform(0.4, 0.85) * (1 - 0.035 * row), grain=0)
+    p.box("brick", (1.3, 0.03, 1.4), (0, 0.19, 0.08), tint=0.1, bevel=0.002)
+    p.box("brick", (1.2, 0.36, 0.04), (0, 0.02, 1.33), tint=0.06, bevel=0.002)
+    # An iron plate behind the fire with a sun on it
+    p.box("iron", (0.6, 0.025, 0.5), (0, 0.13, 0.12), tint=0.6, bevel=0.01)
+    p.lathe("iron", [(0.09, 0), (0.085, 0.015), (0.05, 0.022), (0.01, 0.026)], (0, 0.118, 0.38), (math.pi / 2, 0, 0), sides=24, tint=0.7)
+    for i in range(12):
+        a = math.tau * i / 12
+        p.tube("iron", [(math.cos(a) * r, 0.112, 0.38 + math.sin(a) * r) for r in (0.1, 0.15, 0.19 if i % 2 else 0.17)], [0.012, 0.008, 0.002], sides=5, tint=0.7)
+    # The jambs: panelled, on a foot
     for side in (-1, 1):
-        for i in range(5):
-            p.box("stone", (0.32, 0.4, 0.236), (side * 0.72, 0, 0.1 + i * 0.24), tint=rng.uniform(0.8, 1.1), bevel=0.018)
-        p.lathe("stone", [(0.07, 0), (0.075, 0.05), (0.05, 0.08), (0.055, 0.5), (0.05, 0.95), (0.08, 1.0), (0.085, 1.08)], (side * 0.72, -0.25, 0.1), sides=20, tint=1.1)
-        p.box("stone", (0.25, 0.2, 0.07), (side * 0.72, -0.23, 1.18), tint=1.05, bevel=0.02)
-        p.lathe("stone", [(0.09, -0.12), (0.1, -0.1), (0.1, 0.1), (0.09, 0.12)], (side * 0.72, -0.21, 1.345), (0, math.pi / 2, 0), sides=24, tint=1.0)
-        for end in (-1, 1):
-            p.lathe("stone", [(0.055, 0), (0.05, 0.012), (0.02, 0.018)], (side * 0.72 + end * 0.12, -0.21, 1.345), (0, end * math.pi / 2, 0), sides=16, tint=1.1)
-    p.box("stone", (2.0, 0.75, 0.1), (0, -0.16, 0), tint=0.75, bevel=0.015)
-    for i in range(7):
-        a = math.pi * (i + 0.5) / 7
-        p.box("stone", (0.27, 0.36, 0.26), (0.62 * math.cos(a), 0, 1.0 + 0.22 * math.sin(a)), (0, math.pi / 2 - a, 0), tint=rng.uniform(0.8, 1.1), bevel=0.018)
-    p.box("stone", (1.76, 0.4, 0.2), (0, 0, 1.36), tint=0.9, bevel=0.012)
-    p.box("wood", (2.05, 0.56, 0.08), (0, -0.05, 1.55), tint=0.9, bevel=0.02)
-    p.box("iron", (1.14, 0.03, 1.25), (0, 0.17, 0.1), tint=0.5)
-    # The chimney: cut stones, a cornice where it gets narrower, a shield above the fire
-    z, k = 1.63, 0
+        x = side * 0.76
+        p.box("stone", (0.4, 0.44, 0.17), (x, -0.02, 0.1), tint=0.85, bevel=0.022)
+        p.box("stone", (0.36, 0.4, 0.05), (x, -0.02, 0.265), tint=0.95, bevel=0.018)
+        p.box("stone", (0.32, 0.36, 1.12), (x, 0, 0.3), tint=0.88, bevel=0.012, grain=2)
+        for dx, w, z, h in ((-0.115, 0.04, 0.36, 0.66), (0.115, 0.04, 0.36, 0.66), (0, 0.27, 0.34, 0.04), (0, 0.27, 1.0, 0.04)):
+            p.box("stone", (w, 0.03, h), (x + dx, -0.185, z), tint=1.05, bevel=0.012)
+        for k in range(5):  # leaves climb up in the panel
+            z = 0.44 + k * 0.115
+            for s in (-1, 1):
+                p.leaf([(x, -0.186, z), (x + s * 0.035, -0.2, z + 0.045), (x + s * 0.065, -0.196, z + 0.085), (x + s * 0.06, -0.186, z + 0.12)], [0.006, 0.022, 0.017, 0.002], Vector((0, -1, 0)), (1.1, 1.1, 1.1), 0.35, "stone")
+        p.tube("stone", [(x, -0.188, 0.4), (x, -0.192, 0.98)], 0.007, sides=6, tint=1.1)
+        volute(p, x, -0.17, 1.44, 0.2, 0.24, tint=1.05)
+    # The arch over the opening, with a keystone
+    for i in range(9):
+        key = i == 4
+        a, b = math.pi * i / 9 + 0.006, math.pi * (i + 1) / 9 - 0.006
+        inner, outer = (0.56, 0.17 if not key else 0.15), (0.74, 0.31 if not key else 0.335)
+        p.prism("stone", [(r[0] * math.cos(c), 1.06 + r[1] * math.sin(c)) for r, c in ((inner, b), (inner, (a + b) / 2), (inner, a), (outer, a), (outer, b))], -0.215 if key else -0.19, 0.16, tint=1.05 if key else rng.uniform(0.82, 1.0), bevel=0.01)
+    for side in (-1, 1):
+        p.box("stone", (0.22, 0.3, 0.32), (side * 0.52, 0.02, 1.16), tint=0.8, bevel=0.006)
+    # The frieze: a wreath between two garlands
+    p.box("stone", (1.72, 0.36, 0.24), (0, 0, 1.4), tint=0.92, bevel=0.012)
+    p.tube("stone", [(0.085 * math.cos(a), -0.195, 1.52 + 0.085 * math.sin(a)) for a in np.linspace(0, math.tau, 25)], 0.016, sides=8, tint=1.1)
+    for i in range(18):
+        a = math.tau * i / 18
+        p.leaf([(0.085 * math.cos(a), -0.2, 1.52 + 0.085 * math.sin(a)), (0.105 * math.cos(a + 0.2), -0.218, 1.52 + 0.105 * math.sin(a + 0.2)), (0.115 * math.cos(a + 0.42), -0.205, 1.52 + 0.115 * math.sin(a + 0.42))], [0.012, 0.016, 0.002], Vector((0, -1, 0)), (1.1, 1.1, 1.1), 0.35, "stone")
+    p.lathe("stone", [(0.05, 0), (0.045, 0.014), (0.02, 0.022), (0.004, 0.03)], (0, -0.18, 1.52), (math.pi / 2, 0, 0), sides=20, tint=1.1)
+    for side in (-1, 1):
+        for swag in range(2):
+            x0, x1 = side * (0.13 + swag * 0.22), side * (0.35 + swag * 0.22)
+            line = [(x0 + (x1 - x0) * t, -0.192, 1.575 - 0.32 * t * (1 - t)) for t in np.linspace(0, 1, 12)]
+            p.tube("stone", line, [0.008 + 0.018 * math.sin(math.pi * t) for t in np.linspace(0, 1, 12)], sides=8, tint=1.05)
+            for t in range(1, 11):
+                p.lathe("stone", [(0.013, 0), (0.012, 0.008), (0.003, 0.014)], Vector(line[t]) + Vector((rng.uniform(-0.006, 0.006), -0.012, rng.uniform(-0.01, 0.01))), (math.pi / 2, 0, 0), sides=8, tint=1.12)
+            p.lathe("stone", [(0.018, 0), (0.015, 0.014), (0.003, 0.02)], (x1, -0.186, 1.58), (math.pi / 2, 0, 0), sides=12, tint=1.1)
+    # The mantel in three steps, with teeth below
+    p.box("stone", (1.84, 0.44, 0.045), (0, -0.03, 1.635), tint=0.98, bevel=0.014)
+    for i in range(27):
+        p.box("stone", (0.038, 0.05, 0.042), (-0.884 + i * 0.068, -0.245, 1.643), tint=1.05, bevel=0.005)
+    p.box("stone", (1.98, 0.54, 0.05), (0, -0.06, 1.68), tint=1.0, bevel=0.02)
+    p.box("wood", (2.1, 0.6, 0.055), (0, -0.07, 1.73), tint=0.95, bevel=0.022)
+    # The chimney: a framed panel with a shield, above it cut stones
+    p.box("stone", (1.5, 0.3, 0.08), (0, 0.05, 1.785), tint=0.85, bevel=0.015)
+    p.box("stone", (1.34, 0.24, 1.35), (0, 0.08, 1.86), tint=0.8, bevel=0.01, grain=2)
+    for side in (-1, 1):
+        p.lathe("stone", [(0.075, 0), (0.08, 0.05), (0.055, 0.075), (0.058, 0.55), (0.05, 1.1), (0.075, 1.14), (0.085, 1.2), (0.085, 1.25)], (side * 0.6, -0.03, 1.9), sides=24, tint=1.0, flutes=8)
+        p.box("stone", (0.06, 0.03, 1.0), (side * 0.43, -0.045, 2.0), tint=1.0, bevel=0.012)
+    for z in (1.98, 2.98):
+        p.box("stone", (0.92, 0.03, 0.06), (0, -0.045, z), tint=1.0, bevel=0.012)
+    p.box("stone", (1.56, 0.36, 0.06), (0, 0.03, 3.17), tint=0.95, bevel=0.015)
+    p.box("stone", (1.66, 0.42, 0.06), (0, 0.02, 3.225), tint=1.0, bevel=0.022)
+    z, k = 3.285, 0
     while z < 7.2:
-        half = 0.8 if z < 3.4 else 0.7
-        high = 0.29
+        half, high = 0.68, 0.29
         cuts = [-half] + sorted(rng.uniform(-half * 0.45, half * 0.45) + shift for shift in ((-half * 0.45, half * 0.35) if k % 2 else (0,))) + [half]
         for a, b in zip(cuts, cuts[1:]):
             p.box("stone", (b - a - 0.006, 0.3 + rng.uniform(-0.012, 0.012), high - 0.006), ((a + b) / 2, 0.05, z), tint=rng.uniform(0.68, 0.98), bevel=0.012, grain=0)
         z, k = z + high, k + 1
-        if k == 6:
-            p.box("stone", (1.72, 0.4, 0.07), (0, 0.02, z), tint=0.95, bevel=0.02)
-            z += 0.07
-    p.box("stone", (1.36, 0.26, 5.5), (0, 0.06, 1.63), tint=0.35, bevel=0.002)
+    p.box("stone", (1.3, 0.2, 5.4), (0, 0.09, 1.78), tint=0.35, bevel=0.002)
     shield = bmesh.new()
     edge = [(0, -0.3), (0.13, -0.2), (0.21, -0.06), (0.23, 0.12), (0.23, 0.28), (0.12, 0.25), (0, 0.29)]
     edge += [(-x, y) for x, y in edge[1:-1][::-1]]
@@ -704,27 +828,50 @@ def fireplace():
         for i in range(len(edge)):
             shield.faces.new((a[i], a[(i + 1) % len(edge)], b[(i + 1) % len(edge)], b[i]))
     shield.faces.new(rings[-1])
-    p.take(shield, "marble", (0, -0.12, 2.42), tint=0.62)
+    p.take(shield, "marble", (0, -0.07, 2.52), tint=0.7)
     for side in (-1, 1):  # an open book and a key on it
-        p.cushion("marble", (0.11, 0.02, 0.13), (side * 0.056, -0.155, 2.47), (0, 0, side * 0.25), puff=0.2, tint=0.8, cuts=5)
-    p.tube("marble", [(0, -0.155, 2.36), (0, -0.16, 2.23)], 0.009, tint=0.8)
-    p.tube("marble", [(0.024 * math.cos(a), -0.157, 2.38 + 0.024 * math.sin(a)) for a in np.linspace(0, math.tau, 11)], 0.007, sides=6, tint=0.8)
-    for z in (2.24, 2.265):
-        p.box("marble", (0.03, 0.014, 0.011), (0.018, -0.158, z), tint=0.8, bevel=0.002)
-    # Grate, logs and embers
-    for y in (-0.12, 0.06):
-        p.tube("iron", [(-0.36, y, 0.2), (0.36, y, 0.2)], 0.014)
-    for x in (-0.3, 0.3):
-        p.tube("iron", [(x, -0.2, 0.36), (x, -0.18, 0.2), (x, 0.1, 0.2)], 0.018)
-        p.tube("iron", [(x, -0.16, 0.2), (x, -0.16, 0.1)], 0.016)
-    for i, (y, z, turn) in enumerate(((-0.1, 0.27, 0.08), (0.05, 0.27, -0.1), (-0.03, 0.375, 0.2))):
-        dx, dy = 0.33 * math.cos(turn), 0.33 * math.sin(turn)
-        p.tube("wood", [(-dx, y - dy, z), (-dx * 0.3, y - dy * 0.3, z + 0.01), (dx * 0.4, y + dy * 0.4, z - 0.005), (dx, y + dy, z)], [0.055, 0.062, 0.058, 0.05], sides=9, tint=0.35)
-    for _ in range(46):
+        p.cushion("marble", (0.11, 0.02, 0.13), (side * 0.056, -0.105, 2.57), (0, 0, side * 0.25), puff=0.2, tint=0.85, cuts=5)
+    p.tube("marble", [(0, -0.105, 2.46), (0, -0.11, 2.33)], 0.009, tint=0.85)
+    p.tube("marble", [(0.024 * math.cos(a), -0.107, 2.48 + 0.024 * math.sin(a)) for a in np.linspace(0, math.tau, 11)], 0.007, sides=6, tint=0.85)
+    # Fire dogs with brass heads, the logs across them, more behind and on top
+    for x in (-0.27, 0.27):
+        p.tube("iron", [(x, 0.09, 0.105), (x, 0.09, 0.19), (x, -0.16, 0.19), (x, -0.22, 0.17), (x, -0.23, 0.21)], 0.016, sides=8)
+        for s in (-1, 1):
+            p.tube("iron", [(x, -0.23, 0.2), (x + s * 0.05, -0.24, 0.17), (x + s * 0.085, -0.25, 0.112)], 0.014, sides=8)
+        p.tube("iron", [(x, -0.23, 0.2), (x, -0.23, 0.4)], [0.014, 0.011], sides=10)
+        p.lathe("brass", [(0.012, 0), (0.024, 0.012), (0.014, 0.024), (0.036, 0.05), (0.04, 0.075), (0.03, 0.1), (0.01, 0.115), (0.013, 0.125), (0.003, 0.14)], (x, -0.23, 0.39), sides=18)
+    log(p, (-0.4, -0.07, 0.262), (0.38, -0.1, 0.258), 0.062)
+    log(p, (-0.36, 0.06, 0.258), (0.41, 0.03, 0.262), 0.058)
+    log(p, (-0.31, -0.05, 0.365), (0.3, 0.05, 0.375), 0.053)
+    log(p, (-0.18, -0.1, 0.17), (0.12, 0.08, 0.47), 0.034)
+    log(p, (0.24, -0.09, 0.14), (0.03, 0.05, 0.5), 0.03)
+    # A bed of ash and embers
+    ash, steps = bmesh.new(), 26
+    grid = [[ash.verts.new((-0.46 + 0.92 * i / steps, -0.2 + 0.36 * j / steps, 0.1 + 0.055 * max(0, 1 - (2 * i / steps - 1) ** 2) * max(0, 1 - (2 * j / steps - 1) ** 2) * rng.uniform(0.75, 1.2))) for j in range(steps + 1)] for i in range(steps + 1)]
+    for i in range(steps):
+        for j in range(steps):
+            ash.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+    p.take(ash, "glow", tint=0.75, lit=0.9)
+    for _ in range(90):
         a, r = rng.random() * math.tau, math.sqrt(rng.random())
-        p.box("glow", (0.05, 0.045, 0.035), (0.36 * r * math.cos(a), -0.02 + 0.14 * r * math.sin(a), 0.1), (rng.random(), rng.random(), rng.random() * 3), 0.01, rng.uniform(0.4, 1.2))
-    p.flames = [(-0.2, 0, 0.3), (0.02, -0.05, 0.33), (0.21, 0.02, 0.29)]
-    p.lathe("brass", [(0.05, 0), (0.052, 0.012), (0.035, 0.025), (0.06, 0.045), (0.085, 0.075), (0.092, 0.11), (0.08, 0.145), (0.05, 0.175), (0.034, 0.2), (0.032, 0.225), (0.045, 0.25), (0.05, 0.255)], (0.42, -0.16, 1.63))
+        size = rng.uniform(0.02, 0.05)
+        p.box("glow", (size, size * 0.9, size * 0.7), (0.4 * r * math.cos(a), -0.02 + 0.14 * r * math.sin(a), 0.115 + 0.045 * (1 - r)), (rng.random(), rng.random(), rng.random() * 3), size * 0.25, rng.uniform(0.4, 1.2))
+    p.flames = [(-0.25, -0.02, 0.24), (-0.08, -0.05, 0.27), (0.1, -0.01, 0.29), (0.26, -0.03, 0.23), (0.0, 0.05, 0.32)]
+    # What stands about: a vase, a pair of candlesticks that nobody lit, books, and the irons
+    p.lathe("clay", [(0.05, 0), (0.052, 0.012), (0.035, 0.025), (0.06, 0.045), (0.085, 0.075), (0.092, 0.11), (0.08, 0.145), (0.05, 0.175), (0.034, 0.2), (0.032, 0.225), (0.045, 0.25), (0.05, 0.255)], (0.52, -0.16, 1.785), tint=(0.5, 0.7, 1.4))
+    for x in (-0.86, 0.86):
+        p.lathe("brass", [(0.055, 0), (0.055, 0.008), (0.016, 0.025), (0.012, 0.06), (0.024, 0.08), (0.012, 0.1), (0.012, 0.19), (0.034, 0.21), (0.022, 0.23)], (x, -0.15, 1.785), sides=18)
+        p.lathe("wax", [(0.016, 0), (0.017, 0.05), (0.013, 0.11)], (x, -0.15, 2.01), sides=10)
+    p.book((-0.5, -0.14, 1.785), 0.2, (0.17, 0.24, 0.045))
+    p.book((-0.49, -0.15, 1.83), -0.15, (0.15, 0.21, 0.035))
+    p.lathe("iron", [(0.1, 0), (0.1, 0.012), (0.02, 0.03), (0.012, 0.05), (0.012, 0.62), (0.02, 0.64), (0.012, 0.68)], (0.88, -0.42, 0.06), sides=16)
+    for i, a in enumerate((0.5, 2.6, 4.4)):
+        x, y = 0.88 + math.cos(a) * 0.06, -0.42 + math.sin(a) * 0.06
+        p.tube("iron", [(x, y, 0.13), (x, y, 0.68)], 0.007, sides=7)
+        p.lathe("brass", [(0.006, 0), (0.014, 0.01), (0.012, 0.05), (0.018, 0.065), (0.004, 0.085)], (x, y, 0.67), sides=10)
+        if i < 2:
+            p.box("iron", ((0.09, 0.012, 0.13), (0.03, 0.012, 0.05))[i], (x, y, 0.1), (0, 0, a), 0.004)
+    p.tube("brass", [(0.88 + 0.06 * math.cos(a), -0.42 + 0.06 * math.sin(a), 0.62) for a in np.linspace(0, math.tau, 17)], 0.006, sides=6)
     return p.done()
 
 
@@ -946,8 +1093,458 @@ def shrub():
     return p.done()
 
 
+def snakeplant():
+    """Stiff blades that stand upright."""
+    p = Piece("snakeplant")
+    pot(p, 0.17, 0.26, "stone", 0.75)
+    for i in range(26):
+        a, r = i * 2.39996, 0.012 + 0.11 * math.sqrt(i / 26)
+        out, tall = Vector((math.cos(a), math.sin(a), 0)), rng.uniform(0.45, 0.95) * (1.1 - r * 2)
+        face = Matrix.Rotation(rng.uniform(-0.8, 0.8), 3, "Z") @ out
+        lean, twist = rng.uniform(0.05, 0.22), rng.uniform(-0.03, 0.03)
+        line = [Vector((0, 0, 0.21)) + out * (r + lean * t * t * tall) + Vector((-out.y, out.x, 0)) * twist * math.sin(3 * t) + Vector((0, 0, tall * t)) for t in np.linspace(0, 1, 9)]
+        p.leaf(line, [0.02, 0.03, 0.036, 0.038, 0.037, 0.034, 0.028, 0.017, 0.001], face, green(0.55, 0.95), 0.3)
+        for s in (-1, 1):  # a pale rim
+            side = Vector((-face.y, face.x, 0)) * s
+            p.tube("leaf", [q + side * w + face * w * 0.3 for q, w in zip(line, (0.02, 0.03, 0.036, 0.038, 0.037, 0.034, 0.028, 0.017, 0.001))], 0.0022, sides=3, tint=(3.2, 2.0, 1.2))
+    return p.done()
+
+
+def ficus():
+    """A small tree with a braided trunk."""
+    p = Piece("ficus")
+    p.lathe("clay", [(0.17, 0), (0.19, 0.02), (0.235, 0.3), (0.25, 0.32), (0.25, 0.36), (0.23, 0.37), (0.22, 0.32)], sides=28, tint=(0.8, 0.95, 1.05))
+    p.lathe("soil", [(0.22, 0.32), (0.01, 0.35)], sides=16)
+    for k in range(3):
+        p.tube("wood", [(0.028 * math.cos(math.tau * k / 3 + 5.5 * t), 0.028 * math.sin(math.tau * k / 3 + 5.5 * t), 0.33 + 0.85 * t) for t in np.linspace(0, 1, 26)], 0.021, sides=9, tint=(1.5, 1.3, 1.05))
+    tips = []
+    for i in range(17):
+        a, rise = i * 2.39996, rng.uniform(0.1, 1.2)
+        out, long = Vector((math.cos(a), math.sin(a), 0)), rng.uniform(0.25, 0.42)
+        line = [Vector((0, 0, 1.08 + 0.01 * i)) + out * long * t * math.cos(rise * 0.8) + Vector((0, 0, long * 1.5 * t * math.sin(rise) - 0.12 * t * t)) for t in np.linspace(0, 1, 6)]
+        p.tube("wood", line, [0.009, 0.008, 0.007, 0.005, 0.004, 0.002], sides=5, tint=(1.2, 1.1, 0.9))
+        tips += [(line[j].lerp(line[j + 1], rng.random()), out) for j in range(1, 5) for _ in range(9)]
+    for at, out in tips:
+        way = (out * rng.uniform(0.2, 1) + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.6, 0.5)))).normalized()
+        size = rng.uniform(0.055, 0.09)
+        p.leaf([at, at + way * size * 0.35, at + way * size * 0.75 - Vector((0, 0, 0.006)), at + way * size * 1.25 - Vector((0, 0, 0.022))], [0.003, size * 0.3, size * 0.26, 0.001], tint=green(0.6, 1.3))
+    return p.done()
+
+
+def ivystand():
+    """Ivy that hangs down from a slender column."""
+    p = Piece("ivystand")
+    p.lathe("wood", [(0.17, 0), (0.17, 0.03), (0.12, 0.05), (0.05, 0.09), (0.045, 0.2), (0.065, 0.32), (0.04, 0.45), (0.045, 0.75), (0.06, 0.82), (0.16, 0.86), (0.17, 0.88), (0.17, 0.9), (0.02, 0.9)], sides=24, tint=0.85)
+    p.lathe("clay", [(0.08, 0.9), (0.09, 0.91), (0.125, 1.03), (0.135, 1.05), (0.125, 1.08), (0.115, 1.05)], sides=24)
+    p.lathe("soil", [(0.115, 1.05), (0.01, 1.07)], sides=14)
+    for i in range(24):
+        a, falls, far = i * 2.39996, rng.uniform(0.15, 0.95) ** 1.3, rng.uniform(0.15, 0.26)
+        out = Vector((math.cos(a), math.sin(a), 0))
+        line = []
+        for t in np.linspace(0, 1, 16):
+            over = min(1, t / 0.25)
+            line.append(Vector((0, 0, 1.06)) + out * (far * math.sin(over * math.pi / 2) + 0.03 * math.sin(7 * t + i)) + Vector((-out.y, out.x, 0)) * 0.05 * math.sin(4 * t + 2 * i) + Vector((0, 0, 0.09 * math.sin(math.pi * min(1, t / 0.3)) - falls * max(0, t - 0.2))))
+        p.tube("leaf", line, 0.0035, sides=4, tint=(1.0, 0.8, 0.5))
+        for q in line[2:]:
+            for _ in range(2):
+                way = (out * rng.uniform(0.2, 1) + Vector((rng.uniform(-0.8, 0.8), rng.uniform(-0.8, 0.8), rng.uniform(-1, 0.2)))).normalized()
+                s = rng.uniform(0.028, 0.05)
+                p.leaf([q, q + way * s * 0.4, q + way * s, q + way * s * 1.7], [0.003, s * 0.75, s * 0.5, 0.001], tint=green(0.5, 1.2))
+    return p.done()
+
+
+def lily():
+    """White flowers on long stems, the only bright thing here."""
+    p = Piece("lily")
+    pot(p, 0.17, 0.28, "clay", (0.45, 0.6, 1.1))
+    for i in range(20):
+        a, long = i * 2.39996, rng.uniform(0.35, 0.6)
+        out, rise = Vector((math.cos(a), math.sin(a), 0)), rng.uniform(0.9, 1.7)
+        line = [Vector((0, 0, 0.24)) + out * (0.03 + long * 0.75 * t) + Vector((0, 0, long * (rise * t - 1.0 * t * t))) for t in np.linspace(0, 1, 8)]
+        p.leaf(line, [0.004, 0.006, 0.02, 0.036, 0.042, 0.036, 0.02, 0.001], tint=green(0.6, 1.05), fold=0.3)
+    for i in range(7):
+        a, tall = i * 2.39996 + 0.5, rng.uniform(0.6, 0.9)
+        out = Vector((math.cos(a), math.sin(a), 0))
+        line = [Vector((0, 0, 0.24)) + out * (0.02 + 0.2 * t * t) + Vector((0, 0, tall * t)) for t in np.linspace(0, 1, 7)]
+        p.tube("leaf", line, 0.005, sides=5, tint=(0.8, 1, 0.6))
+        way = (out * 0.8 + Vector((0, 0, 0.6))).normalized()
+        side = way.orthogonal().normalized()
+        for k in range(6):
+            turned = Matrix.Rotation(math.tau * k / 6, 3, way) @ side
+            p.leaf([line[-1], line[-1] + way * 0.035 + turned * 0.012, line[-1] + way * 0.075 + turned * 0.04, line[-1] + way * 0.085 + turned * 0.085], [0.004, 0.014, 0.017, 0.001], way, (1, 1, 1), 0.3, "petal")
+        p.tube("petal", [line[-1], line[-1] + way * 0.07], [0.003, 0.004], sides=5, tint=(1.2, 0.8, 0.1))
+    return p.done()
+
+
+def dragontree():
+    """Bare stems, each with a head of narrow leaves."""
+    p = Piece("dragontree")
+    p.box("wood", (0.38, 0.38, 0.32), (0, 0, 0.02), tint=0.7, bevel=0.012)
+    for z in (0.05, 0.27):
+        p.box("brass", (0.392, 0.392, 0.022), (0, 0, z), tint=0.8, bevel=0.003)
+    p.box("soil", (0.34, 0.34, 0.02), (0, 0, 0.33), bevel=0.003)
+    for k, (tall, a0) in enumerate(((1.35, 0.4), (0.95, 2.6), (0.6, 4.5))):
+        lean = Vector((math.cos(a0), math.sin(a0), 0))
+        trunk = [lean * (0.05 + 0.13 * t * t) + Vector((0, 0, 0.33 + (tall - 0.33) * t)) + Vector((0.012 * math.sin(9 * t), 0, 0)) for t in np.linspace(0, 1, 12)]
+        p.tube("wood", trunk, [0.021 - 0.0005 * j + 0.002 * (j % 2) for j in range(12)], sides=9, tint=(1.6, 1.4, 1.2))
+        for i in range(44):
+            a, rise = i * 2.39996, 1.5 - 1.7 * i / 44
+            out, long = Vector((math.cos(a), math.sin(a), 0)), rng.uniform(0.28, 0.42)
+            line = [trunk[-1] - Vector((0, 0, 0.0025 * i)) + out * long * t * math.cos(rise * 0.7) + Vector((0, 0, long * (math.sin(rise) * t - 0.75 * t * t))) for t in np.linspace(0, 1, 7)]
+            p.leaf(line, [0.006, 0.011, 0.013, 0.012, 0.01, 0.006, 0.001], tint=green(0.5, 1.15), fold=0.35)
+    return p.done()
+
+
+def withered():
+    """Nobody has watered this one for a hundred years."""
+    p = Piece("withered")
+    pot(p, 0.2, 0.3, "stone", 0.65)
+    def grow(at, way, thick, long, left):
+        line = [at]
+        for _ in range(5):
+            way = (way + Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), rng.uniform(-0.12, 0.2)))).normalized()
+            line.append(line[-1] + way * long / 5)
+        p.tube("wood", line, [thick * (1 - 0.09 * i) for i in range(6)], sides=6, tint=(1.1, 1.05, 1.0))
+        if left:
+            for _ in range(3 if left > 1 else 2):
+                grow(line[rng.randint(3, 5)], (way + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.2, 0.7))) * 0.9).normalized(), thick * 0.55, long * 0.72, left - 1)
+        elif rng.random() < 0.55:
+            q = line[-1]
+            p.leaf([q, q + Vector((0.01, 0, -0.03)), q + Vector((0.0, 0.012, -0.065)), q + Vector((-0.008, 0, -0.085))], [0.002, 0.014, 0.011, 0.001], Vector((0, 1, 0)), (2.6, 1.1, 0.5), 0.6)
+    grow(Vector((0, 0, 0.26)), Vector((0.05, 0, 1)), 0.026, 0.5, 3)
+    grow(Vector((0.03, 0.02, 0.26)), Vector((0.5, 0.3, 1)).normalized(), 0.017, 0.4, 2)
+    for _ in range(9):  # what fell
+        a, r = rng.random() * math.tau, rng.uniform(0.2, 0.34)
+        q = Vector((r * math.cos(a), r * math.sin(a), 0.006))
+        p.leaf([q, q + Vector((0.02, 0.01, 0.006)), q + Vector((0.045, 0.025, 0.004))], [0.002, 0.013, 0.001], tint=(2.4, 1.0, 0.45))
+    return p.done()
+
+
+# ---- Curiosities, for the cabinets in the walls ----
+
+def skull():
+    step = 0.0032
+    low, high = np.array([-0.09, -0.12, -0.002]), np.array([0.09, 0.11, 0.2])
+    n = ((high - low) / step).astype(int)
+    x, y, z = np.meshgrid(*[low[i] + step * np.arange(n[i]) for i in range(3)], indexing="ij")
+    ax = np.abs(x)
+    ball = lambda cx, cy, cz, rx, ry, rz: (np.sqrt(((ax - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2) - 1) * min(rx, ry, rz)
+    def join(a, b, k):
+        h = np.maximum(k - np.abs(a - b), 0) / k
+        return np.minimum(a, b) - h * h * k / 4
+    cut = lambda a, b, k: -join(-a, b, k)
+    d = ball(0, 0.015, 0.125, 0.068, 0.085, 0.066)
+    d = join(d, ball(0, -0.045, 0.085, 0.045, 0.04, 0.045), 0.03)
+    d = join(d, ball(0.048, -0.045, 0.085, 0.017, 0.03, 0.009), 0.012)  # cheekbones
+    d = join(d, ball(0, -0.055, 0.045, 0.031, 0.027, 0.022), 0.016)  # upper jaw
+    d = join(d, ball(0.025, -0.072, 0.116, 0.022, 0.01, 0.007), 0.012)  # brow
+    d = cut(d, ball(0.027, -0.085, 0.097, 0.0175, 0.026, 0.0155), 0.006)
+    d = cut(d, ball(0.005, -0.092, 0.071, 0.0065, 0.02, 0.011), 0.004)
+    jaw = np.maximum(ball(0, -0.028, 0.02, 0.043, 0.06, 0.019), -ball(0, -0.012, 0.028, 0.032, 0.05, 0.03))
+    d = np.minimum(d, jaw)
+    teeth = np.maximum(np.abs(np.sqrt((x / 0.027) ** 2 + ((y + 0.052) / 0.027) ** 2) - 1) * 0.027 - 0.0035, np.maximum(np.abs(z - 0.031) - 0.009, y + 0.055))
+    teeth = np.maximum(teeth, 0.0011 - np.abs(((np.arctan2(x, -(y + 0.052)) / 0.29) % 1) - 0.5) * 0.008 - 0.0) 
+    d = np.minimum(d, teeth)
+    grid = vdb.FloatGrid(0.012)
+    grid.copyFromArray(np.clip(d, -0.012, 0.012))
+    points, triangles, quads = grid.convertToPolygons(isovalue=0.0, adaptivity=0.25)
+    part = bmesh.new()
+    corners = [part.verts.new(low + step * c) for c in points]
+    for q in [*triangles, *quads]:
+        try:
+            part.faces.new([corners[i] for i in q[::-1]])
+        except ValueError:
+            pass
+    bmesh.ops.recalc_face_normals(part, faces=part.faces[:])
+    p = Piece("skull")
+    p.take(part, "bone")
+    return p.done()
+
+
+def jar():
+    """Something in spirit."""
+    p = Piece("jar")
+    p.lathe("wood", [(0.07, 0), (0.072, 0.012), (0.065, 0.018)], sides=24, tint=0.7)
+    p.tube("bone", [(0.0, 0, 0.035), (0.02, 0.006, 0.06), (0.012, -0.012, 0.09), (-0.015, -0.006, 0.105), (-0.02, 0.012, 0.13), (0.0, 0.012, 0.15), (0.012, 0, 0.165)], [0.006, 0.013, 0.016, 0.015, 0.014, 0.016, 0.006], sides=10, tint=(1.1, 0.8, 0.65))
+    p.lathe("glass", [(0.058, 0.018), (0.06, 0.03), (0.06, 0.17), (0.05, 0.188), (0.044, 0.2)], sides=28)
+    p.lathe("brass", [(0.046, 0.196), (0.05, 0.2), (0.05, 0.215), (0.02, 0.222), (0.012, 0.236), (0.003, 0.24)], sides=24)
+    return p.done()
+
+
+def hourglass():
+    p = Piece("hourglass")
+    for z in (0, 0.2):
+        p.lathe("wood", [(0.06, z), (0.066, z + 0.006), (0.066, z + 0.014), (0.056, z + 0.02)], sides=24, tint=0.9)
+    for i in range(3):
+        a = math.tau * i / 3 + 0.5
+        p.lathe("brass", [(0.004, 0.02), (0.006, 0.05), (0.004, 0.08), (0.008, 0.11), (0.004, 0.14), (0.006, 0.17), (0.004, 0.2)], (0.053 * math.cos(a), 0.053 * math.sin(a), 0), sides=8)
+    p.lathe("paper", [(0.034, 0.024), (0.036, 0.04), (0.02, 0.058), (0.002, 0.068)], sides=20)
+    p.lathe("paper", [(0.003, 0.118), (0.016, 0.135), (0.024, 0.15), (0.002, 0.147)], sides=20)
+    p.lathe("glass", [(0.036, 0.022), (0.041, 0.045), (0.036, 0.075), (0.012, 0.1), (0.005, 0.11), (0.012, 0.12), (0.036, 0.145), (0.041, 0.175), (0.036, 0.198)], sides=24)
+    return p.done()
+
+
+def ammonite():
+    """A snail turned to stone, on a stand."""
+    p = Piece("ammonite")
+    p.box("wood", (0.13, 0.08, 0.022), tint=0.7, bevel=0.006)
+    p.tube("brass", [(0, 0.012, 0.02), (0, 0.015, 0.05)], 0.004, sides=6)
+    line = [(0.09 * math.exp(-0.115 * a) * math.cos(a), 0, 0.125 + 0.09 * math.exp(-0.115 * a) * math.sin(a)) for a in np.linspace(0, 19, 170)]
+    p.tube("bone", line, [0.031 * math.exp(-0.115 * a) * (1 + 0.1 * (k % 4 < 2)) for k, a in enumerate(np.linspace(0, 19, 170))], sides=12, tint=(0.75, 0.6, 0.48))
+    return p.done()
+
+
+def crystal():
+    p = Piece("crystal")
+    p.lathe("stone", [(0.07, 0), (0.08, 0.012), (0.066, 0.03), (0.02, 0.04)], sides=9, tint=0.5)
+    for i in range(9):
+        a, lean, tall, r = i * 2.39996, rng.uniform(0.1, 0.75) if i else 0.05, rng.uniform(0.07, 0.15) if i else 0.19, rng.uniform(0.011, 0.02)
+        way = Vector((math.cos(a) * math.sin(lean), math.sin(a) * math.sin(lean), math.cos(lean)))
+        turn = Vector((0, 0, 1)).rotation_difference(way).to_euler()
+        part = bmesh.new()
+        rows = [[part.verts.new((rad * math.cos(math.tau * k / 6), rad * math.sin(math.tau * k / 6), z)) for k in range(6)] for rad, z in ((r * 0.8, 0), (r, tall * 0.75), (0.0008, tall))]
+        for lo, hi in zip(rows, rows[1:]):
+            for k in range(6):
+                part.faces.new((lo[k], lo[(k + 1) % 6], hi[(k + 1) % 6], hi[k]))
+        p.take(part, "gem", way * 0.02 + Vector((way.x, way.y, 0)) * 0.03 + Vector((0, 0, 0.015)), turn, (0.55, 0.45, 0.9), smooth=False)
+    return p.done()
+
+
+def graveslab():
+    """Stands in a niche: a pointed arch, a sword, and lines nobody can read any more. Its back at y = 0, 0.9 x 2.9 m."""
+    p = Piece("graveslab")
+    p.box("stone", (1.0, 0.16, 0.16), (0, -0.08, 0), tint=0.75, bevel=0.02)
+    def pointed(w, z0, spring, y0, y1, tint, bevel):
+        rise = w * 0.95
+        arc = [(w / 2 - w * (1 - math.cos(a)), spring + rise * math.sin(a) / math.sin(math.pi / 3)) for a in np.linspace(0, math.pi / 3, 9)]
+        p.prism("stone", [(-w / 2, z0), (w / 2, z0)] + arc[:-1] + [(0, spring + rise)] + [(-x, z) for x, z in arc[:-1][::-1]], y0, y1, tint=tint, bevel=bevel)
+        return arc, spring + rise
+    pointed(0.92, 0.16, 1.95, -0.09, 0, 0.72, 0.014)
+    arc, top = pointed(0.74, 0.3, 1.85, -0.1, -0.02, 0.6, 0.006)
+    for s in (-1, 1):  # a round moulding along its edge, with small leaves
+        line = [(s * 0.4, -0.1, 0.24), (s * 0.4, -0.1, 1.9)] + [(s * x * 1.08, -0.1, z + 0.05) for x, z in arc[1:]]
+        p.tube("stone", line, 0.022, sides=10, tint=0.95)
+        for k, (x, z) in enumerate(arc[2::2]):
+            p.lathe("stone", [(0.03, 0), (0.035, 0.02), (0.012, 0.045)], (s * (x * 1.12 + 0.05), -0.06, z + 0.1), (0, s * 0.8, 0), sides=10, tint=0.9)
+    # The sword, point down
+    p.prism("stone", [(-0.034, 1.5), (-0.024, 0.78), (0, 0.68), (0.024, 0.78), (0.034, 1.5)], -0.135, -0.09, tint=0.98, bevel=0.012)
+    p.tube("stone", [(-0.17, -0.115, 1.48), (-0.09, -0.125, 1.515), (0.09, -0.125, 1.515), (0.17, -0.115, 1.48)], [0.018, 0.024, 0.024, 0.018], sides=10, tint=0.98)
+    p.tube("stone", [(0, -0.12, 1.52), (0, -0.12, 1.72)], 0.019, sides=10, tint=0.95)
+    p.lathe("stone", [(0.045, -0.02), (0.05, 0), (0.045, 0.02)], (0, -0.12, 1.76), (math.pi / 2, 0, 0), sides=20, tint=0.98)
+    # A rose above it
+    for ring, count, size in ((0.085, 8, 0.036), (0.045, 5, 0.026)):
+        for i in range(count):
+            a = math.tau * i / count
+            p.lathe("stone", [(size, 0), (size * 0.9, 0.014), (size * 0.3, 0.022)], (ring * math.cos(a), -0.1, 2.12 + ring * math.sin(a)), (math.pi / 2, 0, 0), sides=12, tint=0.98)
+    p.lathe("stone", [(0.022, 0), (0.018, 0.024), (0.004, 0.03)], (0, -0.1, 2.12), (math.pi / 2, 0, 0), sides=12, tint=1.0)
+    for row in range(4):  # writing
+        x = -0.28
+        while x < 0.27:
+            w = rng.uniform(0.018, 0.04)
+            if rng.random() < 0.82:
+                p.box("stone", (0.007, 0.012, 0.045), (x, -0.102, 0.36 + row * 0.075), (0, rng.choice((0, 0, 0.5, -0.5)), 0), 0.002, 0.35)
+                if rng.random() < 0.6:
+                    p.box("stone", (w * 0.7, 0.012, 0.007), (x + w * 0.35, -0.102, 0.36 + row * 0.075 + rng.choice((0.0, 0.02, 0.038))), (0, 0, 0), 0.002, 0.35)
+            x += w + 0.008
+    return p.done()
+
+
+# ---- Doors ----
+
+def doorleaf(name, to):
+    """One leaf of a double door, its hinge at x = 0, 0.787 m wide and 3.355 m tall: carved frames, iron that branches out over it. to: which way it reaches."""
+    p = Piece(name)
+    wide, tall, half = 0.784, 3.35, 0.036
+    X = lambda x: to * x
+    for i in range(4):  # planks behind
+        p.box("wood", (wide / 4 - 0.004, 0.044, tall - 0.02), (X(wide * (i + 0.5) / 4), 0, 0.015), tint=rng.uniform(0.62, 0.85), bevel=0.006, grain=2)
+    for front in (-1, 1):
+        y = front * 0.03
+        for x, w in ((0.055, 0.11), (wide - 0.06, 0.12)):
+            p.box("wood", (w, 0.03, tall - 0.02), (X(x), y, 0.012), tint=rng.uniform(0.9, 1.05), bevel=0.009, grain=2)
+        for z, h in ((0.012, 0.24), (1.22, 0.13), (1.74, 0.13), (2.62, 0.12), (tall - 0.15, 0.14)):
+            p.box("wood", (wide - 0.23, 0.03, h), (X(wide / 2 - 0.005), y, z), tint=rng.uniform(0.9, 1.05), bevel=0.009, grain=0)
+        mid, w = wide / 2 - 0.005, wide - 0.23
+        def moulding(points, tint=1.0):
+            p.tube("wood", [(X(mid + a), front * 0.042, b) for a, b in points], 0.012, sides=6, tint=tint)
+        # Below: a panel with folds like linen
+        moulding([(-w / 2, 0.262), (w / 2, 0.262), (w / 2, 1.21), (-w / 2, 1.21), (-w / 2, 0.262)])
+        for k in range(5):
+            x = mid + (k - 2) * w / 5.6
+            p.tube("wood", [(X(x), front * 0.024, z) for z in (0.31, 0.36, 1.1, 1.16)], [0.012, 0.034, 0.034, 0.012], sides=10, tint=0.95)
+        # The middle belongs to the sign; above it pointed arches
+        moulding([(-w / 2, 1.36), (w / 2, 1.36), (w / 2, 1.73), (-w / 2, 1.73), (-w / 2, 1.36)])
+        for s in (-1, 1):
+            moulding([(s * w / 2, 1.88)] + [(s * (w / 2 - w * (1 - math.cos(a))), 2.2 + 0.36 * math.sin(a) / math.sin(math.pi / 3)) for a in np.linspace(0, math.pi / 3, 8)])
+            for c in (-1, 1):
+                moulding([(c * w / 4 + s * w / 4, 1.88)] + [(c * w / 4 + s * (w / 4 - w / 2 * (1 - math.cos(a))), 2.05 + 0.18 * math.sin(a) / math.sin(math.pi / 3)) for a in np.linspace(0, math.pi / 3, 6)], 0.95)
+        ring = [(0.075 * math.cos(a), 2.33 + 0.075 * math.sin(a)) for a in np.linspace(0, math.tau, 17)]
+        moulding(ring)
+        for k in range(4):
+            a = math.tau * k / 4 + math.pi / 4
+            p.lathe("wood", [(0.026, 0), (0.022, 0.012), (0.006, 0.018)], (X(mid + 0.035 * math.cos(a)), front * 0.026, 2.33 + 0.035 * math.sin(a)), (front * -math.pi / 2, 0, 0), sides=10, tint=1.05)
+        moulding([(-w / 2, 2.75), (w / 2, 2.75), (w / 2, tall - 0.17), (-w / 2, tall - 0.17), (-w / 2, 2.75)])
+        for a, b in (((-w / 2, 2.75), (w / 2, tall - 0.17)), ((w / 2, 2.75), (-w / 2, tall - 0.17))):
+            moulding([a, b], 0.9)
+        # Iron: straps that end in curls
+        for z in (0.13, 1.285, 1.805, tall - 0.08):
+            p.box("iron", (0.5, 0.012, 0.05), (X(0.25), front * 0.049, z - 0.025), tint=1, bevel=0.004, grain=0)
+            for s in (-1, 1):
+                p.tube("iron", [(X(0.47), front * 0.05, z), (X(0.53), front * 0.05, z + s * 0.02), (X(0.575), front * 0.05, z + s * 0.055), (X(0.55), front * 0.05, z + s * 0.085), (X(0.515), front * 0.05, z + s * 0.07), (X(0.53), front * 0.05, z + s * 0.052)], [0.012, 0.012, 0.011, 0.009, 0.008, 0.009], sides=6)
+            p.prism("iron", [(X(0.5), z - 0.018), (X(0.6), z - 0.022), (X(0.655), z), (X(0.6), z + 0.022), (X(0.5), z + 0.018)], front * 0.043, front * 0.056, bevel=0.003)
+            for x in (0.05, 0.15, 0.25, 0.35, 0.45):
+                p.lathe("iron", [(0.016, 0), (0.014, 0.008), (0.005, 0.014)], (X(x), front * 0.054, z), (front * -math.pi / 2, 0, 0), sides=8, tint=1.3)
+        p.tube("iron", [(X(0.012), front * 0.03, z) for z in (0.09, 0.17)], 0.018, sides=8)
+        # The plate of the lock
+        plate = [(-0.045, 1.42), (0.0, 1.385), (0.045, 1.42), (0.05, 1.5), (0.04, 1.58), (0.05, 1.66), (0.045, 1.73), (0.0, 1.765), (-0.045, 1.73), (-0.05, 1.66), (-0.04, 1.58), (-0.05, 1.5)]
+        p.prism("iron", [(X(wide - 0.0532) + a, b) for a, b in plate], front * 0.044, front * 0.054, bevel=0.004, tint=1.2)
+        for z in (1.41, 1.74):
+            p.lathe("brass", [(0.009, 0), (0.008, 0.005), (0.002, 0.008)], (X(wide - 0.0532), front * 0.053, z), (front * -math.pi / 2, 0, 0), sides=8)
+        p.lathe("iron", [(0.012, 0), (0.012, 0.012), (0.004, 0.016)], (X(wide - 0.0532), front * 0.052, 1.5), (front * -math.pi / 2, 0, 0), sides=10)
+        p.tube("iron", [(X(wide - 0.0532) + 0.036 * math.cos(a), front * (0.072 - 0.01 * math.sin(a)), 1.462 + 0.04 * math.sin(a)) for a in np.linspace(0, math.tau, 19)], 0.007, sides=7, tint=1.2)
+    return p.done()
+
+
+def doorleaf_left():
+    return doorleaf("doorleaf_left", 1)
+
+
+def doorleaf_right():
+    return doorleaf("doorleaf_right", -1)
+
+
+def keyhole():
+    """The colour round the hole itself."""
+    p = Piece("keyhole")
+    for front in (-1, 1):
+        ring = [(0.026 * math.cos(a), front * 0.055, 0.03 * math.sin(a)) for a in np.linspace(0, math.tau, 25)]
+        p.tube("gem", ring, 0.0065, sides=8)
+        p.lathe("iron", [(0.012, 0), (0.0115, 0.002)], (0, front * 0.054, 0.008), (front * -math.pi / 2, 0, 0), sides=14, tint=0.05)
+        p.box("iron", (0.009, 0.004, 0.03), (0, front * 0.0545, -0.022), tint=0.05, bevel=0.0005)
+    return p.done()
+
+
+def sign(name, outline):
+    """The colour of a lock in glass, held by iron: a boss with rays. Its middle is the origin, it shows on both sides of a leaf."""
+    p = Piece(name)
+    for front in (-1, 1):
+        turn = (front * -math.pi / 2, 0, 0)
+        y = front * 0.04
+        p.lathe("iron", [(0.158, 0), (0.162, 0.008), (0.15, 0.018), (0.142, 0.014)], (0, y, 0), turn, sides=44, tint=1.0)
+        p.lathe("brass", [(0.142, 0), (0.144, 0.014), (0.138, 0.02), (0.132, 0.014)], (0, y, 0), turn, sides=44, tint=0.8)
+        for i in range(16):
+            a = math.tau * (i + 0.5) / 16
+            p.lathe("iron", [(0.01, 0), (0.008, 0.007), (0.002, 0.01)], (0.151 * math.cos(a), y + front * 0.014, 0.151 * math.sin(a)), turn, sides=8, tint=1.4)
+        # The glass: cut with a rim, in the shape of the colour
+        rings = [(1, 0.004), (0.97, 0.016), (0.72, 0.034), (0.0, 0.038)]
+        part = bmesh.new()
+        rows = [[part.verts.new((x * m, y + front * up, z * m)) for x, z in outline] for m, up in rings[:3]]
+        for a, b in zip(rows, rows[1:]):
+            for k in range(len(outline)):
+                part.faces.new((a[k], a[(k + 1) % len(outline)], b[(k + 1) % len(outline)], b[k]))
+        top = part.verts.new((0, y + front * rings[3][1], 0))
+        for k in range(len(outline)):
+            part.faces.new((rows[-1][k], rows[-1][(k + 1) % len(outline)], top))
+        p.take(part, "gem", tint=1.0, smooth=False, lit=1.0)
+        p.tube("brass", [(x * 1.03, y + front * 0.008, z * 1.03) for x, z in outline + outline[:1]], 0.007, sides=7)
+        # Iron leaves between glass and ring
+        for i in range(8):
+            a = math.tau * i / 8 + math.pi / 8
+            inner = 0.1
+            p.leaf([(r * math.cos(a), y + front * 0.008, r * math.sin(a)) for r in (inner - 0.01, inner + 0.012, inner + 0.032, 0.14)], [0.004, 0.016, 0.012, 0.002], Vector((0, front, 0)), (0.9, 0.9, 0.9), 0.4, "iron")
+    return p.done()
+
+
+def sign_gold():
+    return sign("sign_gold", [(0.09 * math.cos(a), 0.09 * math.sin(a)) for a in np.linspace(0, math.tau, 21)[:-1]])
+
+
+def sign_blue():
+    return sign("sign_blue", [(-0.078, -0.078), (0.078, -0.078), (0.078, 0.078), (-0.078, 0.078)])
+
+
+def sign_purple():
+    return sign("sign_purple", [(0, -0.112), (0.112, 0), (0, 0.112), (-0.112, 0)])
+
+
+def doorframe():
+    """Round both leaves: posts with rings, a lintel with a carved crown. 1.944 m wide, 3.6 m tall."""
+    p = Piece("doorframe")
+    for s in (-1, 1):
+        x = s * 0.882
+        p.box("wood", (0.18, 0.28, 3.36), (x, 0, 0), tint=0.75, bevel=0.012, grain=2)
+        for front in (-1, 1):
+            y = front * 0.135
+            p.box("wood", (0.2, 0.09, 0.3), (x, y, 0), tint=0.85, bevel=0.018)
+            p.lathe("wood", [(0.05, 0.3), (0.06, 0.33), (0.04, 0.37), (0.042, 1.0), (0.055, 1.03), (0.04, 1.06), (0.042, 2.0), (0.055, 2.03), (0.04, 2.06), (0.04, 3.0), (0.06, 3.04), (0.045, 3.08), (0.07, 3.17), (0.075, 3.22)], (x, y, 0), sides=16, tint=1.0)
+            p.box("wood", (0.2, 0.1, 0.08), (x, y, 3.22), tint=0.9, bevel=0.012)
+    p.box("wood", (1.95, 0.3, 0.27), (0, 0, 3.36), tint=0.8, bevel=0.012, grain=0)
+    for front in (-1, 1):
+        y = front * 0.15
+        for z, d in ((3.36, 0.035), (3.58, 0.05)):
+            p.box("wood", (1.95, d * 2, 0.045), (0, y, z), tint=0.95, bevel=0.012, grain=0)
+        for i in range(12):
+            for s in (-1, 1):
+                x = s * (0.2 + i * 0.06)
+                p.leaf([(x, y, 3.44), (x + s * 0.03, y + front * 0.014, 3.47), (x + s * 0.055, y + front * 0.012, 3.51), (x + s * 0.05, y, 3.55)], [0.005, 0.02, 0.015, 0.001], Vector((0, front, 0)), (1.05, 1.05, 1.05), 0.35, "wood")
+        p.lathe("wood", [(0.11, 0), (0.115, 0.02), (0.09, 0.035), (0.08, 0.025)], (0, y, 3.48), (front * -math.pi / 2, 0, 0), sides=28, tint=1.0)
+    return p.done()
+
+
+# ---- The lighter: its middle at the foot, in the size it has in the game's shelves (a little larger than life) ----
+
+def lighter_body():
+    p = Piece("lighter_body")
+    p.box("brass", (0.088, 0.034, 0.104), (0, 0, 0), bevel=0.0075, tint=1.0, segments=4)
+    p.box("brass", (0.0895, 0.0355, 0.005), (0, 0, 0.098), bevel=0.002, tint=0.7)
+    p.box("brass", (0.0895, 0.0355, 0.004), (0, 0, 0.008), bevel=0.0018, tint=0.7)
+    for front in (-1, 1):  # engraved: an open book under a flame
+        y, turn = front * 0.0172, (front * -math.pi / 2, 0, 0)
+        p.tube("steel", [(0.028 * math.cos(a), y, 0.054 + 0.034 * math.sin(a)) for a in np.linspace(0, math.tau, 33)], 0.0011, sides=6)
+        for s in (-1, 1):
+            p.tube("steel", [(0, y, 0.036), (s * 0.009, y, 0.0395), (s * 0.018, y, 0.037), (s * 0.018, y, 0.049), (s * 0.009, y, 0.0515), (0, y, 0.048)], 0.001, sides=5)
+            p.tube("steel", [(0, y, 0.054), (s * 0.006, y, 0.06), (s * 0.0045, y, 0.068), (0, y, 0.078)], [0.0012, 0.0016, 0.0013, 0.0004], sides=5)
+        p.tube("steel", [(0, y, 0.036), (0, y, 0.048)], 0.001, sides=5)
+    # What sticks out: a chimney with holes round the wick, the arms of the wheel, the cam
+    p.box("steel", (0.082, 0.029, 0.006), (0, 0, 0.1035), bevel=0.002, tint=0.8)
+    for front in (-1, 1):
+        p.box("steel", (0.05, 0.0022, 0.036), (-0.008, front * 0.0112, 0.108), bevel=0.0008, tint=1.0)
+        for i in range(4):
+            for r in range(2):
+                p.lathe("iron", [(0.0033, 0), (0.0031, 0.0004)], (-0.026 + i * 0.0105, front * 0.0123, 0.118 + r * 0.0125), (front * -math.pi / 2, 0, 0), sides=10, tint=0.04)
+    p.box("steel", (0.0022, 0.0225, 0.036), (-0.032, 0, 0.108), bevel=0.0008, tint=0.95)
+    p.tube("paper", [(-0.012, 0, 0.108), (-0.012, 0.001, 0.136)], 0.0048, sides=8, tint=(0.5, 0.4, 0.32))
+    p.tube("iron", [(-0.012, 0.001, 0.134), (-0.0115, 0.0015, 0.142)], [0.0048, 0.003], sides=8, tint=0.15)
+    p.box("steel", (0.012, 0.004, 0.012), (0.036, 0, 0.108), bevel=0.0015, tint=0.7)
+    return p.done()
+
+
+def lighter_lid():
+    """Its hinge is the origin."""
+    p = Piece("lighter_lid")
+    p.box("brass", (0.088, 0.034, 0.047), (-0.044, 0, 0.0015), bevel=0.0075, tint=1.0, segments=4)
+    p.box("brass", (0.0895, 0.0355, 0.004), (-0.044, 0, 0.002), bevel=0.0018, tint=0.7)
+    p.box("iron", (0.078, 0.024, 0.0012), (-0.044, 0, 0.0), bevel=0.0003, tint=0.1)
+    for k in range(3):
+        p.tube("brass", [(0.0015, -0.011 + k * 0.008, 0), (0.0015, -0.005 + k * 0.008, 0)], 0.0028, sides=8, tint=0.8)
+    return p.done()
+
+
+def lighter_wheel():
+    """Turns about its middle."""
+    p = Piece("lighter_wheel")
+    p.lathe("steel", [(0.0085, -0.0045), (0.0098, -0.004), (0.0098, 0.004), (0.0085, 0.0045)], (0, 0, 0), (math.pi / 2, 0, 0), sides=22, tint=0.55)
+    for i in range(22):
+        a = math.tau * i / 22
+        p.box("steel", (0.0012, 0.0085, 0.0022), (0.0094 * math.cos(a), 0, 0.0094 * math.sin(a)), (0, math.pi / 2 - a, 0), 0.0003, 0.8)
+    p.lathe("brass", [(0.0032, -0.0075), (0.0032, 0.0075)], (0, 0, 0), (math.pi / 2, 0, 0), sides=10)
+    return p.done()
+
+
 wanted = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
-things = [make() for make in (armchair, sofa, loveseat, desk, chair, roundtable, globe, ladder, lectern, clock, cabinet, chest, fireplace, column, bust, candelabrum, palm, fern, bigleaf, shrub)
+things = [make() for make in (armchair, sofa, loveseat, desk, chair, roundtable, tablecloth, globe, ladder, lectern, clock, cabinet, chest, fireplace, column, bust, candelabrum, palm, fern, bigleaf, shrub,
+                              snakeplant, ficus, ivystand, lily, dragontree, withered, skull, jar, hourglass, ammonite, crystal, graveslab,
+                              doorleaf_left, doorleaf_right, doorframe, keyhole, sign_gold, sign_blue, sign_purple, lighter_body, lighter_lid, lighter_wheel)
           if not wanted or make.__name__ in wanted]
 for thing in things:
     size = thing.dimensions * UNIT
@@ -967,6 +1564,7 @@ if "--" in sys.argv:
     camera.location, camera.rotation_euler = (3.15, -12, 7.0), (math.radians(63), 0, 0)
     if wanted:
         for i, thing in enumerate(things):
+            thing.scale = [1 / max(thing.dimensions)] * 3  # all as large as each other
             thing.location = (i % 4 * 1.15, -(i // 4) * 1.6, 0)
         camera.location = (0.575 * (min(len(wanted), 4) - 1), -12, 6.4)
     scene.collection.objects.link(camera)
@@ -979,7 +1577,7 @@ if "--" in sys.argv:
     bpy.ops.mesh.primitive_plane_add(size=40)
     scene.world = bpy.data.worlds.new("world")
     scene.world.color = (0.08, 0.08, 0.09)
-    scene.render.engine, scene.cycles.samples = "CYCLES", 24
+    scene.render.engine, scene.cycles.samples = "CYCLES", 12
     scene.cycles.use_denoising = True
     scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 1700, 1300, os.path.abspath(sys.argv[sys.argv.index("--") + 1])
     bpy.ops.render.render(write_still=True)

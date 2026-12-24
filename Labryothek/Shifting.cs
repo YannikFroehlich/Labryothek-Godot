@@ -21,7 +21,7 @@ public partial class Main
     /// <summary>
     /// Builds the maze as if the bookcases were not there, and puts them in.
     /// </summary>
-    private MazeMesh BuildMaze(bool generated)
+    private IEnumerable<int> BuildMaze(bool generated)
     {
         shiftPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
         shifting = generated && plan == null ? new ShiftingShelves(game, Math.Max(2, game.Map.Count(c => c.Type != CellType.Wall) / CellsPerShelf), shiftPlaces) : null;
@@ -31,6 +31,8 @@ public partial class Main
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
         var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
+        foreach (int part in built.Build())
+            yield return part;
         foreach (var cell in hidden)
         {
             cell.Type = CellType.Wall;
@@ -44,7 +46,7 @@ public partial class Main
             StandShelf(shelvesInPlan[corridor], block);
         }
         level.AddChild(rumbling = new AudioStreamPlayer3D { Bus = Sounds.Effects, MaxDistance = 16, UnitSize = 4 });
-        return built;
+        maze = built;
     }
 
     private void PlaceBookcase(Cell cell)

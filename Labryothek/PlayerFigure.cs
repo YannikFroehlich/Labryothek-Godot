@@ -45,7 +45,22 @@ public partial class PlayerFigure : Figure
     public Vector3 TorchAt => Transform * torch.Position;
     private Vector3 pulled; // towards the shoulder
     public const float TorchLength = (TorchFire - TorchGrip) * Size; // from the fist to the fire
-    private readonly ShaderMaterial fire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
+    private const float FireTall = 0.4f; // of the flame, on the scale of the stick
+    private readonly ShaderMaterial fire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") }, rags = new() { Shader = GD.Load<Shader>("res://rags.gdshader") };
+    private readonly MeshInstance3D flame;
+
+    /// <summary>
+    /// Only the space a fire can be in; torch.gdshader does the rest.
+    /// </summary>
+    public static MeshInstance3D FireIn(Material look, float tall) => new()
+    {
+        Mesh = new BoxMesh { Size = new Vector3(2.2f, 1, 2.2f), Material = look }, Scale = Vector3.One * tall, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+    };
+
+    /// <summary>
+    /// Where the fire was: what rises from it still hangs there when the hand has long moved on.
+    /// </summary>
+    private readonly Vector3[] smoke = new Vector3[5];
     private readonly CpuParticles3D sparks = new()
     {
         Amount = 9, Lifetime = 0.9, LocalCoords = false, Position = new Vector3(0, TorchFire, 0), Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -92,14 +107,62 @@ public partial class PlayerFigure : Figure
         return new Vector3(eyes.X + (left ? -0.12f : 0.12f), 0.03f + height, eyes.Z - 0.13f - ahead);
     }
 
-    /// <param name="power">0..1, goes with its light.</param>
-    /// <param name="lean">Blown to the left (-) or right (+).</param>
-    public void Burn(float power, float lean)
+    private readonly CpuParticles3D fumes = new()
     {
-        fire.SetShaderParameter("power", Mathf.Clamp(power, 0, 1));
-        fire.SetShaderParameter("lean", lean);
+        Amount = 22, Lifetime = 1.7, LocalCoords = false, Emitting = false, Position = new Vector3(0, TorchFire - 0.03f, 0), Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.015f, Direction = Vector3.Up, Spread = 9, Gravity = new Vector3(0, 0.05f, 0), InitialVelocityMin = 0.1f, InitialVelocityMax = 0.17f,
+        ScaleAmountMin = 0.7f, ScaleAmountCurve = Grows(), ColorRamp = new Gradient { Offsets = new[] { 0f, 0.15f, 1f }, Colors = new[] { new Color(1, 1, 1, 0), new Color(1, 1, 1, 0.2f), new Color(1, 1, 1, 0) } },
+        Mesh = new QuadMesh
+        {
+            Size = Vector2.One * 0.075f, Material = new StandardMaterial3D
+            {
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, BillboardKeepScale = true, VertexColorUseAsAlbedo = true, AlbedoColor = new Color(0.42f, 0.41f, 0.4f), Roughness = 1, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+                AlbedoTexture = new GradientTexture2D { Fill = GradientTexture2D.FillEnum.Radial, FillFrom = Vector2.One * 0.5f, FillTo = new Vector2(1, 0.5f), Gradient = new Gradient { Offsets = new[] { 0f, 1f }, Colors = new[] { Colors.White, new Color(1, 1, 1, 0) } } }
+            }
+        }
+    };
+
+    private static Curve Grows()
+    {
+        var curve = new Curve();
+        curve.AddPoint(new Vector2(0, 0.2f));
+        curve.AddPoint(new Vector2(1, 1));
+        return curve;
+    }
+
+    /// <summary>
+    /// The rags smoke.
+    /// </summary>
+    public bool Fumes { set => fumes.Emitting = value; }
+
+    /// <param name="power">0..1, goes with its light.</param>
+    /// <param name="left">0..1: how much there is left to burn. The rags shrink in their cage and the fire gets smaller.</param>
+    public void Burn(float power, float left, float dt)
+    {
+        const float follows = 0.05f, limp = 0.42f, most = 0.62f; // seconds from one fifth of the fire to the next; how much of the way it stays behind, in heights
+        var at = flame.GlobalPosition;
+        if (at.DistanceTo(smoke[0]) > 0.5f) // put somewhere else
+            Array.Fill(smoke, at);
+        smoke[0] = at;
+        for (float rest = dt; rest > 0; rest -= 0.008f)
+            for (int i = 1; i < smoke.Length; i++)
+                smoke[i] = smoke[i].Lerp(smoke[i - 1], 1 - Mathf.Exp(-Math.Min(rest, 0.008f) / follows));
+        float tall = flame.GlobalBasis.Y.Length();
+        var trail = smoke.Select(s => (s - at) * limp / tall).ToArray();
+        float bent = most / (most + trail[^1].Length()); // the harder it is blown, the less it gives way
+        fire.SetShaderParameter("trail", trail.Select(t => t * bent).ToArray());
+        flame.SetInstanceShaderParameter("power", Mathf.Clamp(power, 0, 1.1f));
+        flame.Scale = Vector3.One * FireTall * Mathf.Lerp(0.6f, 1, left);
+        flame.Position = new Vector3(0, Mathf.Lerp(TorchFire - 0.155f, TorchFire - 0.095f, left), 0);
+        rags.SetShaderParameter("left", left);
+        rags.SetShaderParameter("heat", Mathf.Clamp(power, 0, 1));
         sparks.Emitting = power > 0.5f;
     }
+
+    /// <summary>
+    /// Glows on for a while after it went out.
+    /// </summary>
+    public float Embers { set => rags.SetShaderParameter("embers", value); }
 
     /// <summary>
     /// Without the head: seen through its own eyes.
@@ -128,13 +191,17 @@ public partial class PlayerFigure : Figure
 
         torch = Load("fackel", Layer, Paint);
         foreach (var part in torch.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
-            part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // its own light is far too close
-        torch.AddChild(new MeshInstance3D
         {
-            Mesh = new QuadMesh { Size = new Vector2(0.13f, 0.2f), CenterOffset = new Vector3(0, 0.082f, 0), Material = fire }, Position = new Vector3(0, TorchFire - 0.03f, 0),
-            Layers = Layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+            part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; // its own light is far too close
+            for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
+                if (part.Mesh.SurfaceGetMaterial(i).ResourceName == "cloth")
+                    part.SetSurfaceOverrideMaterial(i, rags);
+        }
+        flame = FireIn(fire, FireTall);
+        flame.Layers = Layer;
+        torch.AddChild(flame);
         torch.AddChild(sparks);
+        torch.AddChild(fumes);
     }
 
     private static void Paint(BaseMaterial3D paint)

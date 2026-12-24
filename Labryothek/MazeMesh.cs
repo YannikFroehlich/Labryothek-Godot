@@ -26,6 +26,7 @@ public partial class MazeMesh
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("b08a3c"), Metallic = 0.9f, Roughness = 0.35f };
 
     private readonly Dictionary<(int, int), Cell> cells;
+    private readonly (int x, int y)? only; // the one chunk of a model
     private readonly GameLogic game;
     private Furniture? hall; // the kind of hall the current cell belongs to
     private Random random = new(0);
@@ -102,12 +103,24 @@ public partial class MazeMesh
     /// <param name="lighter">A cell with a place for a lighter.</param>
     public MazeMesh(GameLogic game, Dictionary<(int, int), Cell> cells, Node3D parent, (int x, int y)? only = null, (int x, int y)? lighter = null)
     {
-        (this.game, this.cells, level, model, farthest) = (game, cells, parent, only != null, game.Map.Max(c => c.X));
+        (this.game, this.cells, level, model, this.only, farthest) = (game, cells, parent, only != null, only, game.Map.Max(c => c.X));
         if (model)
             storey = ModelStorey;
         Decor = new Decor { FromAfar = model, Ground = (x, z) => cells.TryGetValue(((int)x, (int)z), out var cell) ? (float)cell.FloorAt(x, z) : 0 };
         if (!model)
             ChooseNooks(lighter);
+        if (model)
+            foreach (int _ in Build()) { }
+    }
+
+    /// <summary>
+    /// Builds it, a few milliseconds at a time.
+    /// </summary>
+    public IEnumerable<int> Build() => plan != null ? BuildPlan(plan) : BuildCells();
+
+    private IEnumerable<int> BuildCells()
+    {
+        var parent = level;
         foreach (var chunk in cells.Values.Where(c => only is { } wanted ? ChunkOf((c.X, c.Y)) == wanted : c.Type != CellType.Wall).GroupBy(c => (c.X / ChunkSize, c.Y / ChunkSize)))
         {
             random = new Random(chunk.Key.Item1 * 7919 + chunk.Key.Item2); // the same map always looks the same
@@ -169,6 +182,7 @@ public partial class MazeMesh
                 shelves.Add((area, lying.Build()));
                 parent.AddChild(shelves[^1].books);
             }
+            yield return 0;
         }
 
         if (model)
@@ -177,7 +191,7 @@ public partial class MazeMesh
                 parent.AddChild(Decor);
             else
                 Decor.Free();
-            return;
+            yield break;
         }
         AddOccluder(parent);
         parent.AddChild(Decor);
