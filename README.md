@@ -33,7 +33,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines)
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works

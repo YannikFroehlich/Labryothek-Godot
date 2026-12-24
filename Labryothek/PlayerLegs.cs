@@ -109,11 +109,13 @@ public partial class PlayerFigure
                 if (foot.Walks && foot.Up)
                     Rise();
                 bool other = feet.Any(f => f != foot && f.Up);
-                if (!foot.Up && !other && (foot.At.DistanceTo(home) > 0.06f || Mathf.Abs(Mathf.AngleDifference(foot.Yaw, way)) > 0.45f))
+                // While it turns on the spot a foot waits until the twist is felt; at last both stand straight again
+                float twisted = !idle ? 0.45f : feetTurn.Rests ? 0.14f : 0.5f;
+                if (!foot.Up && !other && (foot.At.DistanceTo(home) > (idle ? 0.045f : 0.06f) || Mathf.Abs(Mathf.AngleDifference(foot.Yaw, way)) > twisted))
                     Rise();
                 if (foot.Up)
                 {
-                    foot.Settling = Math.Min(1, foot.Settling + dt / 0.24f);
+                    foot.Settling = Math.Min(1, foot.Settling + dt / (idle ? 0.46f : 0.24f));
                     float t = foot.Swung = Mathf.SmoothStep(0, 1, foot.Settling);
                     (foot.At, foot.Yaw) = (foot.From.Lerp(home, t), Mathf.LerpAngle(foot.FromYaw, way, t));
                     foot.Height = foot.FromHeight * (1 - t) + 0.025f * Mathf.Sin(Mathf.Pi * t);
@@ -121,7 +123,7 @@ public partial class PlayerFigure
                 }
                 else
                     foot.Height = Mathf.MoveToward(foot.Height, 0, dt);
-                foot.Pitch = Mathf.MoveToward(foot.Pitch, 0, 5 * dt);
+                foot.Pitch = Mathf.MoveToward(foot.Pitch, foot.Up && idle ? 0.35f * Mathf.Sin(Mathf.Pi * Math.Min(1, 1.5f * foot.Settling)) : 0, 5 * dt);
             }
             (foot.Last, foot.Walks) = (p, walks);
         }

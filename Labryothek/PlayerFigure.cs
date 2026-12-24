@@ -43,6 +43,7 @@ public partial class PlayerFigure : Figure
     /// Where the torch is held, in the world. For the checks.
     /// </summary>
     public Vector3 TorchAt => Transform * torch.Position;
+    public Transform3D TorchPlace => GlobalTransform * torch.Transform;
     private Vector3 pulled; // towards the shoulder
     public const float TorchLength = (TorchFire - TorchGrip) * Size; // from the fist to the fire
     private const float FireTall = 0.4f; // of the flame, on the scale of the stick

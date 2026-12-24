@@ -903,7 +903,50 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle };
+
+    /// <summary>
+    /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
+    /// </summary>
+    private Task FilmIdle()
+    {
+        PlayerFigure player = new();
+        AddChild(player);
+        var bones = (Skeleton3D)player.FindChildren("*", "Skeleton3D", true, false)[0];
+        using var file = new BinaryWriter(File.Create($"{checkFolder}/idle.bin"));
+        file.Write(string.Join(",", Enumerable.Range(0, bones.GetBoneCount()).Select(b => bones.GetBoneName(b))));
+        void Put(Transform3D t)
+        {
+            foreach (var v in new[] { t.Basis.X, t.Basis.Y, t.Basis.Z, t.Origin })
+                for (int i = 0; i < 3; i++)
+                    file.Write(v[i]);
+        }
+        player.Position = Vector3.Right * 9; // from there it is put here, with its feet under it
+        player.Idle(0.001f, Vector3.Zero, null);
+        player.Position = Vector3.Zero;
+        var seen = new List<(Vector3 Head, Vector3 Torch)>();
+        float slip = 0;
+        for (int i = 0; i < 3600; i++)
+        {
+            player.Rotation = new Vector3(0, Mathf.Pi - player.TurnedAway, 0);
+            player.Idle(1 / 60f, new Vector3(0.4f, 0.9f, 2), new Vector3(-0.3f, 0.9f, -1.5f));
+            var model = player.GlobalTransform * player.GetChild<Node3D>(0).Transform;
+            seen.Add((model * bones.GetBoneGlobalPose(bones.FindBone("head")) * new Vector3(0, 0.1f, 0.12f), player.GlobalTransform * player.Torch.Fire));
+            slip = Math.Max(slip, player.TorchSlip);
+            if (i % 4 != 0)
+                continue;
+            for (int b = 0; b < bones.GetBoneCount(); b++)
+                Put(model * bones.GetBoneGlobalPose(b));
+            Put(player.TorchPlace);
+        }
+        player.Free();
+        float Jerk(Func<int, Vector3> at) => Enumerable.Range(61, 3538).Max(i => (at(i + 1) - 2 * at(i) + at(i - 1)).Length());
+        float Stiff(Func<int, Vector3> at) => Enumerable.Range(0, 58).Min(s => Enumerable.Range(s * 60, 60).Sum(i => at(i + 1).DistanceTo(at(i))));
+        float jerk = Math.Max(Jerk(i => seen[i].Head), Jerk(i => seen[i].Torch)), stiff = Math.Min(Stiff(i => seen[i].Head), Stiff(i => seen[i].Torch));
+        GD.Print($"idle: jerks {jerk * 1000:0.0} mm at most (head {Jerk(i => seen[i].Head) * 1000:0.0}), in the calmest second it moves {stiff * 1000:0.0} mm, torch out of the hand {slip * 1000:0.0} mm");
+        Expect(jerk < 0.004f && stiff > 0.002f && slip < 0.012f, $"alive in the menu: jerks {jerk:0.0000}, calmest second {stiff:0.0000}, torch slips {slip:0.000}");
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -2855,34 +2898,6 @@ public partial class Main
         studio.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(80, 6) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("3b342d") } });
         PlayerFigure player = new() { FirstPerson = false };
         GhostFigure other = new();
-        // A minute in the main menu: never still, never a jerk
-        studio.AddChild(player);
-        player.Rotation = new Vector3(0, Mathf.Pi, 0);
-        var bones = (Skeleton3D)player.FindChildren("*", "Skeleton3D", true, false)[0];
-        var seen = new List<(Vector3 Head, Vector3 Torch)>();
-        float slip = 0;
-        for (int i = 0; i < 3600; i++)
-        {
-            player.Rotation = new Vector3(0, Mathf.Pi - player.TurnedAway, 0);
-            player.Idle(1 / 60f, new Vector3(0.4f, 0.9f, 2), new Vector3(-0.3f, 0.9f, -1.5f));
-            var face = player.GlobalTransform * player.GetChild<Node3D>(0).Transform * bones.GetBoneGlobalPose(bones.FindBone("head"));
-            seen.Add((face * new Vector3(0, 0.1f, 0.12f), player.GlobalTransform * player.Torch.Fire));
-            slip = Math.Max(slip, player.TorchSlip);
-            if (i % 45 != 0 || i >= 45 * 32)
-                continue;
-            eye.Position = new Vector3(0.35f, 0.75f, 2.1f);
-            eye.LookAt(new Vector3(0, 0.5f, 0));
-            for (int n = 0; n < 2; n++)
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            studio.GetTexture().GetImage().SavePng($"{checkFolder}/idle{i / 45:00}.png");
-        }
-        float Jerk(Func<int, Vector3> at) => Enumerable.Range(61, 3538).Max(i => (at(i + 1) - 2 * at(i) + at(i - 1)).Length());
-        float Stiff(Func<int, Vector3> at) => Enumerable.Range(0, 58).Min(s => Enumerable.Range(s * 60, 60).Sum(i => at(i + 1).DistanceTo(at(i))));
-        float jerk = Math.Max(Jerk(i => seen[i].Head), Jerk(i => seen[i].Torch)), stiff = Math.Min(Stiff(i => seen[i].Head), Stiff(i => seen[i].Torch));
-        GD.Print($"idle: jerks {jerk * 1000:0.0} mm at most (head {Jerk(i => seen[i].Head) * 1000:0.0}), in the calmest second it moves {stiff * 1000:0.0} mm, torch out of the hand {slip * 1000:0.0} mm");
-        Expect(jerk < 0.004f && stiff > 0.002f && slip < 0.012f, $"alive in the menu: jerks {jerk:0.0000}, calmest second {stiff:0.0000}, torch slips {slip:0.000}");
-        studio.RemoveChild(player);
-
         foreach (var (who, one, tall) in new (string, Node3D, float)[] { ("hero", player, 1), ("ghost", other, 1.34f) })
         {
             studio.AddChild(one);
