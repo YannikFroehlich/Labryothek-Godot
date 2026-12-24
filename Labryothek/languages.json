@@ -102,6 +102,7 @@
 "Next maze": ["Nächstes Labyrinth", "Siguiente laberinto", "Labyrinthe suivant", "Próximo labirinto", "Следующий", "下一个迷宫"],
 "Same maze again": ["Noch einmal", "Repetir laberinto", "Rejouer celui-ci", "Repetir labirinto", "Ещё раз", "再玩一次"],
 "Your maze": ["Dein Labyrinth", "Tu laberinto", "Votre labyrinthe", "Seu labirinto", "Твой лабиринт", "你的迷宫"],
+"Own maze": ["Eigenes Labyrinth", "Laberinto propio", "Labyrinthe perso", "Labirinto próprio", "Свой лабиринт", "自定义迷宫"],
 "Own maze {0}": ["Eigenes: {0}", "Propio: {0}", "Perso : {0}", "Próprio: {0}", "Свой: {0}", "自定义：{0}"],
 "Easy maze": ["Leichtes Labyrinth", "Laberinto fácil", "Labyrinthe facile", "Labirinto fácil", "Лёгкий лабиринт", "简单迷宫"],
 "Medium maze": ["Mittleres Labyrinth", "Laberinto medio", "Labyrinthe moyen", "Labirinto médio", "Средний лабиринт", "中等迷宫"],

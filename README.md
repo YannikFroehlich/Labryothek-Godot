@@ -26,6 +26,8 @@ Or take `Labryothek.exe` and just start it.
 
 Every key and controller button can be changed in the settings.
 
+While Discord is running, friends see "Playing Labryothek" there, with the difficulty (`Labryothek.Core/Discord.cs`). The switch for it is in Discord: Settings > Activity Privacy.
+
 The first start asks for language, brightness, graphics and the volumes, then offers a short tutorial (later under **Tutorial** in the main menu).
 
 ## Credits
