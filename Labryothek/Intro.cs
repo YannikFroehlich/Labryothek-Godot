@@ -17,7 +17,7 @@ public partial class Intro : ColorRect
     private readonly AudioStreamPlayer sound = new() { Bus = Sounds.Effects };
     private readonly Func<bool> loading;
     private readonly ColorRect cover = new() { Color = Dark, MouseFilter = MouseFilterEnum.Ignore }; // fades the logos: each stroke on its own would shine through the next
-    private readonly Node2D book = new();
+    private readonly Node2D door = new();
     private Control dot = null!, title = null!;
     private int page;
     private float age;
@@ -74,18 +74,16 @@ public partial class Intro : ColorRect
         pages[1].AddChild(dot);
         Say(1, "presents", 30, 160, Wheat with { A = 0.6f });
 
-        // The logo of the game (Sculpting/labryothek-logo.svg): two walls draw themselves round the golden book
-        Vector2 Place(float px, float py) => (new Vector2(px, py) - new Vector2(50, 50)) * 3.3f + new Vector2(0, -110);
-        void Wall(float from, float to, params Vector2[] points) => Stroke(2, points.Select(p => Place(p.X, p.Y)).ToArray(), 15, Wheat, from, to);
-        Wall(0.1f, 1.1f, new(40, 92), new(8, 92), new(8, 8), new(92, 8), new(92, 92), new(60, 92));
-        Wall(0.5f, 1.4f, new(22, 30), new(22, 22), new(78, 22), new(78, 78), new(22, 78), new(22, 44), new(8, 44));
-        pages[2].AddChild(book);
-        foreach (int side in new[] { -1, 1 })
-        {
-            Vector2 At(float px, float py) => new(50 + side * px, 50 + py);
-            var edge = Curve(At(1, -5.8f), At(4, -9.6f), At(10, -10.6f), At(16.25f, -10)).Concat(Curve(At(16.25f, 10), At(10, 9.4f), At(4, 9.8f), At(1, 13.2f)));
-            book.AddChild(new Polygon2D { Color = new Color("e8b04a"), Antialiased = true, Polygon = edge.Select(p => Place(p.X, p.Y)).ToArray() });
-        }
+        // The logo of the game (Sculpting/labryothek-logo.svg): arches one behind the other, a corridor and a labyrinth, and a light at its end
+        Vector2 Place(float px, float py) => (new Vector2(px, py) - new Vector2(50, 50)) * 3.4f + new Vector2(0, -110);
+        IEnumerable<Vector2> Arch(float radius, float height, float degrees = 180) => Enumerable.Range(0, 49).Select(i => new Vector2(50, height) + radius * Vector2.FromAngle(Mathf.Pi + Mathf.DegToRad(degrees) * i / 48));
+        void Wall(float from, float to, IEnumerable<Vector2> points) => Stroke(2, points.Select(p => Place(p.X, p.Y)).ToArray(), 13, Wheat, from, to);
+        Wall(0.1f, 0.9f, Arch(40, 50).Prepend(new(10, 90)).Append(new(90, 90)));
+        Wall(0.4f, 1.15f, Arch(29, 50).Prepend(new(21, 74)).Append(new(79, 90)));
+        Wall(0.7f, 1.3f, Arch(18, 50, 135).Prepend(new(32, 90)));
+        Wall(1.1f, 1.4f, new Vector2[] { new(68, 50), new(68, 90) });
+        door.AddChild(new Polygon2D { Color = new Color("e8b04a"), Antialiased = true, Polygon = Arch(7.5f, 51).Prepend(new(42.5f, 91.9f)).Append(new(57.5f, 91.9f)).Select(p => Place(p.X, p.Y)).ToArray() });
+        pages[2].AddChild(door);
         title = Say(2, "Labryothek", 120, 135, Wheat);
         cover.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(cover);
@@ -175,7 +173,7 @@ public partial class Intro : ColorRect
         {
             if (was < 0.15f && age >= 0.15f)
                 Play("torch_light");
-            book.Modulate = Colors.White with { A = Mathf.SmoothStep(1.1f, 1.7f, age) };
+            door.Modulate = Colors.White with { A = Mathf.SmoothStep(1.4f, 2, age) }; // the light goes on last
             title.Modulate = Colors.White with { A = Mathf.SmoothStep(0.8f, 1.5f, age) };
         }
     }
