@@ -312,7 +312,7 @@ namespace Labryothek.Core
         {
             if (plan == null)
                 return Way(Cell(X, Z), Cell(to.X, to.Z))?.Select(Middle).ToList();
-            var way = plan.Way(new(X, Z), to, b => b.Color != null, most == double.MaxValue ? most : most * 1.2); // doors do not stop it
+            var way = plan.WayThroughDoors(new(X, Z), to, most == double.MaxValue ? most : most * 1.2);
             return way.Count == 0 ? null : way.Skip(1).ToList();
         }
 

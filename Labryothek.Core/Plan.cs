@@ -151,14 +151,24 @@ namespace Labryothek.Core
             double away = Bare(x, z);
             if (away > 0)
                 return away;
-            foreach (var blocks in new IReadOnlyCollection<Block>[] { Doors, Wardrobes, Shelves.Values })
-                foreach (var block in blocks)
-                    if (Math.Abs(block.At.X - x) < 3 && Math.Abs(block.At.Z - z) < 3 && through?.Invoke(block) != true)
+            // Asked thousands of times for one way: nothing here may allocate
+            foreach (var block in Doors)
+                Stand(block);
+            foreach (var block in Wardrobes)
+                Stand(block);
+            foreach (var block in Shelves.Values)
+                Stand(block);
+            if (ThingsNear(x, z) is { } near)
+                foreach (var block in near)
+                    if (through?.Invoke(block) != true)
                         away = Math.Max(away, -block.Distance(new(x, z)));
-            foreach (var block in ThingsNear(x, z))
-                if (through?.Invoke(block) != true)
-                    away = Math.Max(away, -block.Distance(new(x, z)));
             return away;
+
+            void Stand(Block block)
+            {
+                if (Math.Abs(block.At.X - x) < 3 && Math.Abs(block.At.Z - z) < 3 && through?.Invoke(block) != true)
+                    away = Math.Max(away, -block.Distance(new(x, z)));
+            }
         }
 
         /// <summary>
@@ -197,12 +207,41 @@ namespace Labryothek.Core
         /// <param name="through">As in <see cref="Distance"/>.</param>
         /// <param name="most">Do not look any farther than this.</param>
         /// <returns>A place every fifth of a unit; empty if there is no way.</returns>
-        public List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through = null, double most = double.MaxValue)
+        public List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through = null, double most = double.MaxValue) => Way(from, to, through, most, new Search());
+
+        /// <summary>
+        /// What searches with the same things in the way share.
+        /// </summary>
+        private sealed class Search
+        {
+            public string InTheWay = "";
+            public double[]? Room;
+            public bool Locked;     // doors are in the way: rather look first whether there is a way at all
+            public bool[]? Reached; // everything that hangs together with one place
+        }
+
+        private Search onFoot = new(), throughDoors = new(); // the last ones, for the player and for the ghost
+
+        /// <summary>
+        /// The one from before, or a new one if something was moved since.
+        /// </summary>
+        private Search Again(ref Search last, Func<KeyColor, bool> held)
+        {
+            string inTheWay = $"{Things.Count} {Wardrobes.Count} {string.Join(",", Shelves.Keys)} {string.Concat(Doors.Select(d => held(d.Color!.Value) ? '-' : d.Open ? 'o' : 'x'))}";
+            return last.InTheWay == inTheWay ? last : last = new Search { InTheWay = inTheWay };
+        }
+
+        /// <summary>
+        /// The same for a ghost: doors do not stop it.
+        /// </summary>
+        public List<Spot> WayThroughDoors(Spot from, Spot to, double most = double.MaxValue) => Way(from, to, b => b.Color != null, most, Again(ref throughDoors, _ => true));
+
+        private List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through, double most, Search shared)
         {
             const double mesh = 0.2, shoulders = 0.29;
             int wide = (int)(Wide / mesh) + 1, deep = (int)(Deep / mesh) + 1;
             Spot At(int node) => new(node % wide * mesh, node / wide * mesh);
-            var room = new double[wide * deep]; // around each node; 0 = not looked at yet
+            var room = shared.Room ??= new double[wide * deep]; // around each node; 0 = not looked at yet
             double Room(int node) => room[node] != 0 ? room[node] : room[node] = At(node) is var at ? -Distance(at.X, at.Z, through) - 1e-9 : 0;
             int Nearest(Spot at)
             {
@@ -213,6 +252,26 @@ namespace Labryothek.Core
             int start = Nearest(from), end = Nearest(to);
             if (start < 0 || end < 0)
                 return new();
+            if (shared.Locked) // the search below would go everywhere to find that out, and that takes long
+            {
+                if (shared.Reached?[start] != true)
+                {
+                    var reached = shared.Reached = new bool[wide * deep];
+                    var open = new Stack<int>();
+                    open.Push(start);
+                    reached[start] = true;
+                    while (open.TryPop(out int node))
+                        for (int c = -1; c <= 1; c++)
+                            for (int r = -1; r <= 1; r++)
+                                if (node + r * wide + c is var next && next >= 0 && next < wide * deep && !reached[next] && Room(next) > shoulders)
+                                {
+                                    reached[next] = true;
+                                    open.Push(next);
+                                }
+                }
+                if (!shared.Reached[end])
+                    return new();
+            }
             var before = new int[wide * deep];
             var far = new double[wide * deep];
             Array.Fill(before, -1);

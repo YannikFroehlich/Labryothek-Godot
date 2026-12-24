@@ -10,7 +10,12 @@ namespace Labryothek.Core
         /// <summary>
         /// Which way one goes through it (or steps out of the wardrobe): (cos, sin).
         /// </summary>
-        public double Turn { get; init; }
+        public double Turn
+        {
+            get => turn;
+            init => (turn, Way) = (value, new(Math.Cos(value), Math.Sin(value)));
+        }
+        private readonly double turn;
         public double Wide { get; init; } // to each side
         public double Deep { get; init; } // from its middle to its front
 
@@ -31,7 +36,7 @@ namespace Labryothek.Core
 
         public const double Passage = 0.56; // half of the opening of a door
 
-        public Spot Way => new(Math.Cos(Turn), Math.Sin(Turn));
+        public Spot Way { get; private init; } = new(1, 0);
 
         /// <summary>
         /// How far a place is from it; negative inside.
@@ -378,8 +383,10 @@ namespace Labryothek.Core
         public List<Spot> WayOn(Spot from, Func<KeyColor, bool> held)
         {
             bool Through(Block block) => block.Color is { } color && held(color);
-            var way = Way(from, Goal, Through);
-            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? way;
+            var shared = Again(ref onFoot, held);
+            shared.Locked = true;
+            var way = Way(from, Goal, Through, double.MaxValue, shared);
+            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through, double.MaxValue, shared)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? way;
         }
     }
 }
