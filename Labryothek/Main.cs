@@ -137,6 +137,15 @@ public partial class Main : Node3D
     /// </summary>
     public static string PlanRecord(int difficulty, bool tower) => $"{(tower ? "plantower" : "plan")}{difficulty}";
 
+    private Discord? discord; // not in the checks
+    private double discordIn;
+
+    /// <summary>
+    /// The line below "Playing Labryothek".
+    /// </summary>
+    private string Doing => Languages.Say(backdrop || editor.Visible ? "Main menu" : learning ? "Tutorial" : code is { } known ?
+        $"{new[] { "Easy", "Medium", "Hard" }[known.Difficulty]} {(known.Tower ? "tower" : "maze")}" : "Own maze");
+
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
     private int shotAgo;
@@ -324,6 +333,7 @@ public partial class Main : Node3D
         }
         if (checkFolder == null)
         {
+            discord = new Discord("1585783911492096044");
             menu.Visible = false;
             Load(() =>
             {
@@ -678,6 +688,7 @@ public partial class Main : Node3D
 
     public override void _ExitTree()
     {
+        discord?.Dispose();
         if (ghostFigure?.GetParent() == null)
             ghostFigure?.Free();
     }
@@ -795,6 +806,11 @@ public partial class Main : Node3D
         PlayMusic((float)Math.Min(delta, 0.1));
         if (Loading && KeepLoading(delta))
             return;
+        if (discord != null && (discordIn -= delta) < 0)
+        {
+            discordIn = 1;
+            discord.Doing = Doing;
+        }
         bool playing = !InMenu; // the world stands still in the pause menu
         float dt = (float)Math.Min(delta, 0.1);
         if (backdrop)
