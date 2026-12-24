@@ -204,14 +204,15 @@ public partial class MazeMesh
         float shade = Between(0.85f, 1.1f);
         var place = new Spot(piece.Middle.X, piece.Middle.Y);
         bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < 0.5);
-        if (piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
+        bool nook = low && plan.Nooks.Any(n => (n.Wall - place).Length < 0.05);
+        if (!nook && piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
         {
             Window(at, left, right, piece.Level * Height);
             return;
         }
         int kind = random.Next(100);
         bool covered = behind || low && plan.Doors.Any(d => d.Distance(place) < 0.5); // nothing hangs there
-        if (piece.Look == Look.Stone)
+        if (piece.Look == Look.Stone && !nook)
         {
             Masonry(at, left, right);
             if (wide < 0.7f || covered)
@@ -231,6 +232,8 @@ public partial class MazeMesh
         carpenter.Box(Wood, at, new(left, Top + 0.05f, -0.06f), new(right, Height, 0.045f), 0, shade, 0.012f);
         if (wide < 0.28f)
             carpenter.Box(Wood, at, new(left, 0, -0.1f), new(right, Top + 0.05f, 0), 1, shade);
+        else if (nook)
+            Bookcase(at, left, right, shade, -1, nook: true);
         else if (piece.Look == Look.Panels || kind < PanelPercent || covered)
         {
             Panelling(at, left, right, shade);

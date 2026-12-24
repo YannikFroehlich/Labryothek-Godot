@@ -27,8 +27,7 @@ public partial class MazeMesh
         // Only the outermost walls have the night behind them
         if ((wall.x == 0 || wall.y == 0 || wall.x == farthest || wall.y == farthest) && Decor.RoomForMoon(middle) && random.Next(100) < WindowPercent)
         {
-            Window(at, left, end, (level - cell.Level) * Height);
-            return Shown("window");
+            return Shown(Window(at, left, end, (level - cell.Level) * Height));
         }
 
         var outwards = at.Basis.Z;
@@ -110,10 +109,11 @@ public partial class MazeMesh
     private readonly Dictionary<string, ShaderMaterial> looks = new();
 
     /// <summary>
-    /// A tall window with leaded panes in a wall of stone, and the moon behind it.
+    /// A tall window in a wall of stone, and the moon behind it: with leaded panes, or only with iron bars.
     /// </summary>
     /// <param name="above">How far the floor of this wall lies above the one below it.</param>
-    private void Window(Transform3D at, float left, float right, float above)
+    /// <returns>"window" or "bars".</returns>
+    private string Window(Transform3D at, float left, float right, float above)
     {
         const float from = 0.31f, to = 0.69f, row = Height / 6, bottom = 2 * row, top = 5 * row, deep = -0.25f;
         Masonry(at, left, right, (from, to, 2, 5));
@@ -121,11 +121,53 @@ public partial class MazeMesh
         carpenter.Box(Stone, at, new(from - 0.02f, top - 0.01f, deep), new(to + 0.02f, top + 0.06f, 0.025f), 0, 0.9f, 0.012f);
         foreach (float x in new[] { from - 0.03f, to - 0.012f })
             carpenter.Box(Stone, at, new(x, bottom, deep), new(x + 0.042f, top, 0.02f), 1, 0.85f, 0.01f);
+        bool bars = random.Next(100) < BarsPercent;
+        if (bars)
+            Bars(at, from, to, bottom, top, deep);
+        else
+            Glass(at, from, to, bottom, top, deep);
+        Decor.Moon(at.TranslatedLocal(new Vector3(0.5f, (bottom + top) / 2, 0)), (bottom + top) / 2 + above);
+        return bars ? "bars" : "window";
+    }
+
+    private const int BarsPercent = 45;
+
+    /// <summary>
+    /// Nothing but thick iron between the maze and the night. One of the bars may have been bent aside.
+    /// </summary>
+    private void Bars(Transform3D at, float from, float to, float bottom, float top, float deep)
+    {
+        const int count = 5;
+        const float z = -0.1f, thick = 0.011f;
+        int bent = random.Next(3) == 0 ? random.Next(1, count - 1) : -1;
+        for (int i = 0; i < count; i++)
+        {
+            float x = from + (to - from) * (i + 0.5f) / count, aside = i == bent ? (random.Next(2) * 2 - 1) * 0.032f : 0;
+            const int pieces = 6;
+            for (int k = 0; k < (aside == 0 ? 1 : pieces); k++)
+            {
+                float Bow(int step) => aside * Mathf.Sin(Mathf.Pi * step / pieces);
+                float y0 = aside == 0 ? bottom : bottom + (top - bottom) * k / pieces, y1 = aside == 0 ? top : bottom + (top - bottom) * (k + 1) / pieces;
+                Vector3 low = new(x + Bow(k), y0, z), way = new Vector3(x + (aside == 0 ? 0 : Bow(k + 1)), y1, z) - low;
+                var bar = at * new Transform3D(new Basis(Vector3.Back, -Mathf.Atan2(way.X, way.Y)) * new Basis(Vector3.Up, Mathf.Pi / 4), low);
+                carpenter.Box(Iron, bar, new(-thick, 0, -thick), new(thick, way.Length() + 0.003f, thick), 1, 1, 0.004f);
+            }
+        }
+        foreach (float y in new[] { bottom + (top - bottom) * 0.22f, bottom + (top - bottom) * 0.78f })
+        {
+            carpenter.Box(Iron, at, new(from - 0.02f, y - 0.016f, z + thick), new(to + 0.02f, y + 0.016f, z + thick + 0.012f), 0, 0.9f, 0.003f);
+            for (int i = 0; i < count; i++)
+                carpenter.Box(Iron, at, new(from + (to - from) * (i + 0.5f) / count - 0.008f, y - 0.008f, z + thick + 0.008f), new(from + (to - from) * (i + 0.5f) / count + 0.008f, y + 0.008f, z + thick + 0.02f), 0, 1, 0.004f); // rivets
+        }
+        Quad(at, new Vector2(to - from, top - bottom), new Vector3((from + to) / 2, (bottom + top) / 2, deep + 0.01f), "night");
+    }
+
+    private void Glass(Transform3D at, float from, float to, float bottom, float top, float deep)
+    {
         Quad(at, new Vector2(to - from, top - bottom), new Vector3((from + to) / 2, (bottom + top) / 2, deep + 0.01f), "window");
         carpenter.Box(Iron, at, new(0.493f, bottom, deep + 0.012f), new(0.507f, top - 0.1f, deep + 0.03f), 1);
         for (int i = 1; i < 4; i++)
             carpenter.Box(Iron, at, new(from, bottom + (top - bottom) * i / 4 - 0.006f, deep + 0.012f), new(to, bottom + (top - bottom) * i / 4 + 0.006f, deep + 0.026f), 0);
-        Decor.Moon(at.TranslatedLocal(new Vector3(0.5f, (bottom + top) / 2, 0)), (bottom + top) / 2 + above);
     }
 
     /// <summary>

@@ -28,7 +28,7 @@ namespace Labryothek.Core
         public const double CatchRange = 0.55;
 
         // How far (in cells along the corridors) a noise of the player carries
-        public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7, BookNoise = 14;
+        public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7;
         private const double EyeHeight = 0.9; // of both
         private const double TurnSpeed = 4;     // radians per second
         private const double LookAroundSeconds = 2.5; // where a noise or the player was: turns around once, then goes on
@@ -113,11 +113,10 @@ namespace Labryothek.Core
         /// does not go through walls), it goes there to look. A ghost that is hunting does not care, nor one that searches
         /// where it lost the player: that is the time to get away.
         /// </summary>
-        /// <param name="lure">Something thrown to mislead it: that also works while it searches.</param>
         /// <returns>True if the ghost heard it.</returns>
-        public bool Hear(double x, double z, double reach, bool lure = false)
+        public bool Hear(double x, double z, double reach)
         {
-            if (Mood == GhostMood.Hunting || Mood == GhostMood.Searching && !lure)
+            if (Mood == GhostMood.Hunting || Mood == GhostMood.Searching)
                 return false;
 
             if (plan != null && (new Spot(x, z) - new Spot(X, Z)).Length > reach)

@@ -216,6 +216,11 @@ namespace Labryothek.Core
         /// </summary>
         public bool UnlockByHand { get; init; }
 
+        /// <summary>
+        /// With this, walking over a key is not enough: it has to be taken (<see cref="TakeKey"/>).
+        /// </summary>
+        public bool TakeKeysByHand { get; init; }
+
         private readonly HashSet<(int x, int y)> unlocked = new();
 
         /// <summary>
@@ -248,7 +253,7 @@ namespace Labryothek.Core
             PlayerHidden = false;
             var cell = Map.FirstOrDefault(c => c.X == x && c.Y == y);
 
-            if (cell?.Type == CellType.Key)
+            if (cell?.Type == CellType.Key && !TakeKeysByHand)
                 TakeKey(cell.KeyColor);
             return cell?.Type == CellType.End;
         }

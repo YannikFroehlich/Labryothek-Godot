@@ -94,6 +94,16 @@ namespace Labryothek.Core
             foreach (var room in rooms)
                 Stamp(field, room.Middle, room.Reach + 1, room.Distance);
             foreach (var corridor in corridors)
+            {
+                Spot begin = corridor.Line[0], end = corridor.Line[^1];
+                if (Math.Abs(begin.X - end.X) < 1e-6 || Math.Abs(begin.Z - end.Z) < 1e-6) // along a street: its ends are flat
+                {
+                    double longer = (end - begin).Length / 2, half = corridor.Half[0];
+                    bool across = Math.Abs(begin.Z - end.Z) < 1e-6;
+                    var whole = new Room(RoomShape.Square, (begin + end) * 0.5, across ? longer : half, across ? half : longer, 0, false);
+                    Stamp(field, whole.Middle, longer + half + 1, whole.Distance);
+                    continue;
+                }
                 for (int i = 0; i + 1 < corridor.Line.Count; i++)
                 {
                     var (a, b, from, to) = (corridor.Line[i], corridor.Line[i + 1], corridor.Half[i], corridor.Half[i + 1]);
@@ -103,6 +113,31 @@ namespace Labryothek.Core
                         return (at - a - (b - a) * along).Length - from - (to - from) * along;
                     }, i > 0);
                 }
+            }
+            // Where straight corridors meet the corners are square, not round like their ends
+            for (int i = 0; i < crossings.Count; i++)
+            {
+                var at = crossings[i];
+                double wideX = 0, wideZ = 0, widest = 0; // half as wide as the corridors that lead up and down, or to the sides
+                bool square = true;
+                foreach (var corridor in corridors.Where(c => c.From == rooms.Count + i || c.To == rooms.Count + i))
+                {
+                    var (near, half) = corridor.From == rooms.Count + i ? (corridor.Line[1], corridor.Half[0]) : (corridor.Line[^2], corridor.Half[^1]);
+                    var way = near - at;
+                    widest = Math.Max(widest, half);
+                    if (Math.Abs(way.X) < 1e-6)
+                        wideX = Math.Max(wideX, half);
+                    else if (Math.Abs(way.Z) < 1e-6)
+                        wideZ = Math.Max(wideZ, half);
+                    else
+                        square = false;
+                }
+                if (widest > 0)
+                {
+                    var corner = square ? new Room(RoomShape.Square, at, wideX > 0 ? wideX : wideZ, wideZ > 0 ? wideZ : wideX, 0, false) : new Room(RoomShape.Round, at, widest, widest, 0, false);
+                    Stamp(field, at, 2.5, corner.Distance, sharp: true);
+                }
+            }
             Walls = Outline(field).Select(Pieces).Where(w => w.Count > 2).ToList();
             distances = Measure(field);
         }
@@ -230,7 +265,7 @@ namespace Labryothek.Core
         /// <param name="sharp">It goes on from the shape before: nothing to round.</param>
         private void Stamp(double[] field, Spot middle, double reach, Func<Spot, double> distance, bool sharp = false)
         {
-            const double soft = 0.35;
+            const double soft = 0.12;
             for (int r = Math.Max(0, (int)((middle.Z - reach) / Step)); r < Math.Min(rows, (middle.Z + reach) / Step + 1); r++)
                 for (int c = Math.Max(0, (int)((middle.X - reach) / Step)); c < Math.Min(columns, (middle.X + reach) / Step + 1); c++)
                 {

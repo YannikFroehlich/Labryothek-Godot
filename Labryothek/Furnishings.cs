@@ -17,7 +17,7 @@ public partial class MazeMesh
     // Made when they are needed: the surfaces of the walls are not there yet when this class is set up
     private static Dictionary<string, Material> Surfaces() => new()
     {
-        ["wood"] = Wood, ["stone"] = Stone, ["cloth"] = Velvet, ["brass"] = Plain("b08a3c", 0.35f, 0.9f), ["iron"] = Plain("242323", 0.6f, 0.7f),
+        ["wood"] = Wood, ["stone"] = Stone, ["cloth"] = Velvet, ["wine"] = Grained("3d0f13", "511419", "691d22", new Vector3(3, 3, 1), 0.05f, 0.95f, 1.2f), ["brass"] = Plain("b08a3c", 0.35f, 0.9f), ["iron"] = Plain("242323", 0.6f, 0.7f),
         ["leather"] = Grained("3a100e", "54191a", "6b2622", new Vector3(3, 3, 1), 0.05f, 0.4f, 1.6f), ["marble"] = Grained("8d887d", "aca798", "bdb8a8", new Vector3(2, 2, 1), 0.02f, 0.45f, 0.3f),
         ["clay"] = Grained("5e3320", "7d4529", "935a38", new Vector3(2, 2, 1), 0.03f, 0.85f, 1), ["soil"] = Grained("120c08", "20160e", "2c2016", new Vector3(8, 8, 1), 0.08f, 1, 5),
         ["paper"] = Plain("b5a47e", 0.9f), ["cover"] = Plain("5c2f26", 0.6f), ["wax"] = Plain("b7a37a", 0.5f), ["globe"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://globe.gdshader") },

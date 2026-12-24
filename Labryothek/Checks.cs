@@ -193,7 +193,11 @@ public partial class Main
     {
         List<Cell> way;
         while ((way = game.GetPathToGoal()!).Count > 1 || way[0].Type != CellType.End)
+        {
             game.MovePlayerTo(way[0].X, way[0].Y);
+            if (way[0].Type == CellType.Key)
+                game.TakeKey(way[0].KeyColor);
+        }
         foreach (var door in game.Map.Where(c => c.Type == CellType.Door))
             game.Unlock(door);
         (x, z, caughtTime) = (game.Player.X + 0.5f, game.Player.Y + 0.5f, -1);
@@ -233,8 +237,16 @@ public partial class Main
         var key = game.Map.First(c => c.Type == CellType.Key);
         var place = keyIcons.GetNode<Control>(key.KeyColor.ToString());
         game.MovePlayerTo(key.X, key.Y);
-        (x, z) = (key.X + 0.5f, key.Y + 0.5f);
-        await Wait(0.7f);
+        var lies = locks.Keys.First();
+        (x, z) = (lies.Front.X, lies.Front.Z);
+        yaw = Mathf.Atan2(lies.At.X - x, z - lies.At.Z);
+        await Wait(0.3f);
+        await Shot("key_shelf");
+        Expect(KeyNear() != null, "the key is at hand");
+        await Press(Key.F);
+        await Wait(0.2f);
+        await Shot("key_take");
+        await Wait(0.9f);
         Expect(notice.Text == $"{key.KeyColor} key" && place.Modulate.A < 0.5f, $"shows the key: {notice.Text}");
         await Shot("notice_key");
         await Wait(1.55f);
@@ -278,6 +290,7 @@ public partial class Main
         NewMaze(learn: true);
         var door = game.Map.Single(c => c.Type == CellType.Door);
         game.MovePlayerTo(4, 5); // the key
+        game.TakeKey(game.Map.First(c => c.Type == CellType.Key).KeyColor);
         await Wait(4); // it has been heard
         game.MovePlayerTo(door.X - 1, door.Y);
         (x, z, yaw) = (door.X - 0.5f, door.Y + 0.5f, Mathf.Pi / 2);
@@ -668,97 +681,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["throw"] = CheckThrow, ["shift"] = CheckShift };
-
-    /// <summary>
-    /// A book out of the shelf, thrown down a corridor: the ghost goes there. Then the same book from the floor.
-    /// </summary>
-    private async Task CheckThrow()
-    {
-        var ghost = game.Ghost;
-        game.Ghost = null;
-        // A straight corridor of four cells, with a loose book beside its first one
-        var (cell, way) = (from c in game.Map.Where(c => c.Type == CellType.Path && game.IsPassable(c) && !maze.Wardrobes.ContainsKey((c.X, c.Y)))
-                           from w in new[] { (x: 0, y: -1), (x: 1, y: 0), (x: 0, y: 1), (x: -1, y: 0) }
-                           where Enumerable.Range(1, 3).All(i => cells.TryGetValue((c.X + i * w.x, c.Y + i * w.y), out var next) && game.IsPassable(next))
-                              && Beside(c) != null
-                           select (c, w)).First();
-        float? Beside(Cell c)
-        {
-            for (int i = 0; i < 48; i++)
-            {
-                var (sin, cos) = (Mathf.Sin(i * Mathf.Tau / 48), Mathf.Cos(i * Mathf.Tau / 48));
-                if (maze.Decor.BookNear(new Vector3(c.X + 0.5f, EyeHeight, c.Y + 0.5f), new Vector3(sin, 0, -cos), p => cells[((int)p.X, (int)p.Z)] == c) != null)
-                    return i * Mathf.Tau / 48;
-            }
-            return null;
-        }
-        game.MovePlayerTo(cell.X, cell.Y);
-        (x, z, yaw, pitch, black.Visible) = (cell.X + 0.5f, cell.Y + 0.5f, Beside(cell)!.Value, 0, false);
-        notice.Stop();
-        await Wait(0.3f);
-        Expect(BookAhead() != null, "a book within reach");
-        await Shot("throw_shelf");
-        await Press(Key.F);
-        await Wait(0.15f);
-        await Shot("throw_take");
-        await Wait(0.5f);
-        Expect(maze.Decor.Carries, "takes it");
-        yaw = Mathf.Atan2(way.x, -way.y);
-        await Wait(0.4f);
-        await Shot("throw_hold");
-        pitch = -1.1f;
-        await Wait(0.3f);
-        await Shot("throw_down");
-        pitch = 0;
-        await Wait(0.3f);
-        Vector3? struck = null;
-        maze.Decor.Struck += at => struck = at;
-        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
-        for (int i = 0; i < 7; i++)
-        {
-            await Shot($"throw_fly{i}");
-            await Wait(0.09f);
-        }
-        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false });
-        await Wait(1.5f);
-        Expect(!maze.Decor.Carries && !maze.Decor.Flies && struck != null, "thrown and landed");
-        var lies = maze.Decor.LastThrown;
-        var middle = lies * new Vector3(0.5f, 0.5f, -0.5f);
-        float far = new Vector2(middle.X - x, middle.Z - z).Length();
-        GD.Print($"throw: {far:0.0} cells, {middle.Y:0.00} above the floor, tilt {Mathf.Abs(lies.Basis.X.Normalized().Y):0.00}");
-        Expect(far > 1.8f && middle.Y < 0.06f && Mathf.Abs(lies.Basis.X.Normalized().Y) > 0.99f && cells[((int)middle.X, (int)middle.Z)].Type != CellType.Wall, "lies flat on the floor down the corridor");
-
-        // From the floor again, and thrown at a wall right in front: it must stay in the maze
-        (x, z) = (middle.X - 0.45f * way.x, middle.Z - 0.45f * way.y);
-        (x, z) = (Mathf.Lerp(x, (int)x + 0.5f, Mathf.Abs(way.y)), Mathf.Lerp(z, (int)z + 0.5f, Mathf.Abs(way.x)));
-        game.MovePlayerTo((int)x, (int)z);
-        (yaw, pitch) = (Mathf.Atan2(middle.X - x, z - middle.Z), -Mathf.Atan2(EyeHeight, new Vector2(middle.X - x, middle.Z - z).Length()));
-        await Wait(0.4f);
-        await Shot("throw_floor");
-        await Press(Key.F);
-        await Wait(0.6f);
-        Expect(maze.Decor.Carries, "picks it up again");
-        pitch = 0;
-        for (int i = 0; i < 6; i++)
-        {
-            yaw += 1;
-            await Wait(0.3f);
-            ThrowBook();
-            await Wait(1.9f);
-            middle = maze.Decor.LastThrown * new Vector3(0.5f, 0.5f, -0.5f);
-            Expect(!maze.Decor.Flies && cells[((int)middle.X, (int)middle.Z)].Type != CellType.Wall && middle.Y < 0.06f, $"stays in the maze, throw {i}");
-            pitch = -Mathf.Atan2(EyeHeight, new Vector2(middle.X - x, middle.Z - z).Length());
-            yaw = Mathf.Atan2(middle.X - x, z - middle.Z);
-            await Wait(0.2f);
-            if (BookAhead() is not { } again)
-                break; // too far away by now
-            TakeBook(again);
-            await Wait(0.4f);
-            pitch = 0;
-        }
-        game.Ghost = ghost;
-    }
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift };
 
     /// <summary>
     /// The bookcases move, again and again: never in view, and the way to the goal stays.
@@ -1024,7 +947,8 @@ public partial class Main
         await Next(Lesson.Light);
         await Wait(1);
         await Shot("learn_light");
-        await Go(8.3f, 1.5f);
+        await Go(8.4f, 1.5f);
+        yaw = Mathf.Atan2(lighters[0].Position.X - x, z - lighters[0].Position.Z);
         await Wait(0.3f);
         Expect(prompt.Visible && !lessonCaps.Visible, "one thing at a time at the lighter");
         await Shot("learn_lighter");
@@ -1038,6 +962,10 @@ public partial class Main
         await Shot("learn_key");
         await Go(7.5f, 5.5f);
         await Go(4.5f, 5.5f);
+        yaw = Mathf.Atan2(locks.Keys.First().At.X - x, z - locks.Keys.First().At.Z);
+        await Wait(0.3f);
+        await Shot("learn_take");
+        await Press(Key.F);
         await Next(Lesson.Door, "learn_door");
         await Go(7.5f, 5.5f);
         await Go(7.5f, 3.5f);
@@ -1070,7 +998,7 @@ public partial class Main
         await Go(13.4f, 5.4f);
         await Press(Key.F);
         await Next(Lesson.Wait);
-        await Until(() => new Vector2((float)game.Ghost!.X - x, (float)game.Ghost.Z - z).Length() < 0.9f, 9, "it comes by");
+        await Until(() => game.Ghost == null || new Vector2((float)game.Ghost.X - x, (float)game.Ghost.Z - z).Length() < 0.9f, 9, "it comes by");
         await Shot("learn_hidden");
         await Until(() => lesson > Lesson.Wait || game.Ghost == null, 25, "and goes");
         Expect(caught == 1, "not caught in the wardrobe");
@@ -1521,7 +1449,7 @@ public partial class Main
             only[0].KeyColor = color;
             var node = new Node3D();
             if (type is CellType.Key or CellType.Door)
-                node.AddChild(new Locks(GameLogic.Unchecked(only)));
+                node.AddChild(new Locks(GameLogic.Unchecked(only), null));
             else
             {
                 var all = map.ToDictionary(c => (c.X, c.Y));
@@ -1887,6 +1815,7 @@ public partial class Main
         await Press(Key.F);
         Expect(!locks.Busy, "nothing to unlock without the key");
         game.MovePlayerTo(1, 4);
+        game.TakeKey(game.Map.First(c => c.Type == CellType.Key).KeyColor);
         StandBefore();
         await Wait(0.4f);
         Expect(!game.IsPassable(door) && prompt.Shown == "F Unlock the door", $"shut although the key is there, {prompt.Shown}");
@@ -2093,25 +2022,25 @@ public partial class Main
             foreach (var (kind, at) in maze.Sights)
             {
                 kinds.Add(kind);
-                if (own == 2 && kind is not ("window" or "ivy" or "torch"))
+                if (own == 2 && kind is not ("window" or "bars" or "ivy" or "torch"))
                     continue;
                 Vector3 front = at * new Vector3(0.5f, 0, 0.62f), wall = at * new Vector3(0.5f, 0, 0);
                 game.MovePlayerTo((int)front.X, (int)front.Z);
                 foreach (float aside in new[] { 0, 0.75f })
                 {
                     (x, z) = (front.X + at.Basis.X.X * 0.15f * Mathf.Sign(aside), front.Z + at.Basis.X.Z * 0.15f * Mathf.Sign(aside));
-                    (yaw, pitch) = (Mathf.Atan2(wall.X - front.X, front.Z - wall.Z) - aside, kind == "window" && aside > 0 ? -0.45f : 0);
+                    (yaw, pitch) = (Mathf.Atan2(wall.X - front.X, front.Z - wall.Z) - aside, kind is "window" or "bars" && aside > 0 ? -0.45f : 0);
                     notice.Stop();
                     await Wait(0.4f);
                     await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}{(aside > 0 ? "_aside" : "")}");
                 }
-                if (kind == "window") // close to the pane, from the left and from the right
+                if (kind is "window" or "bars") // close to the pane, from the left and from the right
                     foreach (int side in new[] { -1, 1 })
                     {
                         Vector3 from = at * new Vector3(0.5f + side * 0.22f, 0, 0.3f), to = at * new Vector3(0.5f, 0, -0.25f);
                         (x, z, yaw, pitch) = (from.X, from.Z, Mathf.Atan2(to.X - from.X, from.Z - to.Z), 0.02f);
                         await Wait(0.3f);
-                        await Shot($"wall_{(own == 2 ? "tower_" : "")}window_close{(side < 0 ? "_left" : "_right")}");
+                        await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}_close{(side < 0 ? "_left" : "_right")}");
                         ulong start = Time.GetTicksUsec();
                         int frames = 0;
                         for (; Time.GetTicksUsec() < start + 2_000_000; frames++)
@@ -2122,12 +2051,12 @@ public partial class Main
                 var far = new[] { new Vector3(-1.4f, 0, 0.5f), new Vector3(2.4f, 0, 0.5f), new Vector3(0.5f, 0, 2.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(1.5f, 0, 0.5f) }.Select(p => at * p)
                     .FirstOrDefault(p => Enumerable.Range(0, 11).All(i => front.Lerp(p, i / 10f) is var on && Walkable(on.X, on.Z)), front);
                 (x, z) = (far.X, far.Z);
-                (yaw, pitch) = (Mathf.Atan2(front.X - x, z - front.Z), kind == "window" ? -0.3f : 0);
+                (yaw, pitch) = (Mathf.Atan2(front.X - x, z - front.Z), kind is "window" or "bars" ? -0.3f : 0);
                 await Wait(0.4f);
                 await Shot($"wall_{(own == 2 ? "tower_" : "")}{kind}_far");
             }
         }
-        Expect(new[] { "window", "torch", "ivy", "crack", "tapestry", "charts", "broken" }.All(kinds.Contains), $"every kind of wall: {string.Join(", ", kinds)}");
+        Expect(new[] { "window", "bars", "torch", "ivy", "crack", "tapestry", "charts", "broken" }.All(kinds.Contains), $"every kind of wall: {string.Join(", ", kinds)}");
         (options["own"], options["difficulty"]) = (0, 1);
         NewMaze(test: testMaze);
         await Wait(0.2f);
@@ -2199,7 +2128,7 @@ public partial class Main
                 sum += image.GetPixel(i % 64, i / 64).Luminance;
             return sum / (64 * 36);
         }
-        bool Reachable(Node3D l) => Walkable(l.Position.X, l.Position.Z) && cells[((int)l.Position.X, (int)l.Position.Z)].Type == CellType.Path;
+        bool Reachable(Node3D l) => FrontOf(l) is var f && Walkable(f.X, f.Z) && f != l.Position && l.Position.Y > 0.4f;
         Expect(lighters.Count >= 2 && lighters.All(Reachable), "lighters lie in the maze");
         options["torch"] = 0;
         fuel = 1;
@@ -2210,11 +2139,11 @@ public partial class Main
 
         // In front of one, as far as there is room
         var lighter = lighters[0];
-        var cell = new Vector2((int)lighter.Position.X + 0.5f, (int)lighter.Position.Z + 0.5f);
+        var cell = new Vector2((int)FrontOf(lighter).X + 0.5f, (int)FrontOf(lighter).Z + 0.5f);
         game.MovePlayerTo((int)cell.X, (int)cell.Y);
         (x, z) = (cell.X, cell.Y);
         yaw = Mathf.Atan2(lighter.Position.X - x, z - lighter.Position.Z);
-        pitch = -0.9f;
+        pitch = -0.2f;
         fuel = BurnSeconds;
         await Wait(0.3f);
         Expect(LighterNear() == null, "a full torch needs no lighter");
@@ -2222,6 +2151,8 @@ public partial class Main
         int open = Enumerable.Range(0, 4).First(d => Walkable(x + new[] { 0, 1, 0, -1 }[d], z + new[] { -1, 0, 1, 0 }[d]));
         (yaw, pitch) = (open * Mathf.Pi / 2, -0.1f);
         await Wait(0.3f);
+        maze.Decor.Visible = false; // candles and moon burn on, here only the torch counts
+        await Wait(0.2f);
         float full = await Bright("torch_full");
         fuel = 6;
         await Wait(0.3f);
@@ -2235,7 +2166,8 @@ public partial class Main
         float lifted = await Bright("torch_out_gamma");
         options.Reset("gamma");
         GD.Print($"torch: full {full:0.000}, weak {weak:0.000}, out {dark:0.000}, with gamma {lifted:0.000}");
-        Expect(dark < 0.6f * full && dark > 0.012f && lifted > 1.3f * dark, "dark, but not black");
+        Expect(dark < 0.3f * full && dark > 0.004f && lifted > 1.2f * dark && lifted < 0.5f * full, "dark, but not black");
+        maze.Decor.Visible = true;
 
         var here = (x, z, yaw, pitch); // how it looks from the next cell
         (x, z) = (x + new[] { 0, 1, 0, -1 }[open], z + new[] { -1, 0, 1, 0 }[open]);
@@ -2247,6 +2179,7 @@ public partial class Main
             await Wait(0.6f);
         }
         (x, z, yaw, pitch) = here;
+        yaw = Mathf.Atan2(lighter.Position.X - x, z - lighter.Position.Z);
         await Wait(0.2f);
 
         var place = lighter.Position;

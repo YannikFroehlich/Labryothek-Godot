@@ -48,11 +48,22 @@ namespace Labryothek.Core
     }
 
     /// <summary>
+    /// A gap between the books of a bookcase where something small can lie.
+    /// </summary>
+    /// <param name="Wall">The middle of its piece of wall.</param>
+    /// <param name="Front">Where somebody stands to reach it.</param>
+    public sealed record Nook(Spot Wall, Spot Front);
+
+    /// <summary>
     /// What the game puts into a ground plan. It thinks in places (rooms and crossings) and the corridors between them.
     /// </summary>
     public sealed partial class Plan
     {
+        /// <summary>
+        /// The keys, each in the <see cref="Nooks"/> one reaches from there.
+        /// </summary>
         public List<(Spot At, KeyColor Color)> Keys { get; } = new();
+        public List<Nook> Nooks { get; } = new();
         public List<Block> Doors { get; } = new();
         public List<Block> Wardrobes { get; } = new();
 
@@ -140,6 +151,8 @@ namespace Labryothek.Core
                 return false;
             PutWardrobes(random);
             PutShelves(random);
+            if (Shelves.Count == 0 || !PutNooks(random))
+                return false;
             PutThings(random);
             return true;
 
@@ -173,6 +186,30 @@ namespace Labryothek.Core
         }
 
         private bool Occupied(Spot at, double near) => (at - Start).Length < near || (at - Goal).Length < near || Keys.Any(k => (k.At - at).Length < near) || Blocks.Any(b => (b.At - at).Length < near);
+
+        /// <summary>
+        /// Moves every key from the middle of its place into a bookcase that can be seen from there, and leaves gaps for the lighters in others.
+        /// </summary>
+        private bool PutNooks(Random random)
+        {
+            var all = (from wall in Walls from i in Enumerable.Range(0, wall.Count) let a = wall[i] let b = wall[(i + 1) % wall.Count] where (b - a).Length > 0.8
+                       let middle = (a + b) * 0.5 let out1 = new Spot(a.Z - b.Z, b.X - a.X) * (1 / (b - a).Length)
+                       let outwards = Bare(middle.X + out1.X * 0.2, middle.Z + out1.Z * 0.2) > 0 ? out1 * -1 : out1
+                       let nook = new Nook(middle, middle + outwards * 0.42)
+                       where Distance(nook.Front.X, nook.Front.Z) < -0.38 && !Blocks.Any(block => block.Distance(middle) < 0.6) select nook).OrderBy(_ => random.Next()).ToList();
+            for (int i = 0; i < Keys.Count; i++)
+            {
+                var (at, color) = Keys[i];
+                if (all.FirstOrDefault(n => (n.Front - at).Length is > 0.9 and < 4 && Clear(at, n.Front) && Nooks.All(o => (o.Front - n.Front).Length > 1)) is not { } nook)
+                    return false;
+                Nooks.Add(nook);
+                Keys[i] = (nook.Front, color);
+            }
+            foreach (var nook in all)
+                if (Nooks.Count < Keys.Count + Corridors.Count / 4 + 4 && !Occupied(nook.Front, 1) && Nooks.All(n => (n.Front - nook.Front).Length > 3))
+                    Nooks.Add(nook);
+            return true;
+        }
 
         /// <summary>
         /// Wardrobes stand against walls with enough space to get past them.
@@ -241,7 +278,7 @@ namespace Labryothek.Core
         /// <param name="gone">Where one was taken away for it.</param>
         public bool ShelfFits(int corridor, int gone = -1)
         {
-            if (Shelves.ContainsKey(corridor) || Across(corridor) is not { Wide: < 0.85 } spot || Occupied(spot.At, 1.6))
+            if (Shelves.ContainsKey(corridor) || Across(corridor) is not { Wide: < 0.85 } spot || Occupied(spot.At, 1.6) || Nooks.Any(n => (n.Front - spot.At).Length < 1.2))
                 return false;
             return Steps(StartPlace, Shelves.Keys.Where(c => c != gone).Append(corridor).ToHashSet()).Count == Places; // doors are the only way to what is behind them, so they stay that
         }

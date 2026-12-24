@@ -30,7 +30,7 @@ public partial class Main
         var hidden = shifting?.Standing ?? Array.Empty<Cell>();
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
-        var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level);
+        var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
         foreach (var cell in hidden)
         {
             cell.Type = CellType.Wall;
@@ -73,7 +73,7 @@ public partial class Main
         var here = cells[(game.Player.X, game.Player.Y)];
         double Far(Cell cell) => Math.Sqrt(Math.Pow(cell.X + 0.5 - x, 2) + Math.Pow(cell.Y + 0.5 - z, 2));
         var to = game.Map.Where(c => Far(c) < ShiftFar && c.Level == here.Level && shifting!.Fits(c) && Unseen(c) && !maze.Decor.LightIn(c.X, c.Y)
-            && lighters.All(l => ((int)l.Position.X, (int)l.Position.Z) != (c.X, c.Y))).OrderBy(_ => shiftPlaces.Next()).Take(6).ToList(); // a few at a time, or the picture would stop
+            && lighters.All(l => FrontOf(l) is var f && ((int)f.X, (int)f.Z) != (c.X, c.Y))).OrderBy(_ => shiftPlaces.Next()).Take(6).ToList(); // a few at a time, or the picture would stop
         foreach (var from in shifting!.Standing.Where(Unseen).OrderBy(_ => shiftPlaces.Next()).Take(1).ToList())
             foreach (var cell in to)
                 if (shifting.Move(from, cell))

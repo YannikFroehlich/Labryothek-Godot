@@ -111,13 +111,6 @@ public partial class Main
         return null;
     }
 
-    private void PickUpInPlan()
-    {
-        foreach (var (at, color) in plan!.Keys)
-            if (!game.HasKey(color) && new Vector2((float)at.X - x, (float)at.Z - z).Length() < 0.6f)
-                game.TakeKey(color);
-    }
-
     // ---- Bookcases that move ----
 
     private readonly Dictionary<int, Node3D> shelvesInPlan = new(); // by the corridor they close
@@ -141,7 +134,7 @@ public partial class Main
             Spot way = block.Way, aside = new(-way.Z, way.X), eye = new(Head.X, Head.Y);
             return !new[] { -0.65, 0.65 }.Any(a => new[] { -0.6, 0, 0.6 }.Any(b => plan!.Clear(eye, block.At + way * a + aside * (b * block.Wide))));
         }
-        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, 0, (float)block.At.Z), 0.95f) && lighters.All(l => block.Distance(new(l.Position.X, l.Position.Z)) > 0.1);
+        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, 0, (float)block.At.Z), 0.95f) && lighters.All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
 
         var from = plan!.Shelves.Where(s => Hidden(s.Value)).OrderBy(_ => shiftPlaces.Next()).Select(s => s.Key).FirstOrDefault(-1);
         if (from < 0)
@@ -162,41 +155,42 @@ public partial class Main
         return false;
     }
 
-    private void LayInPlan(Node3D lighter)
-    {
-        var others = lighters.Where(l => l != lighter).Select(l => new Vector2(l.Position.X, l.Position.Z)).Append(new Vector2(x, z)).ToList();
-        var line = Enumerable.Range(0, 6).Select(_ => plan!.Corridors[lighterPlaces.Next(plan.Corridors.Count)].Line).Select(l => l[l.Count / 2])
-            .Select(s => new Vector2((float)s.X, (float)s.Z)).MaxBy(s => others.Min(o => o.DistanceTo(s)));
-        for (int i = 0; i < 40 && plan!.Distance(line.X, line.Y) < -0.2; i++) // not in the way
-            line -= OutOfWall(line) * 0.03f;
-        lighter.Rotation = new Vector3(0, (float)lighterPlaces.NextDouble() * Mathf.Tau, 0);
-        Rest(lighter, new Vector3(line.X, 0, line.Y));
-    }
-
     // ---- The check: walks to the goal and takes pictures on the way ----
 
     private float walkedPlan;
-    private int planShots, doorsShot, shiftsSeen;
-    private bool hid, hidBefore;
+    private int planShots, doorsShot, keysShot, shiftsSeen;
+    private bool hid, hidBefore, underTable;
     private readonly HashSet<Room> seenRooms = new();
 
     /// <summary>
-    /// With "--rooms=1": a picture of every room from its edge, then the end.
+    /// With "--rooms=1": a picture of every room from its edge and of one piece of furniture of each kind, then the end.
     /// </summary>
     private void TourRooms()
     {
         var rooms = plan!.Rooms.Where(r => plan.Themes.ContainsKey(r)).ToList();
+        var things = plan.Things.Where(t => t.Block != null).DistinctBy(t => t.Kind).ToList();
         game.Ghost = null;
         figure!.Visible = false;
         notice.Stop();
         if (shotAgo == 40 && planShots > 0) // the eyes got used to it
         {
-            _ = Shot($"room{planShots:00}_{plan.Themes[rooms[planShots - 1]]}");
+            _ = Shot(planShots <= rooms.Count ? $"room{planShots:00}_{plan.Themes[rooms[planShots - 1]]}" : $"thing_{things[planShots - rooms.Count - 1].Kind}");
             shotAgo = 41;
         }
         if (shotAgo < 45)
             return;
-        if (planShots == rooms.Count)
+        if (planShots >= rooms.Count && planShots < rooms.Count + things.Count)
+        {
+            var thing = things[planShots++ - rooms.Count];
+            var place = new Vector2((float)thing.At.X, (float)thing.At.Z);
+            var stand = new[] { 0.45f, -0.45f, 0.9f, -0.9f, 0, 1.6f, -1.6f, 3 }.SelectMany(turn => new[] { 1.1f, 0.9f }.Select(far => place + Vector2.Right.Rotated((float)thing.Turn + turn) * far))
+                .Where(p => Free(p.X, p.Y)).DefaultIfEmpty(place).First();
+            (x, z, pitch) = (stand.X, stand.Y, -0.5f);
+            yaw = Mathf.Atan2(place.X - x, z - place.Y);
+            shotAgo = 0;
+            return;
+        }
+        if (planShots == rooms.Count + things.Count)
         {
             GetTree().CreateTimer(0.3).Timeout += () => GetTree().Quit();
             return;
@@ -240,6 +234,8 @@ public partial class Main
                 Expect(plan!.Distance(x, z) < -PlayerRadius + 0.02, $"in the wall at {x:0.0} {z:0.0}");
             }
             (x, z) = (homeX, homeZ);
+            if (Argument("dark") != null) // how it looks without the torch
+                fuel = 0;
             locks.DoorOpens += _ => doorsOpened++;
             // Into the first wardrobe
             var wardrobe = maze.Wardrobes.Values.First();
@@ -251,7 +247,7 @@ public partial class Main
         }
         if (game.PlayerHidden)
         {
-            _ = Shot("inside");
+            _ = Shot(underTable ? "under" : "inside");
             hid = true;
             ToggleHide();
             return;
@@ -259,6 +255,23 @@ public partial class Main
         if (hid && !hidBefore)
         {
             hidBefore = true;
+            if (plan!.Things.FirstOrDefault(t => t.Kind == "roundtable") is { } table)
+            {
+                var middle = new Vector2((float)table.At.X, (float)table.At.Z);
+                var way = Enumerable.Range(0, 24).Select(i => Vector2.Up.Rotated(i * Mathf.Tau / 24)).FirstOrDefault(w => Free(middle.X + 0.8f * w.X, middle.Y + 0.8f * w.Y));
+                (x, z, yaw, pitch) = (middle.X + 0.8f * way.X, middle.Y + 0.8f * way.Y, Mathf.Atan2(-way.X, way.Y), -0.3f);
+                Expect(way == default || TableAhead() != null, "no hiding under the table");
+                _ = Shot("table");
+                hidBefore = false;
+                hid = true;
+                if (way != default && !underTable)
+                {
+                    underTable = true;
+                    ToggleHide();
+                    return;
+                }
+                (hidBefore, pitch) = (true, 0);
+            }
             Expect(plan!.Distance(x, z) < -PlayerRadius + 0.02, "steps out of the wardrobe into a wall");
             PutPlayerAtStart();
         }
@@ -294,10 +307,23 @@ public partial class Main
         }
         if (shotAgo < 3) // the picture is taken at the end of the frame
             return;
+        if (taking >= 0)
+            return;
+        foreach (var key in locks.Keys)
+            if (new Vector2(key.Front.X - x, key.Front.Z - z).Length() < 0.35f)
+            {
+                yaw = Mathf.Atan2(key.At.X - x, z - key.At.Z);
+                if (keysShot++ < 3)
+                    _ = Shot($"key{keysShot}");
+                Expect(KeyNear() != null, "a key out of reach");
+                Interact();
+                return;
+            }
         LayPlanHint(true);
         if (planWay.Count < 2)
             return;
-        var ahead = planWay[Math.Min(2, planWay.Count - 1)];
+        // Not through a corner: pressed straight against its wall nobody gets on
+        var ahead = planWay.Take(3).Reverse().Where(p => plan.Clear(new(x, z), new(p.X, p.Y))).DefaultIfEmpty(planWay[1]).First();
         yaw = Mathf.LerpAngle(yaw, Mathf.Atan2(ahead.X - x, z - ahead.Y), Math.Min(1, 12 * dt));
         if (DoorAhead() is { } door)
         {

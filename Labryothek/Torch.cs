@@ -4,13 +4,13 @@ using Labryothek.Core;
 namespace Labryothek;
 
 /// <summary>
-/// The torch burns down. Lighters lie on the floor of the maze, with one of them it burns like new.
+/// The torch burns down. Lighters lie in the bookcases of the maze, with one of them it burns like new.
 /// </summary>
 public partial class Main
 {
     private const float BurnSeconds = 120, WeakSeconds = 30; // how long it burns; how long before the end it gets weaker
-    private const float LighterCells = 40, LighterReach = 0.85f; // cells per lighter; how close the player has to be
-    private const float RelightSeconds = 2.7f, SparkAt = 1.85f, LidOpens = 0.82f, LidShuts = 2.3f, LidOpen = -1.9f, LidShut = 0, DarkAmbient = 0.85f, Ambient = 0.05f, Ember = 0.09f;
+    private const float LighterCells = 40, LighterReach = 1.0f; // cells per lighter; how close the player has to be
+    private const float RelightSeconds = 2.7f, SparkAt = 1.85f, LidOpens = 0.82f, LidShuts = 2.3f, LidOpen = -1.9f, LidShut = 0, DarkAmbient = 0.2f, Mist = 0.04f, DarkMist = 0.012f, Ambient = 0.05f, Ember = 0.09f;
 
     private float fuel = BurnSeconds; // seconds left
     private float eyes;               // 0..1: used to the dark
@@ -22,7 +22,10 @@ public partial class Main
     private Node3D? taken;            // the lighter in the hand
     private Vector3 takenFrom;
     private readonly List<Node3D> lighters = new();
+    private readonly Dictionary<Node3D, Vector3> fronts = new(); // where one stands to reach each of them
     private Random lighterPlaces = new();
+
+    private Vector3 FrontOf(Node3D lighter) => fronts.GetValueOrDefault(lighter, lighter.Position);
 
     private bool BurnsDown => options["torch"] > 0;
 
@@ -34,13 +37,14 @@ public partial class Main
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("c79a4b"), Metallic = 0.75f, Roughness = 0.35f, EmissionEnabled = true, Emission = new Color("4a3312"), EmissionEnergyMultiplier = 0.35f };
     private static readonly StandardMaterial3D Steel = new() { AlbedoColor = new Color("8a8680"), Metallic = 0.8f, Roughness = 0.4f };
     private static readonly ShaderMaterial LighterFire = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
-    private static readonly ShaderMaterial Glint = new() { Shader = GD.Load<Shader>("res://glint.gdshader") };
+    public static readonly ShaderMaterial Glint = new() { Shader = GD.Load<Shader>("res://glint.gdshader") };
 
     private void LayLighters()
     {
         fuel = BurnSeconds;
         (eyes, relight, taken, bow, offer, flourish) = (0, -1, null, 0, 0, 0);
         lighters.Clear();
+        fronts.Clear();
         lighterPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
         int count = Math.Max(2, Mathf.RoundToInt((plan == null ? game.Map.Count(c => c.Type != CellType.Wall) : plan.Corridors.Count * 3) / LighterCells));
         for (int i = 0; i < count; i++)
@@ -68,7 +72,7 @@ public partial class Main
         var lid = new Node3D { Name = "Lid", Position = new Vector3(0.025f, 0.06f, 0) }; // turns about its hinge
         lighter.AddChild(lid);
         lid.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.026f, 0.0205f) }, MaterialOverride = Brass, Position = new Vector3(-0.025f, 0.0135f, 0) });
-        var glint = Part(new QuadMesh { Size = Vector2.One * 0.3f }, Glint, new Vector3(0.01f, 0.09f, 0));
+        var glint = Part(new QuadMesh { Size = Vector2.One * 0.36f }, Glint, new Vector3(0.01f, 0.09f, 0));
         glint.Name = "Glint";
         glint.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         glint.SetInstanceShaderParameter("own", (float)lighters.Count * 1.7f);
@@ -88,16 +92,11 @@ public partial class Main
     }
 
     /// <summary>
-    /// Puts a lighter beside a wall, far from the player and from the other ones.
+    /// Puts a lighter into a bookcase, far from the player and from the other ones.
     /// </summary>
     /// <param name="behindDoors">Also where the player cannot get yet.</param>
     private void Lay(Node3D lighter, bool behindDoors = false)
     {
-        if (plan != null)
-        {
-            LayInPlan(lighter);
-            return;
-        }
         var way = new Queue<(int x, int y)>(new[] { (game.Player.X, game.Player.Y) });
         var reached = new HashSet<(int x, int y)>(way);
         while (way.TryDequeue(out var at))
@@ -105,18 +104,26 @@ public partial class Main
                 if (cells.TryGetValue(next, out var cell) && cells[at].Joins(cell) && (behindDoors ? cell.Type != CellType.Wall : game.IsPassable(cell)) && reached.Add(next))
                     way.Enqueue(next);
 
-        var others = lighters.Where(l => l != lighter).Select(l => new Vector2(l.Position.X, l.Position.Z)).Append(new Vector2(x, z)).ToList();
-        var spots = (from at in reached
-                     where cells[at].Type == CellType.Path && cells[at].Stairs == null && !maze.Wardrobes.ContainsKey(at) && !game.Furniture.ContainsKey(at)
-                     from side in new[] { (x: 1, y: 0), (x: -1, y: 0), (x: 0, y: 1), (x: 0, y: -1) }
-                     where cells.TryGetValue((at.x + side.x, at.y + side.y), out var wall) && wall.Type == CellType.Wall
-                     select new Vector2(at.x + 0.5f + side.x * 0.27f, at.y + 0.5f + side.y * 0.27f)).ToList();
-        if (spots.Count == 0) // a tiny maze of one's own
-            spots.Add(new Vector2(game.Player.X + 0.5f, game.Player.Y + 0.5f));
+        bool Free(MazeMesh.Nook nook) => locks.Keys.All(k => k.Front.DistanceTo(nook.Front) > 0.3f) && lighters.All(l => FrontOf(l).DistanceTo(nook.Front) > 0.3f)
+            && (plan != null || reached.Contains(((int)nook.Front.X, (int)nook.Front.Z)));
+        var others = lighters.Where(l => l != lighter).Select(FrontOf).Append(new Vector3(x, 0, z)).ToList();
         // The best of a few: spread out, but not the same place every time
-        var spot = Enumerable.Range(0, 6).Select(_ => spots[lighterPlaces.Next(spots.Count)]).MaxBy(s => others.Min(o => o.DistanceTo(s)));
-        lighter.Rotation = new Vector3(0, (float)lighterPlaces.NextDouble() * Mathf.Tau, 0);
-        Rest(lighter, new Vector3(spot.X, FloorAt(spot.X, spot.Y), spot.Y));
+        var free = maze.Nooks.Where(Free).ToList();
+        if (free.Count == 0) // a tiny maze of one's own
+        {
+            fronts.Remove(lighter);
+            Rest(lighter, new Vector3(x + 0.2f, FloorAt(x, z), z));
+            return;
+        }
+        var nook = Enumerable.Range(0, 6).Select(_ => free[lighterPlaces.Next(free.Count)]).MaxBy(n => others.Min(o => o.DistanceTo(n.Front)))!;
+        LayInto(lighter, nook);
+    }
+
+    private void LayInto(Node3D lighter, MazeMesh.Nook nook)
+    {
+        fronts[lighter] = nook.Front;
+        lighter.Rotation = nook.Turn.GetEuler() + Vector3.Up * (float)(lighterPlaces.NextDouble() - 0.5);
+        Rest(lighter, nook.Place + nook.Turn.Z * 0.02f);
     }
 
     private static void Rest(Node3D lighter, Vector3 at)
@@ -133,7 +140,7 @@ public partial class Main
     /// The lighter within reach, if the torch has use for it.
     /// </summary>
     private Node3D? LighterNear() => game.PlayerHidden || relight >= 0 || fuel > BurnSeconds * 0.9f ? null
-        : lighters.Where(l => Distance(l) < LighterReach && InSight(l.Position)).MinBy(Distance);
+        : lighters.Where(l => AtHand(l.Position, FrontOf(l), LighterReach)).MinBy(Distance);
 
     private void TakeLighter(Node3D lighter)
     {
@@ -177,7 +184,7 @@ public partial class Main
         float Part(float from, float to) => Mathf.SmoothStep(from, to, relight);
         // Every part of it starts a little after the one before: the eyes, the knees, the arm, the fingers
         float Swing(float from, float to) { float t = Mathf.Clamp((relight - from) / (to - from), 0, 1); return 1 - Mathf.Exp(-5.5f * t) * Mathf.Cos(7.5f * t) * (1 - t); } // goes beyond and comes back
-        bow = Part(0, 0.38f) * (1 - Part(0.47f, 0.98f));
+        bow = Mathf.Clamp(1 - (takenFrom.Y - ground) / 0.5f, 0, 1) * Part(0, 0.38f) * (1 - Part(0.47f, 0.98f));
         bowAside = Mathf.Clamp(Mathf.AngleDifference(yaw, Mathf.Atan2(takenFrom.X - x, z - takenFrom.Z)), -1.3f, 1.3f);
         offer = Part(1.45f, 1.85f) * (1 - Part(2.05f, RelightSeconds)) + 0.35f * Part(0.6f, 1) * (1 - Part(1.45f, 1.85f));
         flourish = Part(2.02f, 2.3f) * (1 - Part(2.3f, RelightSeconds)); // up with it, now that it burns
@@ -244,5 +251,6 @@ public partial class Main
         float dark = 1 - Mathf.SmoothStep(0, 0.45f, Strength);
         eyes = Mathf.MoveToward(eyes, dark, dt * (dark > eyes ? 0.4f : 2));
         environment.AmbientLightEnergy = Mathf.Lerp(Ambient, DarkAmbient, eyes);
+        environment.VolumetricFogDensity = Mathf.Lerp(Mist, DarkMist, eyes); // moonlight in the mist would light up whole corridors
     }
 }

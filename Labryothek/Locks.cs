@@ -34,7 +34,7 @@ public partial class Locks : Node3D
 
     private readonly GameLogic game;
     private readonly bool model;
-    private readonly List<(KeyColor color, Node3D node, float floor)> keys = new();
+    private readonly List<(KeyColor color, Node3D node, Vector3 front)> keys = new();
     private readonly List<Door> doors = new();
     private float time, unlocking;
     private Door? busy;
@@ -49,15 +49,15 @@ public partial class Locks : Node3D
     /// </summary>
     public event Action? KeyTurns;
 
-    /// <param name="model">For the level builder: low doors with their sign on top.</param>
-    public Locks(GameLogic game, bool model = false)
+    /// <param name="nooks">Where the keys lie; null = for the level builder: keys that float, and low doors with their sign on top.</param>
+    public Locks(GameLogic game, IReadOnlyList<MazeMesh.Nook>? nooks)
     {
-        (this.game, this.model) = (game, model);
+        (this.game, model) = (game, nooks == null);
         foreach (var cell in game.Map)
         {
             var middle = new Vector3(cell.X + 0.5f, cell.Level * (model ? MazeMesh.ModelStorey : MazeMesh.Height), cell.Y + 0.5f);
             if (cell.Type == CellType.Key)
-                AddKey(cell.KeyColor, middle);
+                AddKey(cell.KeyColor, middle, nooks?.FirstOrDefault(n => ((int)n.Front.X, (int)n.Front.Z) == (cell.X, cell.Y)));
             else if (cell.Type == CellType.Door)
                 AddDoor(cell, middle);
         }
@@ -66,11 +66,11 @@ public partial class Locks : Node3D
     /// <summary>
     /// On a ground plan. Its doors get cells of their own that are in no map, only to say which key they need.
     /// </summary>
-    public Locks(GameLogic game, Plan plan)
+    public Locks(GameLogic game, Plan plan, IReadOnlyList<MazeMesh.Nook> nooks)
     {
         this.game = game;
         foreach (var (at, color) in plan.Keys)
-            AddKey(color, new Vector3((float)at.X, 0, (float)at.Z));
+            AddKey(color, new Vector3((float)at.X, 0, (float)at.Z), nooks.MinBy(n => new Vector2(n.Front.X - (float)at.X, n.Front.Z - (float)at.Z).Length()));
         foreach (var block in plan.Doors)
         {
             AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, 0, (float)block.At.Z), Across(block));
@@ -93,6 +93,20 @@ public partial class Locks : Node3D
         foreach (var key in keys.Where(k => k.color == color))
             key.node.QueueFree();
         keys.RemoveAll(k => k.color == color);
+    }
+
+    /// <summary>
+    /// The keys that were not taken yet: where they lie, and the place in front of them.
+    /// </summary>
+    public IEnumerable<(KeyColor Color, Vector3 At, Vector3 Front)> Keys => keys.Select(k => (k.color, k.node.Position, k.front));
+
+    /// <summary>
+    /// A hand has closed around it.
+    /// </summary>
+    public void Lift(KeyColor color, Vector3 at)
+    {
+        foreach (var key in keys.Where(k => k.color == color && k.node.Position.DistanceTo(at) < 1))
+            key.node.Position = at;
     }
 
     /// <summary>
@@ -165,11 +179,12 @@ public partial class Locks : Node3D
     public void Animate(float dt)
     {
         time += dt;
-        foreach (var (_, node, floor) in keys)
-        {
-            node.Rotation = new Vector3(0, time * 1.9f, 0.12f);
-            node.Position = node.Position with { Y = floor + (model ? 0.45f : 0.8f) + 0.05f * Mathf.Sin(time * 2.1f) };
-        }
+        foreach (var (_, node, front) in keys)
+            if (model)
+            {
+                node.Rotation = new Vector3(0, time * 1.9f, 0.12f);
+                node.Position = front + Vector3.Up * (0.45f + 0.05f * Mathf.Sin(time * 2.1f));
+            }
 
         if (busy is { } door)
         {
@@ -232,13 +247,26 @@ public partial class Locks : Node3D
         return shape;
     }
 
-    private void AddKey(KeyColor color, Vector3 middle)
+    private void AddKey(KeyColor color, Vector3 middle, MazeMesh.Nook? nook = null)
     {
         var key = KeyModel(color);
-        (key.Position, key.Scale) = (middle, Vector3.One * 1.5f);
-        key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 2.2f, LightEnergy = 0.7f });
         AddChild(key);
-        keys.Add((color, key, middle.Y));
+        keys.Add((color, key, nook?.Front ?? middle));
+        if (model)
+        {
+            (key.Position, key.Scale) = (middle, Vector3.One * 1.5f);
+            key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 2.2f, LightEnergy = 0.7f });
+            return;
+        }
+        // On its side between the books, leaning back a little so its bow can be told; with no bookcase near on the floor
+        const float size = 0.72f;
+        var turn = nook != null ? nook.Turn * new Basis(Vector3.Right, -0.55f) : new Basis(Vector3.Right, -Mathf.Pi / 2 + 0.05f);
+        key.Transform = new Transform3D((turn * new Basis(Vector3.Back, Mathf.Pi / 2 - 0.12f)).Scaled(Vector3.One * size), (nook?.Place ?? middle) + (nook != null ? new Vector3(0, 0.055f, 0) : new Vector3(0, 0.02f, 0)));
+        var glint = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.5f }, MaterialOverride = Main.Glint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new Vector3(0.03f, 0.17f, 0.02f) };
+        glint.SetInstanceShaderParameter("own", (int)color * 2.3f + 0.8f);
+        glint.SetInstanceShaderParameter("tint", new Color(color switch { KeyColor.Blue => "8fc0ff", KeyColor.Purple => "d9a8ff", _ => "ffd98a" }));
+        key.AddChild(glint);
+        key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 0.7f, LightEnergy = 0.45f, Position = new Vector3(0, 0.05f, 0.14f) });
     }
 
     /// <summary>

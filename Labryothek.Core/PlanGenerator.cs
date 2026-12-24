@@ -1,8 +1,8 @@
 namespace Labryothek.Core
 {
     /// <summary>
-    /// Invents ground plans. Each belongs to a style that decides what one remembers of it (a great rotunda, a spiral, a long winding gallery ...);
-    /// a maze of smaller corridors grows into the space that is left.
+    /// Invents ground plans. Each belongs to a style that decides what one remembers of it (a great rotunda, a spiral, a wide gallery ...).
+    /// The space that is left gets streets at irregular distances: straight corridors with clear corners, and a maze is made of their pieces.
     /// </summary>
     public sealed class PlanGenerator
     {
@@ -17,7 +17,8 @@ namespace Labryothek.Core
         private readonly List<Spot> crossings = new();
         private readonly List<(int from, int to, List<Spot> line, List<double> half)> corridors = new(); // rooms count from 0, crossings from 1000
         private readonly Dictionary<(int, int), List<(Spot at, double half, int corridor)>> taken = new();
-        private double bends = 0.3; // how much the corridors wind
+        private List<double> columns = new(), rows = new(); // where the streets run
+        private readonly Dictionary<(bool across, double at), (double half, double cost)> streets = new(); // each has its own width; the great ones are kept whole
 
         private PlanGenerator(double size, Random random) => (this.size, this.random) = (size, random);
 
@@ -52,6 +53,8 @@ namespace Labryothek.Core
                 case "palace": Palace(); break;
                 default: Warren(); break;
             }
+            if (columns.Count == 0)
+                LayStreets();
             Scatter();
             Grow();
             return Finish(style);
@@ -64,19 +67,24 @@ namespace Labryothek.Core
         /// </summary>
         private void Rotunda()
         {
+            LayStreets(new[] { size / 2 }, new[] { size / 2 });
             double hall = Math.Min(4.6, size * 0.12);
             int middle = AddRoom(new(RoomShape.Round, Middle, hall, hall, 0, true));
-            double angle = Any(0, 6);
             var rings = new List<List<int>>();
-            for (double far = hall + 2.6; far < size / 2 - 2; far += Any(4.4, 5.6))
+            for (double far = hall + 2.6; far < size / 2 - 2 && rings.Count < 2; far += Any(4.4, 5.6))
             {
-                int count = Math.Max(5, (int)(far * 6.28 / Any(3.6, 4.6)));
-                angle += Any(0.2, 0.8);
-                rings.Add(Enumerable.Range(0, count).Select(i => AddCrossing(Round(angle + i * 6.283 / count, far))).ToList());
+                // Where the streets come in, so they meet it straight on
+                var ring = new List<Spot>();
+                foreach (var spot in columns.SelectMany(x => On(x - size / 2).Select(o => new Spot(x, size / 2 + o))).Concat(rows.SelectMany(z => On(z - size / 2).Select(o => new Spot(size / 2 + o, z)))).OrderBy(p => (p - Middle) is var o && Math.Min(Math.Abs(o.X), Math.Abs(o.Z)) < 0.01 ? 0 : 1 + random.NextDouble()))
+                    if (ring.All(r => (r - spot).Length > 2.6))
+                        ring.Add(spot);
+                rings.Add(ring.OrderBy(p => Math.Atan2(p.Z - size / 2, p.X - size / 2)).Select(AddCrossing).ToList());
+                IEnumerable<double> On(double off) => Math.Abs(off) < far * 0.8 ? new[] { -Math.Sqrt(far * far - off * off), Math.Sqrt(far * far - off * off) } : Array.Empty<double>();
+                int count = ring.Count;
                 bool wide = rings.Count == 1;
                 for (int i = 0; i < count; i++)
-                    if (wide || random.Next(100) < 68) // the first ring is whole, the others have gaps
-                        Join(rings[^1][i], rings[^1][(i + 1) % count], Arc(Place(rings[^1][i]), Place(rings[^1][(i + 1) % count])), wide ? 1.05 : Any(0.55, 0.85));
+                    if (wide || random.Next(100) < 75) // the first ring is whole, the others have gaps
+                        Join(rings[^1][i], rings[^1][(i + 1) % count], wide ? 1.05 : 0.75, Arc(Place(rings[^1][i]), Place(rings[^1][(i + 1) % count])));
                 if (size < 30) // no space for a second ring and rooms
                 {
                     AddRooms(3, far, size);
@@ -85,60 +93,49 @@ namespace Labryothek.Core
                 if (rings.Count == 2)
                     AddRooms((int)(size / 9), far + 3.5, size);
             }
-            foreach (int i in Shuffled(rings[0]).Take(random.Next(2, 4)))
-                Join(middle, i, null, 0.8);
+            foreach (int i in Shuffled(rings[0].Where(i => StreetOf(Place(i), Middle) != null)).Take(random.Next(2, 4)))
+                Join(middle, i, 0.8);
         }
 
         /// <summary>
-        /// One long, wide gallery winds from one side to the other, with rooms along it.
+        /// One long, wide gallery from one side to the other, with two or three sharp turns and rooms along it.
         /// </summary>
         private void Gallery()
         {
-            double turn = Any(0, 6.28), swing = size * Any(0.13, 0.2), waves = Any(1, 1.6), shift = Any(0, 6), length = size - 6;
-            Spot On(double part)
+            bool turned = random.Next(2) == 0;
+            int turns = size < 30 ? 2 : random.Next(2, 4);
+            bool high = random.Next(2) == 0;
+            // Along it, and aside of it
+            var ends = Enumerable.Range(0, turns + 2).Select(i => 3 + (size - 6) * i / (turns + 1) + (i == 0 || i > turns ? 0 : Any(-1.2, 1.2))).ToList();
+            var sides = Enumerable.Range(0, turns + 1).Select(i => size * (i % 2 == 0 == high ? Any(0.2, 0.32) : Any(0.66, 0.8))).ToList();
+            LayStreets(turned ? sides : ends, turned ? ends : sides);
+            Spot At(double along, double aside) => turned ? new(aside, along) : new(along, aside);
+            for (int i = 0; i <= turns; i++)
             {
-                double along = (part - 0.5) * length, aside = swing * Math.Sin(part * waves * 6.283 + shift);
-                // turned, but never out of the plan
-                double angle = Math.Round(turn / 1.571) * 1.571 + 0.18 * Math.Sin(turn * 3);
-                return Middle + new Spot(along * Math.Cos(angle) - aside * Math.Sin(angle), along * Math.Sin(angle) + aside * Math.Cos(angle));
+                Street(At(ends[i], sides[i]), At(ends[i + 1], sides[i]), 1.25);
+                if (i < turns)
+                    Street(At(ends[i + 1], sides[i]), At(ends[i + 1], sides[i + 1]), 1.25);
             }
-            int count = (int)(size / 5);
-            int last = -1;
-            for (int i = 0; i <= count; i++)
-            {
-                int here = AddCrossing(Inside(On((double)i / count)));
-                if (last >= 0)
-                {
-                    int from = i - 1;
-                    Join(last, here, Enumerable.Range(0, 9).Select(p => Inside(On((from + p / 8.0) / count))).ToList(), 1.25);
-                }
-                last = here;
-            }
-            AddRooms((int)(size / 7), 0, size);
+            AddRooms((int)(size / 6), 0, size);
         }
 
         /// <summary>
-        /// A corridor that winds into the middle like a snail's shell; what lies in there is worth it.
+        /// A corridor that winds round and round into the middle, with right angles; what lies in there is worth it.
         /// </summary>
         private void Snail()
         {
-            double hall = 2.6, turns = (size / 2 - 3 - hall - 1.5) / 3.9, begin = Any(0, 6.28), way = random.Next(2) * 2 - 1;
-            int middle = AddRoom(new(RoomShape.Round, Middle, hall, hall, 0, true));
-            Spot On(double angle) => Round(begin + way * angle, hall + 1.7 + angle / 6.283 * 3.9);
-            double end = turns * 6.283;
-            int last = middle;
-            var line = new List<Spot> { Middle };
-            for (double angle = 0; angle < end;)
-            {
-                double step = Any(3.4, 5.2) / (hall + 1.7 + angle / 6.283 * 3.9), from = angle;
-                for (int i = 1; i <= 8; i++)
-                    line.Add(On(from + step * i / 8));
-                angle += step;
-                int here = AddCrossing(On(angle));
-                Join(last, here, line, 0.72 + 0.35 * angle / end);
-                (last, line) = (here, new() { On(angle) });
-            }
-            AddRooms((int)(size / 9), size * 0.42, size);
+            double pitch = size < 30 ? 3.9 : 4.6, hall = size < 30 ? 2.6 : 3.4, most = size * (size < 30 ? 0.3 : 0.36);
+            int begin = random.Next(4), way = random.Next(2) * 2 - 1;
+            Spot Normal(int leg) => (((begin + way * leg) % 4 + 4) % 4) switch { 0 => new Spot(1, 0), 1 => new Spot(0, 1), 2 => new Spot(-1, 0), _ => new Spot(0, -1) };
+            double Off(int leg) => hall + 1.9 + pitch * leg / 4;
+            var corners = new List<Spot> { Middle, Middle + Normal(0) * Off(0) };
+            for (int leg = 0; Off(leg + 1) < most; leg++)
+                corners.Add(Middle + Normal(leg) * Off(leg) + Normal(leg + 1) * Off(leg + 1));
+            LayStreets(corners.Select(c => c.X).Distinct(), corners.Select(c => c.Z).Distinct());
+            AddRoom(new(random.Next(2) == 0 ? RoomShape.Cut : RoomShape.Round, Middle, hall, hall, 0, true));
+            for (int i = 0; i + 1 < corners.Count; i++)
+                Street(corners[i], corners[i + 1], 0.72 + 0.3 * i / corners.Count);
+            AddRooms((int)(size / 7), most + 1, size);
         }
 
         /// <summary>
@@ -149,7 +146,6 @@ namespace Labryothek.Core
             int wings = random.Next(5, 8);
             double begin = Any(0, 6.28), far = size / 2 - 4.4;
             int middle = AddRoom(new(random.Next(2) == 0 ? RoomShape.Cut : RoomShape.Round, Middle, Math.Min(4, size * 0.11), Math.Min(4, size * 0.11), begin, true));
-            bends = 0.16;
             for (int i = 0; i < wings; i++)
             {
                 double angle = begin + i * 6.283 / wings;
@@ -158,11 +154,11 @@ namespace Labryothek.Core
                 for (double at = 7.2; at < end - 4; at += Any(3.8, 5))
                 {
                     int here = AddCrossing(Round(angle, at));
-                    Join(last, here, null, 1.1, straight: true);
+                    Join(last, here, 1.1);
                     last = here;
                 }
                 if (RandomRoom(Round(angle, end), Any(2, 3), angle) is var room && Fits(room))
-                    Join(last, AddRoom(room), null, 1.0, straight: true);
+                    Join(last, AddRoom(room), 1.0);
             }
         }
 
@@ -171,40 +167,92 @@ namespace Labryothek.Core
         /// </summary>
         private void Palace()
         {
-            bends = 0.12;
             int across = size < 30 ? 2 : 3;
             double space = size / across;
-            var grid = new int[across, across];
-            for (int row = 0; row < across; row++)
-                for (int column = 0; column < across; column++)
+            List<double> Axis() => Enumerable.Range(0, across).Select(i => (i + 0.5) * space + Any(-1.2, 1.2)).ToList();
+            var (xs, zs) = (Axis(), Axis());
+            LayStreets(xs, zs);
+            foreach (double z in zs)
+                foreach (double x in xs)
                 {
-                    var at = new Spot((column + 0.5) * space + Any(-1, 1), (row + 0.5) * space + Any(-1, 1));
                     var shape = new[] { RoomShape.Square, RoomShape.Cut, RoomShape.Apse, RoomShape.Cross, RoomShape.Round, RoomShape.Bent }[random.Next(6)];
                     double wide = space * Any(0.22, 0.3), deep = shape is RoomShape.Round ? wide : wide * Any(0.6, 0.95);
-                    grid[column, row] = AddRoom(new(shape, at, wide, deep, random.Next(4) * Math.PI / 2, random.Next(100) < 55));
+                    AddRoom(new(shape, new(x, z), wide, deep, random.Next(4) * Math.PI / 2, random.Next(100) < 55));
                 }
-            for (int row = 0; row < across; row++)
-                for (int column = 0; column < across; column++)
+            for (int i = 0; i < across; i++)
+                for (int j = 0; j + 1 < across; j++)
                 {
-                    if (column + 1 < across && random.Next(100) < 62)
-                        Join(grid[column, row], grid[column + 1, row], null, 1.05, straight: true);
-                    if (row + 1 < across && random.Next(100) < 62)
-                        Join(grid[column, row], grid[column, row + 1], null, 1.05, straight: true);
+                    if (random.Next(100) < 70)
+                        Street(new(xs[j], zs[i]), new(xs[j + 1], zs[i]), 1.05);
+                    if (random.Next(100) < 70)
+                        Street(new(xs[i], zs[j]), new(xs[i], zs[j + 1]), 1.05);
                 }
         }
 
         /// <summary>
-        /// Grown, not built: many small rooms and winding ways.
+        /// Not built at once: many rooms, and the ways that were left between them.
         /// </summary>
-        private void Warren()
+        private void Warren() => AddRooms((int)(size * size / 95), 0, size);
+
+        // ---- Streets ----
+
+        /// <summary>
+        /// Decides where the streets run: from one side to the other, at irregular distances.
+        /// </summary>
+        private void LayStreets(IEnumerable<double>? columns = null, IEnumerable<double>? rows = null)
         {
-            bends = 0.42;
-            AddRooms((int)(size * size / 95), 0, size);
+            const double rim = 2.1;
+            List<double> Fill(IEnumerable<double>? given)
+            {
+                var all = new List<double>();
+                var ends = (given ?? Array.Empty<double>()).Where(g => g > rim + 2.4 && g < size - rim - 2.4).Append(rim).Append(size - rim).Order().ToList();
+                for (int i = 0; i + 1 < ends.Count; i++)
+                {
+                    all.Add(ends[i]);
+                    double gap = ends[i + 1] - ends[i];
+                    int parts = Math.Max(1, (int)Math.Round(gap / Any(3, 3.7)));
+                    var widths = Enumerable.Range(0, parts).Select(_ => Any(0.8, 1.25)).ToList();
+                    for (int part = 1; part < parts; part++)
+                        all.Add(ends[i] + gap * widths.Take(part).Sum() / widths.Sum());
+                }
+                all.Add(ends[^1]);
+                return all;
+            }
+            (this.columns, this.rows) = (Fill(columns), Fill(rows));
+            foreach (var (across, at) in this.rows.Select(r => (true, r)).Concat(this.columns.Select(c => (false, c))))
+                streets[(across, at)] = random.Next(100) < 35 ? (Any(0.85, 1.2), 0) : (random.Next(100) < 55 ? Any(0.56, 0.66) : Any(0.65, 0.85), Any(1, 4));
+        }
+
+        /// <summary>
+        /// The street that leads straight from one place to another, or null.
+        /// </summary>
+        private (double half, double cost)? StreetOf(Spot a, Spot b) =>
+            Math.Abs(a.Z - b.Z) < 1e-6 && streets.TryGetValue((true, a.Z), out var row) ? row : Math.Abs(a.X - b.X) < 1e-6 && streets.TryGetValue((false, a.X), out var column) ? column : null;
+
+        /// <summary>
+        /// A corridor along a street, with a crossing where others meet it; it may begin and end in rooms.
+        /// </summary>
+        private void Street(Spot from, Spot to, double half)
+        {
+            bool across = Math.Abs(from.Z - to.Z) < 1e-6;
+            double begin = across ? from.X : from.Z, end = across ? to.X : to.Z;
+            var stops = (across ? columns : rows).Where(l => l > Math.Min(begin, end) + 1.6 && l < Math.Max(begin, end) - 1.6).Append(begin).Append(end).Order().ToList();
+            int last = -1;
+            foreach (double stop in stops)
+            {
+                var at = across ? new Spot(stop, from.Z) : new Spot(from.X, stop);
+                int room = rooms.FindIndex(r => (r.Middle - at).Length < 0.01);
+                if (room < 0 && rooms.Any(r => r.Distance(at) < 1.3))
+                    continue;
+                int known = crossings.FindIndex(c => (c - at).Length < 0.01);
+                int here = room >= 0 ? room : known >= 0 ? known + 1000 : AddCrossing(at);
+                if (last >= 0)
+                    Join(last, here, half);
+                last = here;
+            }
         }
 
         // ---- Rooms, crossings, corridors ----
-
-        private Spot Inside(Spot at) => new(Math.Clamp(at.X, 2.6, size - 2.6), Math.Clamp(at.Z, 2.6, size - 2.6));
 
         private List<T> Shuffled<T>(IEnumerable<T> all) => all.OrderBy(_ => random.Next()).ToList();
 
@@ -230,17 +278,19 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Rooms at random places whose middle is so far from the middle of the plan.
+        /// Rooms where two streets meet, whose middle is so far from the middle of the plan.
         /// </summary>
         private void AddRooms(int count, double from, double to)
         {
+            if (columns.Count == 0)
+                LayStreets();
             for (int tries = 0; count > 0 && tries < 400; tries++)
             {
-                double wide = Any(1.5, tries < 100 ? 3.6 : 2.4);
-                var at = new Spot(Any(wide + 1.2, size - wide - 1.2), Any(wide + 1.2, size - wide - 1.2));
+                double wide = Any(1.5, tries < 100 ? 3.8 : 2.4);
+                var at = new Spot(columns[random.Next(columns.Count)], rows[random.Next(rows.Count)]);
                 if ((at - Middle).Length is var far && (far < from || far > to))
                     continue;
-                var room = RandomRoom(at, wide, bends < 0.2 ? random.Next(4) * Math.PI / 2 : Any(0, 6.28));
+                var room = RandomRoom(at, wide, (random.Next(4) + (random.Next(100) < 20 ? 0.5 : 0)) * Math.PI / 2);
                 if (!Fits(room))
                     continue;
                 AddRoom(room);
@@ -265,16 +315,14 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Crossings in all the space that is left, evenly but not in rows.
+        /// Crossings where streets meet, in all the space that is left. Some are missing, so not every street can be left at every corner.
         /// </summary>
         private void Scatter()
         {
-            for (int tries = 0; tries < size * size * 1.5; tries++)
-            {
-                var at = new Spot(Any(1.9, size - 1.9), Any(1.9, size - 1.9));
-                if (crossings.All(c => (c - at).Length > 2.75) && rooms.All(r => r.Distance(at) > 1.7) && Near(at).All(t => (t.at - at).Length > t.half + 0.6 + Between))
-                    AddCrossing(at);
-            }
+            foreach (double x in columns)
+                foreach (double z in rows)
+                    if (new Spot(x, z) is var at && random.Next(100) < 84 && crossings.All(c => (c - at).Length > 2.1) && rooms.All(r => r.Distance(at) > 1.35) && Near(at).All(t => (t.at - at).Length > t.half + 0.6 + Between))
+                        AddCrossing(at);
         }
 
         private IEnumerable<(Spot at, double half, int corridor)> Near(Spot at)
@@ -298,48 +346,22 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Digs a corridor between two places, if it finds a way that keeps clear of everything else.
+        /// Digs a corridor between two places, if nothing else is in the way.
         /// </summary>
-        /// <param name="line">Along this line; null = it winds as it likes.</param>
-        private bool Join(int from, int to, List<Spot>? line, double half, bool straight = false)
+        /// <param name="line">Along this line; null = straight.</param>
+        private bool Join(int from, int to, double half, List<Spot>? line = null)
         {
             if (corridors.Any(c => (c.from, c.to) == (from, to) || (c.to, c.from) == (from, to)))
                 return false;
-            Spot a = Place(from), b = Place(to), way = b - a, aside = new(-way.Z, way.X);
-            var tries = new List<List<Spot>>();
-            if (line != null)
-                tries.Add(line);
-            else
-            {
-                List<Spot> Bent(double one, double two)
-                {
-                    int count = Math.Max(4, (int)(way.Length / 0.4));
-                    return Enumerable.Range(0, count + 1).Select(i => (double)i / count).Select(t => a + way * t + aside * (3 * t * (1 - t) * ((1 - t) * one + t * two))).ToList();
-                }
-                double most = straight ? 0 : bends;
-                if (!straight)
-                    for (int i = 0; i < 6; i++)
-                        tries.Add(Bent(Any(-most, most) * 1.5, Any(-most, most) * 1.5));
-                tries.Add(Bent(0, 0));
-            }
-            foreach (double narrow in new[] { 1, 0.75 })
-                foreach (var one in tries)
-                    if (Dig(from, to, one, Math.Max(0.56, half * narrow)))
-                        return true;
-            return false;
+            Spot a = Place(from), way = Place(to) - a;
+            int count = Math.Max(4, (int)(way.Length / 0.4));
+            line ??= Enumerable.Range(0, count + 1).Select(i => a + way * ((double)i / count)).ToList();
+            return Dig(from, to, line, half) || half > 0.6 && Dig(from, to, line, Math.Max(0.56, half * 0.75));
         }
 
         private bool Dig(int from, int to, List<Spot> line, double half)
         {
-            // Now narrower, now wider
-            double wave = Any(0.5, 1.1), shift = Any(0, 6), much = half > 0.6 ? 0.13 : 0.04, gone = 0;
-            var halves = new List<double>();
-            for (int i = 0; i < line.Count; i++)
-            {
-                gone += i > 0 ? (line[i] - line[i - 1]).Length : 0;
-                halves.Add(half * (1 + much * Math.Sin(gone * wave + shift)));
-            }
-            Spot a = Place(from), b = Place(to);
+            var halves = Enumerable.Repeat(half, line.Count).ToList();
             bool InEnd(Spot at) => from < 1000 && rooms[from].Distance(at) < 0.1 || to < 1000 && rooms[to].Distance(at) < 0.1;
             for (int i = 0; i < line.Count; i++)
             {
@@ -384,8 +406,6 @@ namespace Labryothek.Core
 
         // ---- The maze ----
 
-        private double AnyWidth() => random.Next(100) switch { < 45 => Any(0.56, 0.66), < 85 => Any(0.65, 0.85), _ => Any(0.95, 1.2) };
-
         /// <summary>
         /// Joins everything to one maze, mostly with a single way between two places, and a few more so there are loops.
         /// </summary>
@@ -402,13 +422,17 @@ namespace Labryothek.Core
             foreach (var (from, to, _, _) in corridors)
                 part[Part(from)] = Part(to);
             double Far(int a, int b) => (Place(a) - Place(b)).Length - (a < 1000 ? rooms[a].Wide : 0) - (b < 1000 ? rooms[b].Wide : 0);
-            var pairs = (from a in nodes from b in nodes where a < b && Far(a, b) < 6.5 orderby Far(a, b) + Any(0, 3) select (a, b)).ToList();
-            foreach (var (a, b) in pairs)
-                if (Part(a) != Part(b) && Join(a, b, null, AnyWidth()))
+            // Along the streets, the great ones first: so they stay whole and one can look far. Any other way only where there is no street
+            var pairs = (from a in nodes from b in nodes where a < b
+                         let street = StreetOf(Place(a), Place(b)) where Far(a, b) < (street == null ? 5.5 : 8)
+                         orderby (street?.cost ?? 9) + Far(a, b) * 0.3 + Any(0, 2.5) select (a, b, street, half: street?.half ?? Any(0.56, 0.8))).ToList();
+            foreach (var (a, b, street, half) in pairs)
+                if (Part(a) != Part(b) && (street != null || Large(a) && Large(b)) && Join(a, b, half))
                     part[Part(a)] = Part(b);
-            int loops = (int)(corridors.Count * 0.13);
-            foreach (var (a, b) in Shuffled(pairs))
-                if (loops > 0 && Part(a) == Part(b) && Steps(a).TryGetValue(b, out double way) && way > 14 && Join(a, b, null, AnyWidth()))
+            bool Large(int node) => nodes.Count(n => Part(n) == Part(node)) > 3; // no crooked way to a single corner; that is left out
+            int loops = (int)(corridors.Count * 0.18);
+            foreach (var (a, b, street, half) in Shuffled(pairs))
+                if (loops > 0 && (street != null || random.Next(100) < 12) && Part(a) == Part(b) && Steps(a).TryGetValue(b, out double way) && way > 13 && Join(a, b, half))
                     loops--;
         }
 

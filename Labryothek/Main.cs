@@ -157,7 +157,7 @@ public partial class Main : Node3D
                 GlowEnabled = true,
                 SsaoEnabled = true,
                 VolumetricFogEnabled = true,
-                VolumetricFogDensity = 0.04f,
+                VolumetricFogDensity = Mist,
                 VolumetricFogLength = 14
             }
         });
@@ -489,7 +489,7 @@ public partial class Main : Node3D
         planWay.Clear();
         if (plan != null)
             chosen = CellsOf(plan);
-        game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
+        game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = game.Map.Any(c => c.Level > 0);
         game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
@@ -503,13 +503,8 @@ public partial class Main : Node3D
         var building = System.Diagnostics.Stopwatch.StartNew();
         maze = BuildMaze(generated: chosen == null);
         buildTime = building.ElapsedMilliseconds;
-        maze.Decor.Struck += at =>
-        {
-            if (caughtTime < 0)
-                game.Ghost?.Hear(at.X, at.Z, Ghost.BookNoise, lure: true);
-        };
-        throwing = -1;
-        locks = plan != null ? new Locks(game, plan) : new Locks(game);
+        taking = -1;
+        locks = plan != null ? new Locks(game, plan, maze.Nooks) : new Locks(game, maze.Nooks);
         level.AddChild(locks);
         locks.DoorOpens += place =>
         {
@@ -668,8 +663,6 @@ public partial class Main : Node3D
             NewMaze(test: testMaze, learn: learning);
         else if (input.IsActionPressed("hide"))
             Interact();
-        else if (input.IsActionPressed("throw"))
-            ThrowBook();
         else if (input.IsActionPressed("hint"))
             ShowHint(hintWay == null);
         else if (input.IsActionPressed("graphics"))
@@ -732,8 +725,8 @@ public partial class Main : Node3D
                 UpdateGhost(dt);
             if (caughtTime < 0 && wonTime < 0)
                 BurnTorch(dt);
-            if (wonTime < 0)
-                CarryBook(dt);
+            if (taking >= 0)
+                AnimateTaking(dt);
             if (caughtTime < 0 && wonTime < 0)
                 ShiftShelves(dt);
         }
@@ -834,7 +827,7 @@ public partial class Main : Node3D
     {
         if (locks.Busy)
             grab = (locks.Hand.At, locks.Hand.Much);
-        else if ((hideTime < 0 || hideout.Doors == null) && relight < 0 && (!HandFree || !maze.Decor.Carries && throwing < 0))
+        else if ((hideTime < 0 || hideout.Doors == null) && relight < 0 && taking < 0)
             grab.Much = Mathf.MoveToward(grab.Much, 0, 5 * dt);
         float down = Mathf.Clamp(-pitch / MaxPitch, 0, 1);
         float off = Mathf.AngleDifference(heroYaw, yaw), most = 0.45f * (1 - Math.Max(bob, down));
@@ -1033,14 +1026,14 @@ public partial class Main : Node3D
             game.Ghost?.Hear(x, z, sprinting ? Ghost.SprintNoise : sneaking ? Ghost.SneakNoise : Ghost.WalkNoise);
         }
 
-        if (plan != null)
-            PickUpInPlan();
         var cell = (x: (int)x, y: (int)z);
         bool goalReached = plan != null && new Vector2(x, z).DistanceTo(new((float)plan.Goal.X, (float)plan.Goal.Z)) < GoalNear;
         if (cell == (game.Player.X, game.Player.Y) && !goalReached)
             return;
         bool moved = game.MovePlayerTo(cell.x, cell.y); // picks up a key lying there
         goalReached = plan != null ? goalReached : moved;
+        if (autopilot && plan == null && cells[cell].Type == CellType.Key)
+            game.TakeKey(cells[cell].KeyColor);
         if (hintWay != null)
             ShowHint(true); // the hint follows the player
         else if (cells[cell].Level != shownLevel)
@@ -1122,26 +1115,29 @@ public partial class Main : Node3D
             prompt.Show(); // it says so already
         else if (DoorAhead() is { } door)
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
+        else if (KeyNear() != null)
+            prompt.Show((keys, "Take the key"));
         else if (WardrobeNear() != null && !(learning && lesson > Lesson.Hide)) // that is learnt
             prompt.Show((keys, "Hide in the wardrobe"));
         else if (TableAhead() != null)
             prompt.Show((keys, "Hide under the table"));
         else if (LighterNear() != null)
             prompt.Show((keys, "Light the torch"));
-        else if (BookAhead() != null)
-            prompt.Show((keys, "Take the book"));
-        else if (maze.Decor.Carries && throwing < 0 && carried < 6)
-            prompt.Show((new[] { Controls.Name(options, "throw", Controls.UsingPad) }, "Throw the book, the ghost goes to look"));
         else
             prompt.Show();
     }
 
     private void Interact()
     {
-        if (caughtTime >= 0 || Busy || relight >= 0)
+        if (caughtTime >= 0 || Busy || relight >= 0 || taking >= 0)
             return;
         if (DoorAhead() is not { } door)
-            ToggleHide();
+        {
+            if (KeyNear() is { } key)
+                (taking, takes) = (0, key);
+            else
+                ToggleHide();
+        }
         else if (game.HasKey(door.KeyColor))
         {
             notice.Stop();
@@ -1149,6 +1145,42 @@ public partial class Main : Node3D
         }
         else
             SayLocked(door);
+    }
+
+    // ---- Keys ----
+
+    private const float KeyReach = 0.95f, TakeSeconds = 0.42f;
+
+    private float taking = -1; // seconds since the hand went out for a key; -1 = does not
+    private (KeyColor Color, Vector3 At, Vector3 Front) takes;
+
+    /// <summary>
+    /// Whether the player stands in front of something that lies in a bookcase, and looks that way.
+    /// </summary>
+    private bool AtHand(Vector3 at, Vector3 front, float reach)
+    {
+        var way = new Vector2(at.X - x, at.Z - z);
+        return way.Length() < reach && Mathf.Abs(front.Y - ground) < 0.5f && (way.Length() < 0.3f || way.Normalized().Dot(new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw))) > 0.55f) && InSight(front + Vector3.Up * EyeHeight);
+    }
+
+    private (KeyColor Color, Vector3 At, Vector3 Front)? KeyNear() => game.PlayerHidden || taking >= 0 ? null
+        : locks.Keys.Where(k => AtHand(k.At, k.Front, KeyReach)).Select(k => ((KeyColor, Vector3, Vector3)?)k).FirstOrDefault();
+
+    /// <summary>
+    /// The left hand goes to the key and comes back with it.
+    /// </summary>
+    private void AnimateTaking(float dt)
+    {
+        taking += dt;
+        float there = Mathf.SmoothStep(0, 0.2f, taking), back = Mathf.SmoothStep(0.22f, TakeSeconds, taking);
+        var home = camera.Position + new Basis(Vector3.Up, -yaw) * new Vector3(-0.12f, -0.24f, -0.3f);
+        grab = (takes.At.Lerp(home, back), there);
+        if (back > 0)
+            locks.Lift(takes.Color, grab.At);
+        if (taking < TakeSeconds)
+            return;
+        taking = -1;
+        game.TakeKey(takes.Color);
     }
 
     private void SayLocked(Cell door)
@@ -1175,6 +1207,14 @@ public partial class Main : Node3D
     /// </summary>
     private (Vector3 Inside, Vector3 Front, float Yaw, MazeMesh.WardrobeDoors? Doors)? TableAhead()
     {
+        foreach (var table in plan?.Things.Where(t => t.Kind == "roundtable") ?? Array.Empty<Thing>())
+        {
+            var middle = new Vector2((float)table.At.X, (float)table.At.Z);
+            var from = new Vector2(x, z) - middle;
+            var front = new[] { 0.68f, 0.76f, 0.84f }.Select(far => middle + from.Normalized() * far).FirstOrDefault(f => Free(f.X, f.Y));
+            if (from.Length() < 1.05f && from.Normalized().Dot(new Vector2(-Mathf.Sin(yaw), Mathf.Cos(yaw))) > 0.7f && front != default)
+                return (new Vector3(middle.X, 0, middle.Y), new Vector3(front.X, 0, front.Y), Mathf.Atan2(from.X, -from.Y), null);
+        }
         foreach (var way in new[] { Vector2I.Up, Vector2I.Right, Vector2I.Down, Vector2I.Left })
             if (game.Furniture.TryGetValue((game.Player.X + way.X, game.Player.Y + way.Y), out var piece) && piece == Furniture.Table
                 && new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw)).Dot(way) > 0.6f)
@@ -1201,8 +1241,6 @@ public partial class Main : Node3D
             {
                 if (LighterNear() is { } lighter)
                     TakeLighter(lighter);
-                else if (BookAhead() is { } book)
-                    TakeBook(book);
                 return;
             }
         }
@@ -1292,7 +1330,7 @@ public partial class Main : Node3D
             return;
         hideTime = -1;
         if (climbingIn)
-            game.TryHide();
+            game.TryHide(atHand: plan != null);
         else
             (dip, crawl) = (0, 0);
     }
@@ -1320,6 +1358,7 @@ public partial class Main : Node3D
             caughtTime = 0;
             locks.Stop();
             DropLighter();
+            taking = -1;
             if ((game.PlayerHidden || hideTime >= 0) && hideout.Doors is { } doors)
                 doors.Open = true; // torn open
             (hideTime, dip, crawl) = (-1, 0, 0);

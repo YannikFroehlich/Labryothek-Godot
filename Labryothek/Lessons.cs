@@ -35,7 +35,7 @@ public partial class Main
         if (!learning)
             return;
         var (lx, ly) = Tutorial.Lighter;
-        Rest(lighters[0], new Vector3(lx + 0.5f, 0, ly + 0.24f));
+        LayInto(lighters[0], maze.Nooks.First(n => ((int)n.Front.X, (int)n.Front.Z) == (lx, ly)));
         lessonFrom = new Vector3(x, z, yaw);
         Begin(Lesson.Look);
     }
