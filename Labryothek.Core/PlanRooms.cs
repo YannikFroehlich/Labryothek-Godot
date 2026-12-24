@@ -141,7 +141,7 @@ namespace Labryothek.Core
                 // To both sides of where one comes in
                 void Entrances(Func<string> kinds)
                 {
-                    foreach (var arch in Arches.Where(a => room.Distance(a.At) < 1.4))
+                    foreach (var arch in Arches.Where(a => places.Any() && room.Distance(a.At) < 1.4)) // a room may have no free wall at all
                     {
                         string kind = kinds();
                         Spot into = arch.Way * (arch.Way.Dot(room.Middle - arch.At) > 0 ? 1 : -1), aside = new(-into.Z, into.X);

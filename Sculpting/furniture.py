@@ -1430,13 +1430,13 @@ def sign(name, outline):
     for front in (-1, 1):
         turn = (front * -math.pi / 2, 0, 0)
         y = front * 0.04
-        p.lathe("iron", [(0.158, 0), (0.162, 0.008), (0.15, 0.018), (0.142, 0.014)], (0, y, 0), turn, sides=44, tint=1.0)
-        p.lathe("brass", [(0.142, 0), (0.144, 0.014), (0.138, 0.02), (0.132, 0.014)], (0, y, 0), turn, sides=44, tint=0.8)
+        p.lathe("iron", [(0.158, 0), (0.162, 0.008), (0.15, 0.018), (0.142, 0.001)], (0, y, 0), turn, sides=44, tint=1.0)
+        p.lathe("brass", [(0.142, 0), (0.144, 0.014), (0.138, 0.02), (0.13, 0.005)], (0, y, 0), turn, sides=44, tint=0.8)
         for i in range(16):
             a = math.tau * (i + 0.5) / 16
             p.lathe("iron", [(0.01, 0), (0.008, 0.007), (0.002, 0.01)], (0.151 * math.cos(a), y + front * 0.014, 0.151 * math.sin(a)), turn, sides=8, tint=1.4)
         # The glass: cut with a rim, in the shape of the colour
-        rings = [(1, 0.004), (0.97, 0.016), (0.72, 0.034), (0.0, 0.038)]
+        rings = [(1, 0.004), (0.8, 0.028), (0.55, 0.038), (0.0, 0.042)]  # nothing lies in one plane with the plate: from afar it would flicker
         part = bmesh.new()
         rows = [[part.verts.new((x * m, y + front * up, z * m)) for x, z in outline] for m, up in rings[:3]]
         for a, b in zip(rows, rows[1:]):
@@ -1446,7 +1446,7 @@ def sign(name, outline):
         for k in range(len(outline)):
             part.faces.new((rows[-1][k], rows[-1][(k + 1) % len(outline)], top))
         p.take(part, "gem", tint=1.0, smooth=False, lit=1.0)
-        p.tube("brass", [(x * 1.03, y + front * 0.008, z * 1.03) for x, z in outline + outline[:1]], 0.007, sides=7)
+        p.tube("iron", [(x * 1.03, y + front * 0.012, z * 1.03) for x, z in outline + outline[:1]], 0.01, sides=7)
         # Iron leaves between glass and ring
         for i in range(8):
             a = math.tau * i / 8 + math.pi / 8

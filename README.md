@@ -32,7 +32,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py` (see its first lines)
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines)
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -53,7 +53,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   darker when one moves fast; its rags shrink and char as they burn down (`rags.gdshader`).
 - Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, timber framing with old plaster, faded wallpaper, cabinets of curiosities,
   niches with the slab of a grave, and on the outermost walls
-  tall windows with leaded panes or only iron bars, which the moon shines through (a real light with shadows, so their pattern lies on the floor; `moonbeam.gdshader` shows it in the hazy air). The view outside (`outside.gdshaderinc`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
+  tall windows with leaded panes or only iron bars, which the moon shines through (a real light with shadows, so their pattern lies on the floor; `moonbeam.gdshader` shows it in the hazy air, and from afar on the floor as well). The view outside (`outside.gdshaderinc`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.

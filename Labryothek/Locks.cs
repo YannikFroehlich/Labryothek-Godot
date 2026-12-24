@@ -349,6 +349,7 @@ public partial class Locks : Node3D
 
     private static StandardMaterial3D Stained(string color, string glow) => new()
     {
-        AlbedoColor = new Color(color), Roughness = 0.08f, MetallicSpecular = 0.9f, ClearcoatEnabled = true, Clearcoat = 0.8f, ClearcoatRoughness = 0.05f, EmissionEnabled = true, Emission = new Color(glow), EmissionEnergyMultiplier = 0.3f
+        AlbedoColor = new Color(color), Roughness = 0.6f, MetallicSpecular = 0.3f, // smoother, single pixels would flash from afar
+        EmissionEnabled = true, Emission = new Color(glow), EmissionEnergyMultiplier = 0.3f
     };
 }

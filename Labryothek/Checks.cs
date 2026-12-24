@@ -681,7 +681,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -703,10 +703,9 @@ public partial class Main
                 frames.Add(watch.Elapsed.TotalMilliseconds);
                 all += watch.Elapsed.TotalSeconds;
                 watch.Restart();
-                if (all > 0.5 && shots == 0)
+                if (all > 0.5 + 0.6 * shots && shots < 4)
                 {
-                    shots++;
-                    await Shot($"loading_{round}");
+                    await Shot($"loading_{round}{shots++}");
                     watch.Restart();
                 }
             }
@@ -718,6 +717,50 @@ public partial class Main
             Expect(round == "first" || frames.Max() < 150, $"no still picture while it loads again: {frames.Max():0} ms");
             slowPieces.Clear();
         }
+    }
+
+    /// <summary>
+    /// Pictures of windows, the signs on doors and ladders, from near and from afar. Needs a plan.
+    /// </summary>
+    private async Task CheckAfar()
+    {
+        options["difficulty"] = 2;
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = notice.Visible = false;
+        async Task See(string name, IEnumerable<Vector3> targets, params float[] distances)
+        {
+            var places = targets.ToList();
+            foreach (float far in distances)
+            {
+                // The place from which one of them is seen from just so far
+                var best = (Off: 1f, At: new Spot(0, 0), Target: Vector3.Zero);
+                foreach (var target in places)
+                    for (float turn = 0; turn < Mathf.Tau; turn += Mathf.Tau / 90)
+                    {
+                        var at = new Spot(target.X + far * Mathf.Cos(turn), target.Z + far * Mathf.Sin(turn));
+                        if (best.Off > 0 && plan!.Distance(at.X, at.Z) < -0.35 && plan.Clear(at, new(target.X, target.Z)))
+                            best = (0, at, target);
+                    }
+                if (best.Off > 0)
+                {
+                    GD.Print($"{name}: none is seen from {far}");
+                    continue;
+                }
+                (x, z) = ((float)best.At.X, (float)best.At.Z);
+                (yaw, pitch) = (Mathf.Atan2(best.Target.X - x, z - best.Target.Z), Mathf.Atan2(best.Target.Y - EyeHeight, far));
+                await Wait(0.7f);
+                await Shot($"afar_{name}_{far:00.0}");
+                yaw += 0.0015f; // about one pixel: nothing may jump
+                await Wait(0.1f);
+                await Shot($"afar_{name}_{far:00.0}b");
+            }
+        }
+        await See("window", maze.Decor.Beams.Where(b => b.Y < 1.5f), 3, 8, 11, 15, 20);
+        await See("door", plan!.Doors.OrderByDescending(d => d.Color).SelectMany(d => new[] { -1, 1 }.Select(s => new Vector3((float)(d.At.X + d.Way.X * s * 0.35), 0.86f, (float)(d.At.Z + d.Way.Z * s * 0.35)))), 1.2f, 3, 5, 8);
+        await See("shelf", plan.Shelves.Values.SelectMany(d => new[] { -1, 1 }.Select(s => new Vector3((float)(d.At.X + d.Way.X * s * 0.7), 0.8f, (float)(d.At.Z + d.Way.Z * s * 0.7)))), 0.6f, 1.3f);
+        await See("ladder", plan.Things.Where(t => t.Kind == "ladder").Select(t => new Vector3((float)(t.At.X + Math.Cos(t.Turn) * 0.3), 0.9f, (float)(t.At.Z + Math.Sin(t.Turn) * 0.3))), 0.8f, 1.6f);
     }
 
     /// <summary>

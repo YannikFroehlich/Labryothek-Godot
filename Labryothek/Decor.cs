@@ -132,6 +132,11 @@ public partial class Decor : Node3D
     private const float MoonSpace = 2.5f;
     private readonly List<Vector3> moons = new();
 
+    /// <summary>
+    /// Where the light of the windows falls through the room, for the check.
+    /// </summary>
+    public List<Vector3> Beams { get; } = new();
+
     public bool RoomForMoon(Vector3 at) => moons.All(m => m.DistanceTo(at) > MoonSpace);
 
     /// <summary>
@@ -143,21 +148,24 @@ public partial class Decor : Node3D
     {
         const float steep = 1.05f, back = 1.8f; // down per cell into the room; how far outside it hangs
         moons.Add(window.Origin);
+        Beams.Add(window * new Vector3(0, -0.4f, 0.6f));
         Vector3 from = window * new Vector3(0, back * steep, -back), way = window.Basis * new Vector3(0, -steep, 1).Normalized();
         AddChild(new SpotLight3D
         {
-            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 16, LightVolumetricFogEnergy = 0.7f,
+            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 16, LightVolumetricFogEnergy = 0, // its beam is in moonbeam.gdshader; the mist would show a cone round it
             SpotRange = (back + fall / steep) * Mathf.Sqrt(1 + steep * steep) + 1.2f, SpotAngle = 13, SpotAngleAttenuation = 0.2f, SpotAttenuation = 0.3f, ShadowEnabled = true, ShadowBlur = 0.6f, ShadowBias = 0.02f,
-            DistanceFadeEnabled = true, DistanceFadeBegin = Seen + 3, DistanceFadeLength = 3, DistanceFadeShadow = Seen
+            // Never without its shadow, or a round spot would lie on the floor. Further away moonbeam.gdshader lays the pattern there
+            DistanceFadeEnabled = true, DistanceFadeBegin = MoonNear, DistanceFadeLength = MoonFades, DistanceFadeShadow = MoonNear + MoonFades + 1
         });
         Beam(window, fall, steep, bars);
         AddChild(new OmniLight3D // what the floor and the glass throw back
         {
-            Position = window * new Vector3(0, -0.2f, 0.35f), LightColor = new Color(0.45f, 0.6f, 1), LightEnergy = 0.35f, OmniRange = 1.6f, LightVolumetricFogEnergy = 0.3f,
-            DistanceFadeEnabled = true, DistanceFadeBegin = Seen, DistanceFadeLength = 3
+            Position = window * new Vector3(0, -0.2f, 0.35f), LightColor = new Color(0.45f, 0.6f, 1), LightEnergy = 0.35f, OmniRange = 1.6f, LightVolumetricFogEnergy = 0,
+            DistanceFadeEnabled = true, DistanceFadeBegin = MoonNear, DistanceFadeLength = MoonFades
         });
     }
 
+    private const float MoonNear = 9, MoonFades = 4, MoonSeen = 48; // cells
     private readonly Dictionary<float, BoxMesh> beams = new(); // by how far they fall
 
     /// <summary>
@@ -171,10 +179,12 @@ public partial class Decor : Node3D
             var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://moonbeam.gdshader") };
             look.SetShaderParameter("steep", steep);
             look.SetShaderParameter("low", low);
+            look.SetShaderParameter("lamp", new Vector2(MoonNear, MoonNear + MoonFades));
+            look.SetShaderParameter("seen", MoonSeen);
             look.SetShaderParameter("high", high);
             beams[fall] = box = new BoxMesh { Size = high - low, Material = look };
         }
-        var beam = new MeshInstance3D { Mesh = box, Transform = window, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = Seen + 3, IgnoreOcclusionCulling = true };
+        var beam = new MeshInstance3D { Mesh = box, Transform = window, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = MoonSeen, IgnoreOcclusionCulling = true };
         beam.SetInstanceShaderParameter("own", window.Origin.X * 0.37f + window.Origin.Z * 0.71f);
         beam.SetInstanceShaderParameter("iron", bars ? 1f : 0);
         AddChild(beam);

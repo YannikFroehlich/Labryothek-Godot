@@ -51,7 +51,7 @@ public partial class Main : Node3D
     private readonly OmniLight3D heroLight = new() { LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 5, OmniAttenuation = 0.4f, LightCullMask = PlayerFigure.Layer }; // the lantern again, for what is right beside it
     private float heroYaw;    // the body follows the view
     private float torchIn, draught; // 0..1: drawn in because there is no room ahead; how much the air tears at the flame
-    private Vector2 torchLag, torchLagSpeed, torchLook; // it has weight: comes after when the view turns, and swings a little beyond
+    private Vector2 torchLag, torchLagSpeed, torchLook; // it has weight: comes after when the view turns
     private float torchInSpeed;
     private float swingPhase; // of the steps, for hand and head: scraping along a wall the feet falter, these do not
     private Vector2 torchPlace, torchGoing;              // where the player was, how it moves
@@ -951,7 +951,7 @@ public partial class Main : Node3D
         pace = Mathf.Lerp(pace, sprinting ? 2.6f : sneaking ? 0.4f : 1, 1 - Mathf.Exp(-7 * dt));
         SwingTorch(dt);
         float much = pace * bob * (1 - 0.7f * torchIn), swing = Mathf.Sin(swingPhase + 0.9f);
-        torchTilt = much * new Vector2(0.1f * Mathf.Sin(swingPhase), 0.13f * swing) + 3.2f * new Vector2(-torchLag.X, torchLag.Y);
+        torchTilt = much * new Vector2(0.06f * Mathf.Sin(swingPhase), 0.08f * swing) + 2.4f * new Vector2(-torchLag.X, torchLag.Y);
         var held = At(torchIn).Lerp(camera.Position + turn * new Vector3(0.045f, -0.085f, -0.36f), offer); // held out to the lighter
         var floor = new Transform3D(new Basis(Vector3.Up, -yaw), new Vector3(x, ground, z));
         // Running it is held ahead and leans forward, sneaking low and close; near the ghost the hand trembles
@@ -960,7 +960,7 @@ public partial class Main : Node3D
         held += turn * ((1 - torchIn) * (new Vector3(-0.012f, 0.016f, -0.025f) * run * bob + new Vector3(-0.02f, -0.03f, 0.02f) * sneak) + new Vector3(-0.03f, 0.05f, -0.03f) * flourish
             + 0.005f * fear * new Vector3(unrest.GetNoise1D(time * 90), unrest.GetNoise1D(time * 90 + 300), 0));
         held = held.Lerp(floor * (PlayerFigure.CrawlHand(false, crawlRound, floor.AffineInverse() * camera.Position) + CrawlStick * PlayerFigure.TorchLength), crawl);
-        return held + turn * (much * new Vector3(0.012f * Mathf.Sin(swingPhase), 0.013f * Mathf.Cos(2 * swingPhase), -0.02f * swing) + (1 - 0.6f * torchIn) * (1 - crawl) * new Vector3(torchLag.X, torchLag.Y + 0.004f * Mathf.Sin(time * 1.5f - 0.6f), 0));
+        return held + turn * (much * new Vector3(0.01f * Mathf.Sin(swingPhase), 0.009f * Mathf.Cos(2 * swingPhase), -0.015f * swing) + (1 - 0.6f * torchIn) * (1 - crawl) * new Vector3(torchLag.X, torchLag.Y + 0.004f * Mathf.Sin(time * 1.5f - 0.6f), 0));
     }
 
     /// <summary>
@@ -972,9 +972,9 @@ public partial class Main : Node3D
         var place = new Vector2(x, z);
         if (dt > 0)
         {
-            var going = place.DistanceTo(torchPlace) > 0.5f ? torchGoing : torchGoing.Lerp((place - torchPlace) / dt, 1 - Mathf.Exp(-9 * dt));
+            var going = place.DistanceTo(torchPlace) > 0.5f ? torchGoing : torchGoing.Lerp((place - torchPlace) / dt, 1 - Mathf.Exp(-6 * dt));
             var change = (going - torchGoing).Rotated(-yaw);
-            torchLagSpeed += new Vector2(-0.13f * change.X, 0.1f * change.Y);
+            torchLagSpeed += new Vector2(-0.08f * change.X, 0.06f * change.Y);
             torchGoing = going;
         }
         torchPlace = place;
@@ -982,11 +982,11 @@ public partial class Main : Node3D
         torchLook = new Vector2(yaw, pitch);
         if (dt <= 0 || turned.Length() > 0.6f) // put somewhere else, not turned
             return;
-        var pull = (turned / dt * -0.011f).LimitLength(0.045f);
+        var pull = (turned / dt * -0.009f).LimitLength(0.04f);
         for (float left = dt; left > 0; left -= 0.008f) // small steps, or it would swing up at a low frame rate
         {
             float step = Math.Min(left, 0.008f);
-            torchLagSpeed += ((pull - torchLag) * 130 - torchLagSpeed * 14) * step;
+            torchLagSpeed += ((pull - torchLag) * 70 - torchLagSpeed * 16) * step; // it settles without swinging back
             torchLag += torchLagSpeed * step;
         }
     }

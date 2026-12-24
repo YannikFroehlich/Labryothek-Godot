@@ -4,14 +4,14 @@ using Labryothek.Core;
 namespace Labryothek;
 
 /// <summary>
-/// A maze takes a second or two to make. It is made in small pieces between the pictures, behind a screen on which a candle burns.
+/// A maze takes a second or two to make. It is made in small pieces between the pictures, behind a screen on which a labyrinth is drawn in a book, by candlelight.
 /// </summary>
 public partial class Main
 {
     private const double PieceMs = 7;     // of each picture for the maze, so there is always time for the candle
     private const int Looks = 12;         // pictures of the new maze nobody sees: the graphics card gets to know everything round the player
     private const float FadeSeconds = 0.5f;
-    private const float UsualPieces = 60; // about that many; only for the thread of gold
+    private const float UsualPieces = 60; // about that many; only for how far it is drawn
 
     private readonly LoadingScreen loading = new();
     private IEnumerator<int>? making;
@@ -93,20 +93,32 @@ public partial class Main
 public partial class LoadingScreen : ColorRect
 {
     private readonly ShaderMaterial look = new() { Shader = GD.Load<Shader>("res://loading.gdshader") };
-    private readonly Label text = new() { Text = "The library rearranges itself", HorizontalAlignment = HorizontalAlignment.Center, AnchorRight = 1, AnchorTop = 0.82f, AnchorBottom = 0.82f, OffsetBottom = 40 };
+    private readonly Label text = new() { Text = "The library rearranges itself", HorizontalAlignment = HorizontalAlignment.Center, AnchorRight = 1, AnchorTop = 0.925f, AnchorBottom = 0.925f, OffsetBottom = 40 };
     private float age, shown;
+    private Tween? fade;
 
     public LoadingScreen()
     {
         SetAnchorsPreset(LayoutPreset.FullRect);
         (Material, Visible) = (look, false);
-        text.AddThemeFontSizeOverride("font_size", 24);
-        text.AddThemeColorOverride("font_color", new Color("b99a63"));
+        foreach (var (name, file) in new[] { ("candle1", "kerze1"), ("candle2", "kerze2"), ("moon", "mond"), ("ink", "tinte") })
+        {
+            var picture = new Image();
+            picture.LoadWebpFromBuffer(Sounds.Asset($"Pictures/laden_{file}.webp"));
+            picture.GenerateMipmaps();
+            look.SetShaderParameter(name, ImageTexture.CreateFromImage(picture));
+        }
+        text.AddThemeFontSizeOverride("font_size", 28);
+        text.AddThemeColorOverride("font_color", new Color("e2c48a"));
+        text.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
+        text.AddThemeConstantOverride("shadow_outline_size", 10);
         AddChild(text);
     }
 
     public void Open()
     {
+        fade?.Kill(); // or it would hide this one
+        text.SelfModulate = Colors.White;
         (Visible, shown, MouseFilter, Modulate) = (true, 0, MouseFilterEnum.Stop, Colors.White);
         look.SetShaderParameter("gone", 0);
         Animate(0, 0);
@@ -115,7 +127,7 @@ public partial class LoadingScreen : ColorRect
     public void Close(float seconds)
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        var fade = CreateTween();
+        fade = CreateTween();
         fade.TweenMethod(Callable.From((float gone) => { look.SetShaderParameter("gone", gone); text.SelfModulate = Colors.White with { A = 1 - gone }; }), 0f, 1f, seconds);
         fade.TweenCallback(Callable.From(() => { Visible = false; text.SelfModulate = Colors.White; }));
     }

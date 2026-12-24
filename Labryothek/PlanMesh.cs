@@ -248,7 +248,8 @@ public partial class MazeMesh
         var place = new Spot(piece.Middle.X, piece.Middle.Y);
         bool behind = low && plan.Wardrobes.Concat(plan.Things.Where(t => t.Block is { Low: false } && t.Kind != "column" || t.Kind == "ladder").Select(t => t.Block!)).Any(b => b.Distance(place) < piece.Length / 2 + 0.1);
         bool nook = low && plan.Nooks.Any(n => (n.Wall - place).Length < 0.05);
-        if (!nook && piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
+        bool shelf = low && plan.ShelfPlaces.Any(s => s.Distance(place) < length / 2 + 0.05); // a bookcase may stand before it
+        if (!nook && !shelf && piece.Outer && length > 0.8f && !behind && Decor.RoomForMoon(at * new Vector3(0.5f, 1, 0)) && random.Next(100) < WindowPercent)
         {
             Window(at, left, right, piece.Level * Height);
             return;
@@ -257,13 +258,13 @@ public partial class MazeMesh
         bool covered = behind || low && plan.Doors.Any(d => d.Distance(place) < 0.5); // nothing hangs there
         if (piece.Look == Look.Stone && !nook)
         {
-            if (kind >= 84 && low && wide > 0.8f && !covered)
+            if (kind >= 84 && low && wide > 0.8f && !covered && !shelf)
             {
                 Grave(at, left, right);
                 return;
             }
             Masonry(at, left, right);
-            if (wide < 0.7f || covered)
+            if (wide < 0.7f || covered || shelf)
                 return;
             if (kind < 18 && low)
                 TorchHolder(at);
@@ -281,7 +282,7 @@ public partial class MazeMesh
                 Timber(at, left, right, shade);
             else
                 Paper(at, left, right, shade, (1 + plan.Rooms.ToList().FindIndex(r => r.Distance(place) < 0.3)) % 3); // the same all round a room
-            if (wide < 0.7f || covered)
+            if (wide < 0.7f || covered || shelf)
                 return;
             if (kind < 14 && low)
                 TorchHolder(at);
@@ -299,7 +300,7 @@ public partial class MazeMesh
         else if (piece.Look == Look.Panels || kind < PanelPercent || covered)
         {
             Panelling(at, left, right, shade);
-            if (covered)
+            if (covered || shelf)
                 return;
             if (wide > 0.7f && kind < 12)
                 Tapestry(at, (left + right) / 2);
@@ -310,13 +311,13 @@ public partial class MazeMesh
             Charts(at, left, right, shade);
         else if (wide > 0.7f && kind > 90)
             Broken(at, left, right, shade);
-        else if (wide > 0.7f && kind > 82 && low)
+        else if (wide > 0.7f && kind > 82 && low && !shelf)
             Curios(at, left, right, shade);
         else
         {
-            bool candle = low && wide > 0.6f && random.Next(100) < 35 && Decor.RoomForCandles(at * new Vector3(0.5f, 1, 0.12f));
+            bool candle = low && !shelf && wide > 0.6f && random.Next(100) < 35 && Decor.RoomForCandles(at * new Vector3(0.5f, 1, 0.12f));
             Bookcase(at, left, right, shade, candle ? random.Next(1, 3) : -1);
-            if (low && !candle && wide > 0.5f && random.Next(100) < 12 && Decor.RoomForCandles(at * new Vector3(0.5f, 0.32f, 0.16f)))
+            if (low && !candle && !shelf && wide > 0.5f && random.Next(100) < 12 && Decor.RoomForCandles(at * new Vector3(0.5f, 0.32f, 0.16f)))
                 Decor.Candles(Enumerable.Range(0, random.Next(2, 5)).Select(i => (at * new Vector3(0.38f + 0.07f * i, 0, 0.07f + 0.05f * (i % 2)), Between(0.05f, 0.2f))).ToList(), at * new Vector3(0.5f, 0.32f, 0.16f));
         }
     }
