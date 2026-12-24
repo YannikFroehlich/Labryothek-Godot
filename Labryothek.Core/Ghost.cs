@@ -314,7 +314,7 @@ namespace Labryothek.Core
             return (cell.X, cell.Y);
         }
 
-        private double FloorAt(double x, double z) => cells.TryGetValue(Cell(x, z), out var cell) ? cell.FloorAt(x, z) : 0;
+        private double FloorAt(double x, double z) => plan != null ? plan.FloorAt(x, z) : cells.TryGetValue(Cell(x, z), out var cell) ? cell.FloorAt(x, z) : 0;
 
         private static (int x, int y) Cell(double x, double z) => ((int)Math.Floor(x), (int)Math.Floor(z));
 

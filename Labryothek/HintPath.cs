@@ -21,9 +21,10 @@ public partial class HintPath : MultiMeshInstance3D
     }
 
     /// <summary>
-    /// Along any line, on level floor.
+    /// Along any line.
     /// </summary>
-    public void Lay(IReadOnlyList<Vector2> line)
+    /// <param name="high">How high the floor is at a place.</param>
+    public void Lay(IReadOnlyList<Vector2> line, Func<float, float, float> high)
     {
         var arrows = new List<(Vector2 at, Vector2 way, float far)>();
         float gone = 0, next = 0.6f;
@@ -39,7 +40,10 @@ public partial class HintPath : MultiMeshInstance3D
         for (int i = 0; i < arrows.Count; i++)
         {
             var (at, way, far) = arrows[i];
-            Multimesh.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, -Mathf.Atan2(way.X, -way.Y)), new Vector3(at.X, 0.02f, at.Y)));
+            Vector2 ahead = at + way.Normalized() * 0.1f, behind = at - way.Normalized() * 0.1f;
+            var turn = new Basis(Vector3.Up, -Mathf.Atan2(way.X, -way.Y)) * new Basis(Vector3.Right, Mathf.Atan2(high(ahead.X, ahead.Y) - high(behind.X, behind.Y), 0.2f));
+            // On stairs over the edges of the steps
+            Multimesh.SetInstanceTransform(i, new Transform3D(turn, new Vector3(at.X, high(at.X, at.Y) + 0.02f, at.Y)));
             Multimesh.SetInstanceCustomData(i, new Color(far, 0, 0));
         }
     }

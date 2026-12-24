@@ -89,7 +89,7 @@ public partial class MazeMesh
 
     private void Stand(Thing thing, bool tall, Node3D parent)
     {
-        var at = new Transform3D(new Basis(Vector3.Up, Mathf.Atan2((float)Math.Cos(thing.Turn), (float)Math.Sin(thing.Turn))), new Vector3((float)thing.At.X, 0, (float)thing.At.Z));
+        var at = new Transform3D(new Basis(Vector3.Up, Mathf.Atan2((float)Math.Cos(thing.Turn), (float)Math.Sin(thing.Turn))), On(thing.At));
         if (thing.Kind == "ring")
         {
             Ring(at.Origin, (float)thing.Size, tall ? 2.3f : 1.72f, tall ? 2 * Height : Height, parent);
@@ -98,7 +98,7 @@ public partial class MazeMesh
         bool flat = thing.Kind == "carpet";
         var (mesh, flames) = flat ? (CarpetOf(Math.Round(thing.Size, 1)), new()) : Pieces()[thing.Kind];
         if (flat)
-            at.Origin.Y = 0.006f + random.NextSingle() * 0.002f;
+            at.Origin.Y += 0.006f + random.NextSingle() * 0.002f;
         if (thing.Kind == "column" && !tall)
             return;
         if (thing.Kind == "fireplace")

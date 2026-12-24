@@ -125,7 +125,12 @@ public partial class Main : Node3D
     private Editor editor = null!;
     private bool InMenu => menu.Visible || editor.Visible;
     private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
-    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}";
+    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? (plan != null ? PlanRecord((int)options["difficulty"], tower) : $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}");
+
+    /// <summary>
+    /// The towers of cells had best times of their own.
+    /// </summary>
+    public static string PlanRecord(int difficulty, bool tower) => $"{(tower ? "plantower" : "plan")}{difficulty}";
 
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
@@ -518,10 +523,10 @@ public partial class Main : Node3D
             mapFile = null;
         tower = chosen == null && options["own"] == 2;
         // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
-        bool free = chosen == null && !tower && (checkFolder == null || Argument("plan") != null), high = tower;
+        bool free = chosen == null && (checkFolder == null || Argument("plan") != null), high = tower;
         var thinking = System.Threading.Tasks.Task.Run(() =>
         {
-            var plan = free ? GeneratePlan(difficulty, random) : null;
+            var plan = !free ? null : high ? GenerateTowerPlan(difficulty, random) : GeneratePlan(difficulty, random);
             return (plan, cells: plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random));
         });
         while (!thinking.Wait(2))
@@ -532,7 +537,7 @@ public partial class Main : Node3D
             chosen = thinking.Result.cells;
         game = new GameLogic(thinking.Result.cells, furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
-        floors = game.Map.Any(c => c.Level > 0);
+        floors = plan?.Storeys.Count > 1 || game.Map.Any(c => c.Level > 0);
         game.Ghost = options["ghost"] > 0 && !learn ? plan != null ? Ghost.Create(game, plan, random) : Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
@@ -581,7 +586,7 @@ public partial class Main : Node3D
 
         var end = game.Map.First(c => c.Type == CellType.End);
         yield return 0;
-        goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, 0, (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
+        goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, (float)plan.FloorAt(plan.Goal.X, plan.Goal.Z), (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
         level.AddChild(goal);
         wonTime = -1;
 
@@ -1100,7 +1105,7 @@ public partial class Main : Node3D
             game.TakeKey(cells[cell].KeyColor);
         if (hintWay != null)
             ShowHint(true); // the hint follows the player
-        else if (cells[cell].Level != shownLevel)
+        else if ((plan?.LevelAt(x, z) ?? cells[cell].Level) != shownLevel)
             ShowHint(false); // another level on the map
         if (!goalReached)
             return;
@@ -1142,7 +1147,7 @@ public partial class Main : Node3D
         menu.OpenVictory(MapName, played, testMaze == null && !learning ? options.RecordTime(RecordName, played) : null, caught);
     }
 
-    private float FloorAt(float atX, float atZ) => cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
+    private float FloorAt(float atX, float atZ) => plan != null ? (float)plan.FloorAt(atX, atZ) : cells.TryGetValue(((int)atX, (int)atZ), out var cell) ? (float)cell.FloorAt(atX, atZ) : 0;
 
     /// <param name="over">Also over a railing, where the floor lies lower: for a head or a torch.</param>
     private bool Walkable(float atX, float atZ, bool over = false) =>

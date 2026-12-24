@@ -4,12 +4,13 @@ namespace Labryothek.Core
     /// Invents ground plans. Each belongs to a style that decides what one remembers of it (a great rotunda, a spiral, a wide gallery ...).
     /// The space that is left gets streets at irregular distances: straight corridors with clear corners, and a maze is made of their pieces.
     /// </summary>
-    public sealed class PlanGenerator
+    public sealed partial class PlanGenerator
     {
         public static readonly string[] Styles = { "rotunda", "gallery", "snail", "star", "palace", "warren" };
 
         private const double Between = 0.7; // the thinnest wall: bookcases on both sides have to fit
         private const double Bucket = 3.4;
+        private const double Rim = 2.1; // where the outermost streets run
 
         private readonly Random random;
         private readonly double size;
@@ -44,6 +45,13 @@ namespace Labryothek.Core
 
         private Plan Create(string style)
         {
+            Lay(style);
+            return Finish(style);
+        }
+
+        private void Lay(string style)
+        {
+            ports.ForEach(p => AddCrossing(p));
             switch (style)
             {
                 case "rotunda": Rotunda(); break;
@@ -57,7 +65,6 @@ namespace Labryothek.Core
                 LayStreets();
             Scatter();
             Grow();
-            return Finish(style);
         }
 
         // ---- What makes a style ----
@@ -201,11 +208,10 @@ namespace Labryothek.Core
         /// </summary>
         private void LayStreets(IEnumerable<double>? columns = null, IEnumerable<double>? rows = null)
         {
-            const double rim = 2.1;
-            List<double> Fill(IEnumerable<double>? given)
+            List<double> Fill(IEnumerable<double> given)
             {
                 var all = new List<double>();
-                var ends = (given ?? Array.Empty<double>()).Where(g => g > rim + 2.4 && g < size - rim - 2.4).Append(rim).Append(size - rim).Order().ToList();
+                var ends = given.Where(g => g > Rim + 2.4 && g < size - Rim - 2.4).Append(Rim).Append(size - Rim).Order().ToList();
                 for (int i = 0; i + 1 < ends.Count; i++)
                 {
                     all.Add(ends[i]);
@@ -218,7 +224,7 @@ namespace Labryothek.Core
                 all.Add(ends[^1]);
                 return all;
             }
-            (this.columns, this.rows) = (Fill(columns), Fill(rows));
+            (this.columns, this.rows) = (Fill((columns ?? Array.Empty<double>()).Concat(ports.Select(p => p.X)).Distinct()), Fill((rows ?? Array.Empty<double>()).Concat(ports.Select(p => p.Z)).Distinct()));
             foreach (var (across, at) in this.rows.Select(r => (true, r)).Concat(this.columns.Select(c => (false, c))))
                 streets[(across, at)] = random.Next(100) < 35 ? (Any(0.85, 1.2), 0) : (random.Next(100) < 55 ? Any(0.56, 0.66) : Any(0.65, 0.85), Any(1, 4));
         }
@@ -458,9 +464,9 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Leaves out what is not joined to the rest, and puts start and goal as far apart as it goes.
+        /// The largest part of the plan that hangs together.
         /// </summary>
-        private Plan Finish(string style)
+        private List<int> Largest()
         {
             var nodes = Enumerable.Range(0, rooms.Count).Concat(Enumerable.Range(1000, crossings.Count)).ToHashSet();
             var all = new Dictionary<int, double>();
@@ -471,13 +477,21 @@ namespace Labryothek.Core
                 if (one.Count > all.Count)
                     all = one;
             }
-            int start = all.MaxBy(n => n.Value + (n.Key < 1000 ? -100 : 0)).Key;
+            return all.Keys.Order().ToList();
+        }
+
+        /// <summary>
+        /// Leaves out what is not joined to the rest, and puts start and goal as far apart as it goes.
+        /// </summary>
+        private Plan Finish(string style)
+        {
+            var keep = Largest();
+            int start = Steps(keep[0]).MaxBy(n => n.Value + (n.Key < 1000 ? -100 : 0)).Key;
             var ways = Steps(start);
             int goal = ways.MaxBy(n => n.Value + (n.Key < 1000 ? 6 : 0)).Key; // rather in a room
-            var keep = all.Keys.Order().ToList();
             var number = keep.Select((node, i) => (node, i)).ToDictionary(n => n.node, n => n.i);
             return new Plan(style, size, size, keep.Where(n => n < 1000).Select(n => rooms[n]).ToList(), keep.Where(n => n >= 1000).Select(Place).ToList(),
-                corridors.Where(c => all.ContainsKey(c.from)).Select(c => new Corridor(number[c.from], number[c.to], c.line, c.half)).ToList(), Place(start), Place(goal));
+                corridors.Where(c => keep.Contains(c.from)).Select(c => new Corridor(number[c.from], number[c.to], c.line, c.half)).ToList(), Place(start), Place(goal));
         }
     }
 }

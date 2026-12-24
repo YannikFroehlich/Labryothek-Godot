@@ -69,10 +69,10 @@ public partial class Locks : Node3D
     {
         this.game = game;
         foreach (var (at, color) in plan.Keys)
-            AddKey(color, new Vector3((float)at.X, 0, (float)at.Z), nooks.MinBy(n => new Vector2(n.Front.X - (float)at.X, n.Front.Z - (float)at.Z).Length()));
+            AddKey(color, new Vector3((float)at.X, (float)plan.FloorAt(at.X, at.Z), (float)at.Z), nooks.MinBy(n => new Vector2(n.Front.X - (float)at.X, n.Front.Z - (float)at.Z).Length()));
         foreach (var block in plan.Doors)
         {
-            AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, 0, (float)block.At.Z), Across(block));
+            AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, (float)plan.FloorAt(block.At.X, block.At.Z), (float)block.At.Z), Across(block));
             doors[^1].Block = block;
         }
     }

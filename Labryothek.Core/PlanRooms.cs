@@ -354,7 +354,7 @@ namespace Labryothek.Core
             foreach (var block in things.Select(t => t.Block!))
             {
                 double size = Math.Max(block.Wide, block.Deep);
-                if ((block.At - Start).Length < 1.1 + size || (block.At - Goal).Length < 0.9 + size || Keys.Any(k => (k.At - block.At).Length < 0.75 + size) || Nooks.Any(n => (n.Front - block.At).Length < 0.4 + size)
+                if (OnStairs(block.At, 0.7 + size) || (block.At - Start).Length < 1.1 + size || (block.At - Goal).Length < 0.9 + size || Keys.Any(k => (k.At - block.At).Length < 0.75 + size) || Nooks.Any(n => (n.Front - block.At).Length < 0.4 + size)
                     || Doors.Concat(Shelves.Values).Any(d => (d.At - block.At).Length < 1.3) || Pillars.Any(p => p.Distance(block.At) < size + 0.05)
                     || Wardrobes.Any(w => (w.At + w.Way * 0.55 - block.At).Length < 0.55 + size) || !Rim(block).All(p => Distance(p.X, p.Z) < -0.02) || ThingsNear(block.At.X, block.At.Z).Any(t => Rim(t).Any(p => block.Distance(p) < 0.02)))
                     return false;

@@ -57,7 +57,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
-- Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
+- Towers (Play > Tower, `PlanTower.cs` in the core): 3 or 4 floors, each a ground plan of free shapes in a style of its own, joined by wide stairs (`PlanStairs.cs`). The golden book lies at the top. The floors lie beside each other,
+  each one level higher, never one above the other: a tower is a flat plan whose places have a height (`Plan.FloorAt`); the stairs fill the gaps between the floors (`Flight`). The map darkens the other levels.
+- Towers of cells (`Tower.cs` in the core), only in the level builder and its checks by now: wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has an altar, a wheel of candles, chains and a cage.
   Paintings: four portraits whose eyes follow you are painted by `portrait.gdshader`, twelve more come from `Pictures/gemaelde.png`: scenes rendered in Blender and turned into brush strokes. None hangs twice before all of them were there.
@@ -111,7 +113,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
-  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
+  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.

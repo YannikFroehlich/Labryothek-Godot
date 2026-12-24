@@ -16,9 +16,13 @@ public partial class Main
 
     public static readonly int[] PlanSizes = { 26, 36, 46 }; // easy, medium, hard
 
+    public static readonly int[] TowerSizes = { 20, 22, 24 }; // of each floor
+
+    public static Plan GenerateTowerPlan(int difficulty, Random random) => PlanGenerator.GenerateTower(Towers[difficulty].floors, TowerSizes[difficulty], Towers[difficulty].keys, random);
+
     public static Plan GeneratePlan(int difficulty, Random random) => PlanGenerator.Generate(PlanSizes[difficulty], random, Argument("plan") is { } style && PlanGenerator.Styles.Contains(style) ? style : null, Difficulties[difficulty].keys);
 
-    // Doors, keys and wardrobes are not in there: they belong to the plan
+    // Doors, keys, wardrobes and heights are not in there: they belong to the plan
     private static List<Cell> CellsOf(Plan plan)
     {
         var map = new List<Cell>();
@@ -29,7 +33,7 @@ public partial class Main
                 bool At(Spot spot) => ((int)spot.X, (int)spot.Z) == (column, row);
                 map.Add(new Cell
                 {
-                    X = column, Y = row,
+                    X = column, Y = row, Floor = plan.LevelAt(column + 0.5, row + 0.5),
                     Type = At(plan.Start) ? CellType.Start : At(plan.Goal) ? CellType.End : !rim && plan.Distance(column + 0.5, row + 0.5) < 0.5 ? CellType.Path : CellType.Wall
                 });
             }
@@ -86,8 +90,8 @@ public partial class Main
             planWay.RemoveRange(0, next); // still on it
         else
             planWay = plan!.WayOn(new(x, z), game.HasKey).Select(s => new Vector2((float)s.X, (float)s.Z)).ToList();
-        hint.Lay(planWay);
-        minimap.Paint(plan!, planWay, game.HasKey);
+        hint.Lay(planWay, FloorAt);
+        minimap.Paint(plan!, planWay, game.HasKey, shownLevel = plan!.LevelAt(x, z));
     }
 
     private Block? DoorBlockAhead()
@@ -115,7 +119,7 @@ public partial class Main
 
     private readonly Dictionary<int, Node3D> shelvesInPlan = new(); // by the corridor they close
 
-    private static void StandShelf(Node3D shelf, Block block) => shelf.Transform = new Transform3D(new Basis(Vector3.Up, Locks.Across(block)).ScaledLocal(new Vector3((float)block.Wide * 2, 1, 1)), new Vector3((float)block.At.X, 0, (float)block.At.Z));
+    private void StandShelf(Node3D shelf, Block block) => shelf.Transform = new Transform3D(new Basis(Vector3.Up, Locks.Across(block)).ScaledLocal(new Vector3((float)block.Wide * 2, 1, 1)), new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z));
 
     /// <summary>
     /// As <see cref="ShiftOne"/>, across corridors of any shape.
@@ -134,7 +138,7 @@ public partial class Main
             Spot way = block.Way, aside = new(-way.Z, way.X), eye = new(Head.X, Head.Y);
             return !new[] { -0.65, 0.65 }.Any(a => new[] { -0.6, 0, 0.6 }.Any(b => plan!.Clear(eye, block.At + way * a + aside * (b * block.Wide))));
         }
-        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, 0, (float)block.At.Z), 0.95f) && lighters.All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
+        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z), 0.95f) && lighters.All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
 
         var from = plan!.Shelves.Where(s => Hidden(s.Value)).OrderBy(_ => shiftPlaces.Next()).Select(s => s.Key).FirstOrDefault(-1);
         if (from < 0)
@@ -159,6 +163,7 @@ public partial class Main
 
     private float walkedPlan;
     private int planShots, doorsShot, keysShot, shiftsSeen;
+    private int stairShots;
     private bool hid, hidBefore, underTable;
     private readonly HashSet<Room> seenRooms = new();
 
@@ -193,6 +198,19 @@ public partial class Main
         if (planShots == rooms.Count + things.Count)
         {
             GetTree().CreateTimer(0.3).Timeout += () => GetTree().Quit();
+            return;
+        }
+        if (stairShots < plan.Flights.Count * 3) // from below, from above and on them
+        {
+            var flight = plan.Flights[stairShots / 3];
+            bool down = stairShots % 3 == 1;
+            var place = flight.At + flight.Way * (stairShots % 3 switch { 0 => -3.6, 1 => 3.6, _ => -1 });
+            (x, z, pitch) = ((float)place.X, (float)place.Z, down ? -0.35f : 0.22f);
+            yaw = Mathf.Atan2((float)flight.Way.X, -(float)flight.Way.Z) + (down ? Mathf.Pi : 0);
+            string name = $"stairs{stairShots++}";
+            ShowHint(true);
+            shotAgo = 0;
+            GetTree().CreateTimer(0.6).Timeout += () => _ = Shot(name);
             return;
         }
         var room = rooms[planShots++];
@@ -351,7 +369,7 @@ public partial class Main
     private void FinishPlan(bool reached)
     {
         Expect(reached, "goal not reached");
-        Expect(doorsOpened == plan!.Doors.Count(d => d.Open) && plan.Keys.Count == Difficulties[(int)options["difficulty"]].keys, "keys and doors");
+        Expect(doorsOpened == plan!.Doors.Count(d => d.Open) && plan.Keys.Count == (tower ? Towers[(int)options["difficulty"]].keys : Difficulties[(int)options["difficulty"]].keys), "keys and doors");
         Expect(hid, "not hidden");
         var times = checkTimes.Order().ToList();
         GD.Print($"PLAN {plan!.Style} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed.Take(3)))}, {time:0} s, {doorsOpened} of {plan.Doors.Count} doors, caught {caught}, ghost seen {ghostShot}, {shiftsSeen} shifts, frame {times.Average():0.0} ms, worst percent {times[times.Count * 99 / 100]:0.0} ms, {buildTime} ms to build");
