@@ -215,6 +215,7 @@
 "Glow": ["Leuchten", "Resplandor", "Halo lumineux", "Brilho difuso", "Свечение", "泛光"],
 
 "Everything": ["Alles", "Todo", "Tout", "Tudo", "Общая громкость", "总音量"],
+"Music": ["Musik", "Música", "Musique", "Música", "Музыка", "音乐"],
 "Ambience": ["Umgebung", "Ambiente", "Ambiance", "Ambiente", "Окружение", "环境音"],
 "Steps and doors": ["Schritte und Türen", "Pasos y puertas", "Pas et portes", "Passos e portas", "Шаги и двери", "脚步和门"],
 "Menu": ["Menü", "Menú", "Menu", "Menu", "Меню", "菜单"],

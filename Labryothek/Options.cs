@@ -35,7 +35,7 @@ public class Options
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2
         ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 1, 1, 0), ["glow"] = (0, 1, 1, 1),
         // Audio
-        ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
+        ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["music"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };
 
     private readonly ConfigFile file = new();

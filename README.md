@@ -33,7 +33,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines)
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the golden logo: `Sculpting/logo.py` (see their first lines)
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -101,6 +101,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
   controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
   RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, Start menu; in menus A picks, B goes back, LB/RB change the page.
+- The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
 - Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;

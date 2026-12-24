@@ -956,7 +956,7 @@ public partial class Main
         }
         making = Enumerable.Repeat(0, int.MaxValue).GetEnumerator(); // as if it took very long
         await Wait(4);
-        Expect(intro!.Page == 0, "the first logo waits for the maze");
+        Expect(intro!.Page == 0 && !music.Playing, "the first logo waits for the maze");
         await Shot("intro_godot");
         making = null;
         await Until(() => intro.Page == 1, 5, "the second logo");
@@ -968,8 +968,15 @@ public partial class Main
         await Until(() => intro.Page == 2, 5, "the title");
         await Wait(1.5f);
         await Shot("intro_title");
-        await Wait(2.5f);
+        await Wait(3.5f);
         Expect(!IsInstanceValid(intro), "then it goes");
+        ShowBackdrop();
+        await Wait(2);
+        Expect(music.Playing && Math.Abs(music.VolumeDb - MusicDb) < 0.1f, "music in the main menu");
+        backdrop = false;
+        menu.Visible = false;
+        await Wait(3);
+        Expect(!music.Playing, "silence in the maze");
     }
 
     /// <summary>

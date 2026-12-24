@@ -8,11 +8,11 @@ namespace Labryothek;
 public static class Sounds
 {
     // The groups with a volume of their own
-    public const string Ambience = "Ambience", Effects = "Effects", Ghost = "Ghost", Interface = "Interface";
+    public const string Ambience = "Ambience", Effects = "Effects", Ghost = "Ghost", Interface = "Interface", Music = "Music";
 
     public static void CreateBuses()
     {
-        foreach (string bus in new[] { Ambience, Effects, Ghost, Interface })
+        foreach (string bus in new[] { Ambience, Effects, Ghost, Interface, Music })
         {
             AudioServer.AddBus();
             AudioServer.SetBusName(AudioServer.BusCount - 1, bus);
@@ -36,6 +36,16 @@ public static class Sounds
         var image = new Image();
         image.LoadPngFromBuffer(Asset($"Pictures/{name}.png"));
         return image;
+    }
+
+    /// <summary>
+    /// The music of the main menu (tools/make_music.py), without an end.
+    /// </summary>
+    public static AudioStreamOggVorbis Song(string name)
+    {
+        var song = AudioStreamOggVorbis.LoadFromBuffer(Asset($"Sounds/{name}.ogg"));
+        song.Loop = true;
+        return song;
     }
 
     public static AudioStreamWav Loop(string name)

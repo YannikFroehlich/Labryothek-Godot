@@ -9,15 +9,16 @@ namespace Labryothek;
 public partial class Intro : ColorRect
 {
     private const float Fade = 0.45f;
-    private static readonly float[] Seconds = { 2.4f, 3.2f, 3.4f };
-    private static readonly Color Dark = new("0d0906"), Wheat = new("f3e2b8"), Gold = new("e8b04a");
+    private static readonly float[] Seconds = { 2.4f, 3.2f, 4.2f };
+    private static readonly Color Dark = new("0d0906"), Wheat = new("f3e2b8");
 
     private readonly Control[] pages = new Control[3];
     private readonly List<(Line2D line, Vector2[] points, int page, float from, float to)> strokes = new();
     private readonly AudioStreamPlayer sound = new() { Bus = Sounds.Effects };
     private readonly Func<bool> loading;
     private readonly ColorRect cover = new() { Color = Dark, MouseFilter = MouseFilterEnum.Ignore }; // fades the logos: each stroke on its own would shine through the next
-    private Control dot = null!, title = null!, glow = null!;
+    private readonly ShaderMaterial gold = new() { Shader = GD.Load<Shader>("res://logo.gdshader") };
+    private Control dot = null!, glow = null!;
     private int page;
     private float age;
     private bool leaving;
@@ -50,9 +51,8 @@ public partial class Intro : ColorRect
 
         var logo = new Image();
         logo.LoadSvgFromString(Sounds.Asset("Pictures/godot.svg").GetStringFromUtf8(), 5);
-        logo.GenerateMipmaps();
         Say(0, "Made with", 30, -150, Wheat with { A = 0.6f });
-        pages[0].AddChild(new TextureRect { Texture = ImageTexture.CreateFromImage(logo), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, Position = new Vector2(-280, -90), Size = new Vector2(560, 560 * 69 / 187f) });
+        pages[0].AddChild(new TextureRect { Texture = Smooth(logo), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, Position = new Vector2(-280, -90), Size = new Vector2(560, 560 * 69 / 187f) });
 
         // The strokes of Sculpting/yf-apps-logo.svg, written one after the other
         var white = new Color("f0efea");
@@ -74,26 +74,22 @@ public partial class Intro : ColorRect
         pages[1].AddChild(dot);
         Say(1, "presents", 30, 160, Wheat with { A = 0.6f });
 
-        // The icon of the game: a labyrinth draws itself round the golden book, by candlelight
+        // The logo of the game (Sculpting/logo.py), by candlelight
         glow = new TextureRect
         {
             Texture = new GradientTexture2D { Width = 512, Height = 512, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1, 0.5f), Gradient = new Gradient { Colors = new[] { new Color(1, 0.5f, 0.16f, 0.34f), new Color(1, 0.42f, 0.1f, 0.1f), new Color(1, 0.4f, 0.1f, 0) }, Offsets = new[] { 0, 0.45f, 1 } } },
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Position = new Vector2(-800, -680), Size = new Vector2(1600, 1200)
         };
         pages[2].AddChild(glow);
-        Vector2 Icon(float px, float py) => (new Vector2(px, py) - new Vector2(32, 32)) * 5.5f + new Vector2(0, -110);
-        void Wall(float from, float to, params Vector2[] points) => Stroke(2, points.Select(p => Icon(p.X, p.Y)).ToArray(), 20, new Color("8a5e38"), from, to);
-        Wall(0.1f, 1.1f, new(12, 24), new(12, 12), new(52, 12), new(52, 52), new(12, 52), new(12, 34));
-        Wall(0.5f, 0.7f, new(22, 12), new(22, 22));
-        Wall(0.8f, 1, new(42, 52), new(42, 42));
-        foreach (int side in new[] { -1, 1 })
-        {
-            var edge = Curve(new(32, 26), new(32 + 3 * side, 23.4f), new(32 + 7 * side, 23), new(32 + 11 * side, 23)).Concat(Curve(new(32 + 11 * side, 40), new(32 + 7 * side, 40), new(32 + 3 * side, 40.4f), new(32, 43)));
-            pages[2].AddChild(new Polygon2D { Color = side < 0 ? Gold : Gold.Lightened(0.12f), Antialiased = true, Polygon = edge.Select(p => Icon(p.X + 0.5f * side, p.Y)).ToArray() });
-        }
-        title = Say(2, "Labryothek", 130, 130, Wheat);
+        pages[2].AddChild(new TextureRect { Texture = Smooth(Sounds.Picture("logo")), Material = gold, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, Position = new Vector2(-474, -400), Size = new Vector2(948, 800) });
         cover.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(cover);
+    }
+
+    private static ImageTexture Smooth(Image picture)
+    {
+        picture.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(picture);
     }
 
     private static IEnumerable<Vector2> Curve(Vector2 a, Vector2 b, Vector2 c, Vector2 d) => Enumerable.Range(0, 17).Select(i => a.BezierInterpolate(b, c, d, i / 16f));
@@ -175,7 +171,7 @@ public partial class Intro : ColorRect
             if (was < 0.15f && age >= 0.15f)
                 Play("torch_light");
             glow.Modulate = Colors.White with { A = 0.86f + 0.09f * Mathf.Sin(age * 9) + 0.05f * Mathf.Sin(age * 23) };
-            title.Modulate = Colors.White with { A = Mathf.SmoothStep(0.5f, 1.3f, age) };
+            gold.SetShaderParameter("age", age);
         }
     }
 

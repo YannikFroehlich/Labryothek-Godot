@@ -92,7 +92,8 @@ public partial class Main : Node3D
     private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
     private readonly ColorRect lensScreen = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
-    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, doorSound = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience };
+    private readonly AudioStreamPlayer steps = new() { Bus = Sounds.Effects }, effects = new() { Bus = Sounds.Effects }, doorSound = new() { Bus = Sounds.Effects }, ambience = new() { Bus = Sounds.Ambience }, music = new() { Bus = Sounds.Music, VolumeDb = Silence };
+    private const float Silence = -50, MusicDb = -7;
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
     private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
@@ -174,10 +175,11 @@ public partial class Main : Node3D
         AddChild(hero);
         lantern.AddChild(heroLight);
         AddChild(camera);
-        foreach (var player in new[] { steps, effects, doorSound, ambience, heart, scare, chime })
+        foreach (var player in new[] { steps, effects, doorSound, ambience, heart, scare, chime, music })
             AddChild(player);
         ambience.Stream = Sounds.Loop("room");
         ambience.VolumeDb = -8;
+        music.Stream = Sounds.Song("menu_music");
         ambience.Play();
         heart.Stream = Sounds.Loop("heartbeat");
         heart.VolumeDb = -80;
@@ -460,7 +462,7 @@ public partial class Main : Node3D
         view.FsrSharpness = 2 * (1 - options["sharp"]); // there 0 is the sharpest
         view.Scaling3DScale = fsr == 0 ? 1 : options["scale"];
 
-        foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface") })
+        foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface"), (Sounds.Music, "music") })
             AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
         string device = options.Text("audio", "device") ?? "Default";
         if (!AudioServer.GetOutputDeviceList().Contains(device)) // unplugged
@@ -773,8 +775,24 @@ public partial class Main : Node3D
         pitch = Mathf.Clamp(pitch - (inverted ? -turn.Y : turn.Y), -most, most);
     }
 
+    /// <summary>
+    /// The music belongs to the main menu, from the title on; in a maze one has to hear the ghost. It also plays in the settings, for its slider.
+    /// </summary>
+    private void PlayMusic(float dt)
+    {
+        bool wanted = backdrop ? !IsInstanceValid(intro) || intro!.Page == 2 : menu.Visible && menu.Current == Menu.Page.Settings;
+        if (wanted && !music.Playing)
+            music.Play();
+        // It comes in 1.5 seconds and goes in 2.5; as loudness, not in dB, or the end would be cut off
+        float loud = Mathf.MoveToward(Mathf.DbToLinear(music.VolumeDb), Mathf.DbToLinear(wanted ? MusicDb : Silence), dt * Mathf.DbToLinear(MusicDb) / (wanted ? 1.5f : 2.5f));
+        music.VolumeDb = Mathf.LinearToDb(loud);
+        if (!wanted && music.VolumeDb <= Silence + 0.1f)
+            music.Stop();
+    }
+
     public override void _Process(double delta)
     {
+        PlayMusic((float)Math.Min(delta, 0.1));
         if (Loading && KeepLoading(delta))
             return;
         bool playing = !InMenu; // the world stands still in the pause menu
