@@ -463,13 +463,27 @@ public partial class Menu : Control
     private static readonly Dictionary<(int, bool), Texture2D> examples = new();
 
     /// <summary>
-    /// A maze like the ones of this difficulty (the real one is new every time).
+    /// A maze like the ones of this difficulty (the real one is new every time). The pictures are files: to make these mazes takes seconds.
+    /// "--check=folder --examples=1" draws them anew.
     /// </summary>
     private static Texture2D Example(int difficulty, bool tower)
     {
         if (examples.TryGetValue((difficulty, tower), out var known))
             return known;
-        return examples[(difficulty, tower)] = Minimap.Picture(tower ? Main.GenerateTowerPlan(difficulty, new Random(difficulty + 5)) : Main.GeneratePlan(difficulty, new Random(difficulty + 5)));
+        return examples[(difficulty, tower)] = ImageTexture.CreateFromImage(Sounds.Picture($"{(tower ? "tower" : "maze")}{difficulty}"));
+    }
+
+    public static void DrawExamples()
+    {
+        foreach (bool tower in new[] { false, true })
+            for (int i = 0; i < Levels.Length; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var plan = tower ? Main.GenerateTowerPlan(i, new Random(i + 5)) : Main.GeneratePlan(i, new Random(i + 5));
+                string name = $"{(tower ? "tower" : "maze")}{i}";
+                Minimap.Drawn(plan).SavePng(ProjectSettings.GlobalizePath($"res://Pictures/{name}.png"));
+                GD.Print($"{name}: {watch.ElapsedMilliseconds} ms");
+            }
     }
 
     /// <summary>

@@ -50,7 +50,7 @@ public partial class Main
     /// </summary>
     private void Uncover(Action then)
     {
-        (afterwards, looks) = (then, Looks);
+        (afterwards, looks) = (then, Looks + 2); // two pictures of the loading screen alone, so it is there before anything takes long
         menu.Visible = editor.Visible = hud.Visible = false;
         loading.Open();
     }
@@ -59,6 +59,11 @@ public partial class Main
     private bool KeepLoading(double delta)
     {
         loading.Animate((float)delta, making == null ? 1 : 0.95f * (1 - Mathf.Exp(-2 * piecesDone / UsualPieces)));
+        if (looks > Looks)
+        {
+            looks--;
+            return true;
+        }
         if (making != null)
         {
             var spent = System.Diagnostics.Stopwatch.StartNew();

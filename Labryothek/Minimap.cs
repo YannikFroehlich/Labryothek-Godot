@@ -68,7 +68,7 @@ public partial class Minimap : ColorRect
     /// <param name="forMinimap">Without its walls: alpha says how far away they are, so minimap.gdshader draws them sharp at any size.</param>
     public static ImageTexture Picture(Plan plan) => ImageTexture.CreateFromImage(Drawn(plan));
 
-    private static Image Drawn(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null, bool forMinimap = false, int? level = null)
+    public static Image Drawn(Plan plan, IReadOnlyList<Vector2>? hint = null, Func<KeyColor, bool>? held = null, bool forMinimap = false, int? level = null)
     {
         int wide = (int)(plan.Wide * Fine), deep = (int)(plan.Deep * Fine);
         // Everything has soft edges, one pixel wide

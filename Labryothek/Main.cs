@@ -148,7 +148,7 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         checkFolder = Argument("check");
-        autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons", "only" }.All(c => Argument(c) == null);
+        autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons", "examples", "only" }.All(c => Argument(c) == null);
         Sounds.CreateBuses();
 
         AddChild(new WorldEnvironment
@@ -333,6 +333,14 @@ public partial class Main : Node3D
             CheckOnly(Argument("only")!);
         else if (Argument("icons") != null)
             TakeIcons();
+        else if (Argument("examples") != null)
+        {
+            Menu.DrawExamples();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            menu.Open(Menu.Page.NewGame);
+            GD.Print($"the page to choose a maze: {watch.ElapsedMilliseconds} ms");
+            GetTree().Quit();
+        }
         else if (Argument("maps") != null)
             CheckMaps();
         else if (Argument("editor") != null)
