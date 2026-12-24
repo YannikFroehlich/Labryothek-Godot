@@ -111,7 +111,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
-  prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
+  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.

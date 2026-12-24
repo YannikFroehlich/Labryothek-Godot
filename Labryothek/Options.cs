@@ -13,9 +13,11 @@ public class Options
     public static readonly Vector2I[] Sizes = { new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440), new(3840, 2160) };
     public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
 
-    // What low, medium, high and ultra mean
+    // What low, medium, high and ultra mean. 8x MSAA and "Soft, high" shadows are only for the player to choose: they made ultra a fifth
+    // slower and cannot be told from ultra without them ("--only=cost")
     private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "glow" };
-    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 4, 3, 2, 2, 1, 1 } };
+    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 2, 2, 1, 1 } };
+    private static readonly string[] Upscaling = { "fsr", "scale" };
 
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
@@ -70,13 +72,15 @@ public class Options
 
     /// <summary>
     /// 0 = low (for laptops without a graphics card of their own), 1 = medium, 2 = high, 3 = ultra (only for fast cards), -1 = the player's own mixture.
+    /// Upscaling depends on the screen: only low brings its own, the others leave the player's choice alone.
     /// </summary>
     public int Preset
     {
-        get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => Mathf.IsEqualApprox(this[p.First], p.Second)));
+        get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => preset != Presets[0] && Upscaling.Contains(p.First) || Mathf.IsEqualApprox(this[p.First], p.Second)));
         set
         {
-            foreach (string part in Parts)
+            bool keep = value > 0 && this["graphics"] > 0;
+            foreach (string part in Parts.Where(p => !keep || !Upscaling.Contains(p)))
                 SetText(Section, part, null);
             this["graphics"] = value;
         }

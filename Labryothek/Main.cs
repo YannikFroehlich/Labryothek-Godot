@@ -9,7 +9,7 @@ namespace Labryothek;
 /// </summary>
 /// <remarks>Started with "-- --check=folder" it walks to the goal by itself, saves screenshots to the folder, prints the
 /// frame rate and exits with 1 if it did not arrive. "--seed=5" picks another maze for it, "--poses=1" stops after
-/// the pictures of wardrobe and ghost. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze, "--tower=1" makes it a tower.</remarks>
+/// the pictures of wardrobe and ghost. "--fps=60" limits the frame rate. "--menu=1" checks the menus instead, "--maps=1" walks through all hand-made mazes, "--editor=1" builds and plays one (see Checks.cs). "--settings=1" the settings and the controller. "--quality=0" to 3 sets the graphics, "--difficulty=0" to 2 the maze, "--tower=1" makes it a tower.</remarks>
 public partial class Main : Node3D
 {
     // Movement
@@ -202,6 +202,8 @@ public partial class Main : Node3D
         if (checkFolder != null)
         {
             options["vsync"] = 0; // measure what the PC can do
+            if (Argument("fps") is { } most) // or spare it
+                options["fpslimit"] = Math.Max(0, Array.IndexOf(Options.FpsLimits, int.Parse(most)));
             options.SetText("options", "language", Argument("language") ?? "en"); // not that of the PC
         }
         Languages.Load();

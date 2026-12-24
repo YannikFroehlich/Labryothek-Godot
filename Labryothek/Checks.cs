@@ -321,6 +321,69 @@ public partial class Main
     }
 
     /// <summary>
+    /// What each part of the graphics costs: the time the graphics card needs for a picture of the same four places, with one part changed
+    /// at a time. With "--only=cost --plan=any". A graphics card with little to do slows down, so small
+    /// differences say nothing; "ultra" is measured several times to show how much it varies. Not in 3840 x 2160: there ultra (with
+    /// 8x MSAA) made the driver of an RX 5700 XT give up.
+    /// </summary>
+    private async Task CheckCost()
+    {
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        options["size"] = 3;
+        var view = GetViewport().GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(view, true);
+        // The largest rooms and the longest corridors
+        var places = plan!.Rooms.OrderByDescending(r => r.Reach).Take(2).Select(r => r.Middle).Concat(plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).OrderByDescending(s => LongestView(s).Far).Take(2))
+            .Select(s => plan.Distance(s.X, s.Z) < -0.35 ? s : plan.Way(s, plan.Start).Skip(6).First()).ToList();
+        async Task<double[]> Measure()
+        {
+            var all = new List<double>();
+            foreach (var place in places)
+            {
+                (x, z, pitch) = ((float)place.X, (float)place.Z, 0);
+                yaw = LongestView(place).Yaw;
+                fuel = BurnSeconds;
+                notice.Stop();
+                await Wait(0.4f);
+                var times = new List<double>();
+                for (int i = 0; i < 40; i++)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    times.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(view));
+                }
+                all.Add(times.Order().ElementAt(20));
+            }
+            return all.ToArray();
+        }
+        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=0", "glow=0", "film=0,blur=0", "", "high", "" })
+        {
+            options.Preset = set == "high" ? 2 : 3;
+            options.Reset("fsr", "scale");
+            options.Reset("film", "blur");
+            foreach (string part in set.Split(',').Where(p => p.Contains('=')))
+                options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
+
+            var times = await Measure();
+            GD.Print($"{(set == "" ? "ultra" : set),-18} {times.Average():0.00} ms  ({string.Join("  ", times.Select(t => $"{t:0.0}"))}) at {DisplayServer.WindowGetSize()}, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) / 1048576} MB");
+        }
+        foreach (var place in places.Select((p, i) => (p, i)))
+        {
+            options.Preset = 3;
+            (x, z, yaw) = ((float)place.p.X, (float)place.p.Z, LongestView(place.p).Yaw);
+            foreach (string set in new[] { "aa=3", "aa=4", "shadows=3", "ssao=1", "fog=1" })
+            {
+                options.Preset = 3;
+                options[set.Split('=')[0]] = set.Split('=')[1].ToFloat();
+                await Wait(0.6f);
+                await Shot($"cost{place.i}_{set.Replace("=", "")}");
+            }
+        }
+    }
+
+    /// <summary>
     /// The same view with each kind of graphics, still and while it turns, and how fast it is. On its own: "--only=graphics".
     /// </summary>
     private async Task CheckGraphics()
@@ -334,6 +397,7 @@ public partial class Main
         })
         {
             options.Preset = preset;
+            options.Reset("fsr", "scale");
             foreach (string part in set.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
             yaw = to;
@@ -352,6 +416,7 @@ public partial class Main
             await Shot($"{name}_turning");
         }
         options.Preset = 2;
+        options.Reset("fsr", "scale");
         yaw = to;
     }
 
@@ -681,7 +746,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -1373,18 +1438,21 @@ public partial class Main
         await Click("Normal"); // the fog
         Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
         await Click("Ultra");
-        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa8X, "preset ultra");
+        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
         options["aa"] = 5;
         Expect(GetViewport().UseTaa && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "TAA");
         await Shot("settings_custom");
         await Click("High");
         Expect(options.Preset == 2 && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X && GetViewport().Scaling3DScale == 1, "preset high");
         await Click("FSR 2");
-        Expect(options.Preset == -1 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "FSR 2");
+        Expect(options.Preset == 2 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "FSR 2");
         await Shot("settings_fsr");
         await Click("FSR 1");
         Expect(GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "FSR 1");
+        await Click("Ultra");
+        Expect(options.Preset == 3 && GetViewport().Scaling3DScale < 0.7f, "a preset leaves the upscaling alone");
         await Click("High");
+        options.Reset("fsr", "scale");
         Expect(options.Preset == 2 && GetViewport().Scaling3DScale == 1, "without FSR again");
         options["contrast"] = 1.2f;
         options["fpslimit"] = 2;
