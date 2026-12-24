@@ -611,6 +611,7 @@ public partial class Main : Node3D
         PutPlayerAtStart();
         yield return 0;
         LayLighters();
+        LayPage();
         yield return 0;
         StartLessons();
         SayWhatToDo();
@@ -1196,6 +1197,8 @@ public partial class Main : Node3D
             prompt.Show(game.HasKey(door.KeyColor) ? (keys, "Unlock the door") : (Array.Empty<string>(), $"Locked. You need the {ColorName(door.KeyColor)} key"));
         else if (KeyNear() != null)
             prompt.Show((keys, "Take the key"));
+        else if (PageNear() != null)
+            prompt.Show((keys, "Take the page"));
         else if (WardrobeNear() != null && !(learning && lesson > Lesson.Hide)) // that is learnt
             prompt.Show((keys, "Hide in the wardrobe"));
         else if (TableAhead() != null)
@@ -1214,6 +1217,8 @@ public partial class Main : Node3D
         {
             if (KeyNear() is { } key)
                 (taking, takes) = (0, key);
+            else if (PageNear() is { } page)
+                TakePage(page);
             else
                 ToggleHide();
         }

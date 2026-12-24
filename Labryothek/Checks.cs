@@ -321,6 +321,56 @@ public partial class Main
     }
 
     /// <summary>
+    /// A page of the diary: lies in the maze, is taken and read, and stays in the main menu. With "--only=diary --plan=any".
+    /// </summary>
+    private async Task CheckDiary()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            NewMaze();
+            Play();
+            game.Ghost = null;
+            figure!.Visible = false;
+            Expect(diaryPage != null, "a page lies in the maze");
+            var (at, front) = (diaryPage!.Position, FrontOf(diaryPage));
+            (x, z, ground, pitch) = (front.X, front.Z, front.Y, Mathf.Atan2(at.Y + 0.1f - front.Y - EyeHeight, 0.7f));
+            yaw = Mathf.Atan2(at.X - x, z - at.Z);
+            game.MovePlayerTo((int)x, (int)z);
+            notice.Stop();
+            await Wait(0.5f);
+            await Shot($"diary_lies{i}");
+            Expect(plan!.Way(plan.Start, new(front.X, front.Z), b => b.Color != null).Count > 0, "one can get there, maybe with a key");
+            await Press(Key.F);
+            await Wait(0.3f);
+            await Shot($"diary_read{i}");
+            Expect(menu.Visible && menu.Current == Menu.Page.Diary && Diary.Found(options) == i + 1 && diaryPage == null, "the page is taken and read");
+            double before = played;
+            await Wait(0.3f);
+            Expect(played == before, "time stands still meanwhile");
+            await Press(Key.Escape);
+            Expect(!menu.Visible, "back in the maze");
+        }
+        await Press(Key.Escape);
+        await Click("Main menu");
+        await Shot("diary_menu");
+        await Click("Diary");
+        await Click("Previous page");
+        for (int i = 0; i < Languages.All.Length; i++)
+        {
+            Languages.Choose(options, i);
+            menu.OpenDiary(9);
+            await Wait(0.2f);
+            await Shot($"diary_{Languages.All[i].code}");
+        }
+        Languages.Choose(options, 0);
+        while (Diary.Found(options) < Diary.Pages.Length)
+            Diary.Find(options);
+        NewMaze();
+        Expect(diaryPage == null, "no page once all are found");
+        options.SetText("story", "pages", null);
+    }
+
+    /// <summary>
     /// The daily maze and mazes by code, from the menu to the best time. With "--only=codes --plan=any".
     /// </summary>
     private async Task CheckCodes()
@@ -810,7 +860,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -1038,6 +1088,11 @@ public partial class Main
                 }
             (options["own"], options["ghost"]) = (0, 1);
             options.SetText("maps", "code", null);
+            for (int page = 0; page < Diary.Pages.Length; page++)
+            {
+                menu.OpenDiary(page);
+                await Look($"diary{page}", menu, 1600);
+            }
             options["fsr"] = 1;
             menu.Open(Menu.Page.Settings);
             for (int tab = 0; tab < 6; tab++)

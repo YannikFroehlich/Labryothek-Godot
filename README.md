@@ -62,6 +62,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Daily mazes (Play > Daily): the same three for everybody on the same day, each with a best time of its own.
 - Map codes (`MapCode.cs` in the core): every generated maze has a code of eight letters (victory screen, or "Copy map code" in the pause menu). Play > By code makes the same maze again. A change to the generators that gives other mazes for the same seed
   must count up `MapCode.Version`; `MapCodeTests` notices it.
+- The archivist's diary (`Diary.cs`): twelve pages, one lies in a bookcase of each generated maze until all are found. They come in their order and can be read again in the main menu.
 - Towers of cells (`Tower.cs` in the core), only in the level builder and its checks by now: wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has an altar, a wheel of candles, chains and a cage.

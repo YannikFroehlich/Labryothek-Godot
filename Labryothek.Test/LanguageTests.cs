@@ -34,6 +34,8 @@ public class LanguageTests
             foreach (Match line in Regex.Matches(File.ReadAllText(file), @"(notice\.Show|prompt\.Show|Languages\.Say|Text = |Line)\(?.*"))
                 foreach (Match text in Regex.Matches(line.Value, "(?<!\\$)\"([A-Z][a-z]+ [^\"$]*)\""))
                     Assert.IsTrue(texts.ContainsKey(Regex.Unescape(text.Groups[1].Value)), $"{Path.GetFileName(file)}: {text.Groups[1].Value}");
+        foreach (Match page in Regex.Matches(File.ReadAllText(Path.Combine(Game(), "Diary.cs")), "^        \"(.+)\",?\r?$", RegexOptions.Multiline))
+            Assert.IsTrue(texts.ContainsKey(page.Groups[1].Value), page.Groups[1].Value);
         // The problems of a maze come from the core
         foreach (string file in new[] { "LevelBuilder.cs", "Halls.cs" })
             foreach (Match text in Regex.Matches(File.ReadAllText(Path.Combine(Game(), "..", "Labryothek.Core", file)), "(?:message = |return |[?:] )\"([A-Z][^\"]+)\""))

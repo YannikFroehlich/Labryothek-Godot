@@ -138,7 +138,7 @@ public partial class Main
             Spot way = block.Way, aside = new(-way.Z, way.X), eye = new(Head.X, Head.Y);
             return !new[] { -0.65, 0.65 }.Any(a => new[] { -0.6, 0, 0.6 }.Any(b => plan!.Clear(eye, block.At + way * a + aside * (b * block.Wide))));
         }
-        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z), 0.95f) && lighters.All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
+        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z), 0.95f) && lighters.Append(diaryPage).OfType<Node3D>().All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
 
         var from = plan!.Shelves.Where(s => Hidden(s.Value)).OrderBy(_ => shiftPlaces.Next()).Select(s => s.Key).FirstOrDefault(-1);
         if (from < 0)

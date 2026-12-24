@@ -8,7 +8,7 @@ namespace Labryothek;
 /// </summary>
 public partial class Menu : Control
 {
-    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome }
+    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome, Diary }
 
     public event Action? Start, Again, Continue, ToMain, Build, Quit;
 
@@ -105,10 +105,10 @@ public partial class Menu : Control
         into = column;
         waiting = null;
         bool wide = page is Page.Settings or Page.NewGame;
-        bool victory = page == Page.Victory;
+        bool victory = page == Page.Victory, middle = victory || page == Page.Diary;
         (shade.Visible, glory.Visible) = (!victory, victory);
-        column.SetAnchorsPreset(victory ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
-        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (victory ? 0 : 100, 40, -40, victory ? 0 : wide ? 1080 : page == Page.Welcome ? 860 : 720);
+        column.SetAnchorsPreset(middle ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
+        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (middle ? 0 : 100, 40, -40, middle ? 0 : wide ? 1080 : page == Page.Welcome ? 860 : 720);
         (column.Scale, column.Modulate) = (Vector2.One, Colors.White);
         shadow.Offsets = wide ? new[] { 0, 0.6f, 0.85f } : new[] { 0, 0.35f, 0.75f };
 
@@ -120,6 +120,8 @@ public partial class Menu : Control
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
                 Button("Tutorial", () => Learn?.Invoke());
+                if (Diary.Found(options) is > 0 and var pages)
+                    Button("Diary", () => OpenDiary(pages - 1));
                 if (WithBuilder)
                     Button("Level Builder", () => Build?.Invoke());
                 Button("Settings", () => Open(Page.Settings));
@@ -147,6 +149,9 @@ public partial class Menu : Control
             case Page.Victory:
                 Victory();
                 break;
+            case Page.Diary:
+                ShowDiary();
+                break;
         }
         if (page != Page.NewGame)
             column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
@@ -173,27 +178,9 @@ public partial class Menu : Control
     private void Victory()
     {
         bool best = !Testing && !(bestBefore <= wonIn);
-        var sheet = new PanelContainer { CustomMinimumSize = new Vector2(820, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
-        sheet.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
-        var paper = new ShaderMaterial { Shader = GD.Load<Shader>("res://parchment.gdshader") };
-        sheet.AddChild(new ColorRect { Material = paper, MouseFilter = MouseFilterEnum.Ignore });
-        sheet.Resized += () => paper.SetShaderParameter("size", sheet.Size);
-        column.AddChild(sheet);
-        var edge = new MarginContainer();
-        foreach (var (side, wide) in new[] { ("left", 70), ("right", 70), ("top", 44), ("bottom", 50) })
-            edge.AddThemeConstantOverride("margin_" + side, wide);
-        sheet.AddChild(edge);
-        var lines = new VBoxContainer();
-        lines.AddThemeConstantOverride("separation", 6);
-        edge.AddChild(lines);
-
-        Label Ink(Container where, string text, int size, string color)
-        {
-            into = where;
-            var label = Text(text, size, new Color(color));
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            return label;
-        }
+        var lines = Sheet();
+        var paper = (ShaderMaterial)lines.GetParent().GetParent().GetChild<ColorRect>(0).Material;
+        Label Ink(Container where, string text, int size, string color) => InkOn(where, text, size, color);
         if (Learning)
         {
             Ink(lines, "You are ready!", 90, "7a1f14");
@@ -249,7 +236,7 @@ public partial class Menu : Control
         // The page unfolds, the time counts up, fast at first, then the result appears and the seal is pressed on
         (column.PivotOffset, column.Scale, column.Modulate) = (Size / 2, new Vector2(0.8f, 0.8f), Colors.Transparent);
         result.Modulate = Colors.Transparent;
-        var show = sheet.CreateTween(); // ends with the page
+        var show = lines.CreateTween(); // ends with the page
         show.TweenProperty(column, "scale", Vector2.One, 0.55).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
         show.Parallel().TweenProperty(column, "modulate", Colors.White, 0.3);
         show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
@@ -536,10 +523,39 @@ public partial class Menu : Control
         }
         else if (Current != root)
             Open(root);
-        else if (root == Page.Pause)
+        else if (root is Page.Pause or Page.Diary)
             Continue?.Invoke();
         else if (root == Page.Victory)
             ToMain?.Invoke();
+    }
+
+    /// <summary>
+    /// A page of parchment in the middle, for <see cref="InkOn"/>.
+    /// </summary>
+    private VBoxContainer Sheet()
+    {
+        var sheet = new PanelContainer { CustomMinimumSize = new Vector2(820, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        sheet.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        var paper = new ShaderMaterial { Shader = GD.Load<Shader>("res://parchment.gdshader") };
+        sheet.AddChild(new ColorRect { Material = paper, MouseFilter = MouseFilterEnum.Ignore });
+        sheet.Resized += () => paper.SetShaderParameter("size", sheet.Size);
+        column.AddChild(sheet);
+        var edge = new MarginContainer();
+        foreach (var (side, wide) in new[] { ("left", 70), ("right", 70), ("top", 44), ("bottom", 50) })
+            edge.AddThemeConstantOverride("margin_" + side, wide);
+        sheet.AddChild(edge);
+        var lines = new VBoxContainer();
+        lines.AddThemeConstantOverride("separation", 6);
+        edge.AddChild(lines);
+        return lines;
+    }
+
+    private Label InkOn(Container where, string text, int size, string color)
+    {
+        into = where;
+        var label = Text(text, size, new Color(color));
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        return label;
     }
 
     private Label Text(string text, int size, Color color)
