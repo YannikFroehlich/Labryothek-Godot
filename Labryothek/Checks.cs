@@ -151,6 +151,8 @@ public partial class Main
 
     private async Task Shot(string name)
     {
+        if (DisplayServer.GetName() == "headless") // nothing is drawn
+            return;
         shotAgo = 0; // saving the picture takes a while: does not count
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(checkFolder!, name + ".png"));
