@@ -43,6 +43,8 @@ public partial class Decor : Node3D
 
     public bool RoomForCandles(Vector3 at) => candles.All(c => c.light.Position.DistanceTo(at) > CandleSpace);
 
+    public bool LightNear(Vector3 at, float near) => candles.Any(c => new Vector2(c.light.Position.X - at.X, c.light.Position.Z - at.Z).Length() < near);
+
     public bool LightIn(int x, int y) => candles.Any(c => ((int)c.light.Position.X, (int)c.light.Position.Z) == (x, y));
 
     /// <param name="spots">Foot of each candle and its height.</param>
@@ -68,16 +70,50 @@ public partial class Decor : Node3D
         Light(light, reach, flames);
     }
 
-    private readonly QuadMesh blaze = new() { Size = new Vector2(0.13f, 0.27f), CenterOffset = new Vector3(0, 0.135f, 0), Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://flame.gdshader") } };
+    private static readonly ShaderMaterial Blaze = new() { Shader = GD.Load<Shader>("res://torch.gdshader") };
+
+    private MeshInstance3D Flames(Vector3 at, float tall)
+    {
+        var fire = PlayerFigure.FireIn(Blaze, tall);
+        (fire.Position, fire.VisibilityRangeEnd) = (at, Seen + 9);
+        fire.SetInstanceShaderParameter("own", at.X * 7.3f + at.Z * 3.1f);
+        AddChild(fire);
+        return fire;
+    }
 
     /// <summary>
     /// The fire of a torch on a wall. It flickers like the candles.
     /// </summary>
     public void Fire(Vector3 at, Vector3 light, float reach)
     {
-        var fire = new MeshInstance3D { Mesh = blaze, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        AddChild(fire);
-        Light(light, reach, new() { fire });
+        Light(light, reach, new() { Flames(at - Vector3.Up * 0.03f, 0.33f) });
+    }
+
+    /// <summary>
+    /// Flames on candles that are there already.
+    /// </summary>
+    public void Lit(IEnumerable<Vector3> wicks, Vector3 light, float reach) => Burn(wicks, flame, light, reach);
+
+    /// <summary>
+    /// The fire in a fireplace: several that go into each other, and sparks.
+    /// </summary>
+    public void Hearth(IEnumerable<Vector3> logs, Vector3 light, float reach)
+    {
+        var fires = logs.Select((at, i) => Flames(at - Vector3.Up * 0.03f, 0.33f + 0.05f * (i * 2 % 5 % 3))).ToList();
+        AddChild(new CpuParticles3D
+        {
+            Position = fires[0].Position.Lerp(fires[^1].Position, 0.5f), Amount = 12, Lifetime = 1.3, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.09f, Direction = Vector3.Up, Spread = 18,
+            Gravity = new Vector3(0, 0.12f, 0), InitialVelocityMin = 0.08f, InitialVelocityMax = 0.32f, ScaleAmountMin = 0.4f, VisibilityRangeEnd = Seen, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Mesh = new SphereMesh { Radius = 0.0022f, Height = 0.0044f, RadialSegments = 6, Rings = 3, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(2, 0.7f, 0.15f) } }
+        });
+        Light(light, reach, fires);
+    }
+
+    private void Burn(IEnumerable<Vector3> places, Mesh mesh, Vector3 light, float reach)
+    {
+        var flames = places.Select(at => new MeshInstance3D { Mesh = mesh, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = Seen + 9 }).ToList();
+        flames.ForEach(f => AddChild(f));
+        Light(light, reach, flames);
     }
 
     private void Light(Vector3 light, float reach, List<MeshInstance3D> flames)
@@ -103,22 +139,45 @@ public partial class Decor : Node3D
     /// </summary>
     /// <param name="window">Its middle, with z pointing into the room.</param>
     /// <param name="fall">How far the floor lies below the window.</param>
-    public void Moon(Transform3D window, float fall)
+    public void Moon(Transform3D window, float fall, bool bars)
     {
-        const float steep = 1.45f, back = 1.8f; // down per cell into the room; how far outside it hangs
+        const float steep = 1.05f, back = 1.8f; // down per cell into the room; how far outside it hangs
         moons.Add(window.Origin);
         Vector3 from = window * new Vector3(0, back * steep, -back), way = window.Basis * new Vector3(0, -steep, 1).Normalized();
         AddChild(new SpotLight3D
         {
-            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 14, LightVolumetricFogEnergy = 1,
+            Transform = new Transform3D(Basis.LookingAt(way, Vector3.Up), from), LightColor = new Color(0.6f, 0.75f, 1), LightEnergy = 16, LightVolumetricFogEnergy = 0.7f,
             SpotRange = (back + fall / steep) * Mathf.Sqrt(1 + steep * steep) + 1.2f, SpotAngle = 13, SpotAngleAttenuation = 0.2f, SpotAttenuation = 0.3f, ShadowEnabled = true, ShadowBlur = 0.6f, ShadowBias = 0.02f,
             DistanceFadeEnabled = true, DistanceFadeBegin = Seen + 3, DistanceFadeLength = 3, DistanceFadeShadow = Seen
         });
+        Beam(window, fall, steep, bars);
         AddChild(new OmniLight3D // what the floor and the glass throw back
         {
             Position = window * new Vector3(0, -0.2f, 0.35f), LightColor = new Color(0.45f, 0.6f, 1), LightEnergy = 0.35f, OmniRange = 1.6f, LightVolumetricFogEnergy = 0.3f,
             DistanceFadeEnabled = true, DistanceFadeBegin = Seen, DistanceFadeLength = 3
         });
+    }
+
+    private readonly Dictionary<float, BoxMesh> beams = new(); // by how far they fall
+
+    /// <summary>
+    /// The light one sees in the air; moonbeam.gdshader looks for it in this box.
+    /// </summary>
+    private void Beam(Transform3D window, float fall, float steep, bool bars)
+    {
+        if (!beams.TryGetValue(fall, out var box))
+        {
+            Vector3 low = new(-0.32f, -fall, -0.02f), high = new(0.32f, 0.56f, (fall + 0.5f) / steep + 0.05f);
+            var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://moonbeam.gdshader") };
+            look.SetShaderParameter("steep", steep);
+            look.SetShaderParameter("low", low);
+            look.SetShaderParameter("high", high);
+            beams[fall] = box = new BoxMesh { Size = high - low, Material = look };
+        }
+        var beam = new MeshInstance3D { Mesh = box, Transform = window, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = Seen + 3, IgnoreOcclusionCulling = true };
+        beam.SetInstanceShaderParameter("own", window.Origin.X * 0.37f + window.Origin.Z * 0.71f);
+        beam.SetInstanceShaderParameter("iron", bars ? 1f : 0);
+        AddChild(beam);
     }
 
     // ---- Leaves and scrolls ----
@@ -198,8 +257,6 @@ public partial class Decor : Node3D
         fallen = Books.Create(MostFallen, lying: true);
         fallen.VisibleInstanceCount = 0;
         AddChild(new MultiMeshInstance3D { Multimesh = fallen });
-        carried.VisibleInstanceCount = 0;
-        AddChild(new MultiMeshInstance3D { Multimesh = carried, CustomAabb = new Aabb(Vector3.One * -500, Vector3.One * 1000) });
         thuds = Thuds();
         foreach (var thud in thuds)
             AddChild(thud);
@@ -269,169 +326,6 @@ public partial class Decor : Node3D
             Sound(from, "book_slide");
     }
 
-    // ---- A book in the hand, and thrown ----
-
-    /// <summary>
-    /// A book the player could take: a loose one in a shelf, or one that lies on the floor.
-    /// </summary>
-    public readonly record struct Reachable(int Index, bool OnFloor);
-
-    private const float BookReach = 1.15f, ThrowGravity = 7, SettleSeconds = 0.2f;
-    private readonly MultiMesh carried = Books.Create(1, lying: true);
-    private Vector3 carriedSize;
-    private Vector3? speed; // of the thrown one; null = none flies
-    private Vector3 at, tumbles;
-    private Basis turned = Basis.Identity;
-    private Quaternion rests;
-    private float grown = 1, settles = -1;
-    private bool hit;
-    private Func<Vector3, bool> air = _ => true;
-
-    public bool Carries { get; private set; }
-    public bool Flies => speed != null;
-    public Transform3D LastThrown { get; private set; } // for the checks
-
-    /// <summary>
-    /// A thrown book hit something for the first time: how loud it is, everybody can hear.
-    /// </summary>
-    public event Action<Vector3>? Struck;
-
-    /// <summary>
-    /// The book the player looks at from close by.
-    /// </summary>
-    public Reachable? BookNear(Vector3 eye, Vector3 ahead, Func<Vector3, bool> inSight)
-    {
-        if (Flies) // there is one model for it
-            return null;
-        Reachable? best = null;
-        float straight = 0.94f;
-        void Try(Vector3 place, Reachable book)
-        {
-            var way = place - eye;
-            float far = way.Length();
-            if (far < BookReach && way.Dot(ahead) > straight * far && inSight(place))
-                (best, straight) = (book, way.Dot(ahead) / far);
-        }
-        for (int i = 0; i < places.Count; i++)
-            if (Mathf.Abs(places[i].X - eye.X) < BookReach && Mathf.Abs(places[i].Z - eye.Z) < BookReach)
-                Try(places[i] + Vector3.Up * 0.15f, new(i, false));
-        for (int i = 0; i < fallen.VisibleInstanceCount; i++)
-            if (fallen.GetInstanceTransform(i) is var place && place.Basis.Scale.Y > 0.01f && falls.All(f => f.Slot != i))
-                Try(place * new Vector3(0.5f, 0.5f, -0.5f), new(i, true));
-        return best;
-    }
-
-    /// <returns>Where its middle was, and how it was turned.</returns>
-    public Transform3D Take(Reachable book)
-    {
-        var (from, index) = book.OnFloor ? (fallen, book.Index) : loose[book.Index];
-        var place = from.GetInstanceTransform(index);
-        carriedSize = place.Basis.Scale;
-        carried.SetInstanceColor(0, from.GetInstanceColor(index));
-        carried.SetInstanceCustomData(0, from.GetInstanceCustomData(index));
-        from.SetInstanceTransform(index, new Transform3D(Basis.FromScale(Vector3.One * 0.0001f), place.Origin));
-        if (!book.OnFloor)
-        {
-            loose.RemoveAt(book.Index);
-            places.RemoveAt(book.Index);
-        }
-        Carries = true;
-        return new Transform3D(place.Basis.Orthonormalized(), place * new Vector3(0.5f, 0.5f, -0.5f));
-    }
-
-    /// <param name="middle">Where the hand holds it; null = out of sight.</param>
-    public void Carry(Transform3D? middle, float size = 1)
-    {
-        carried.VisibleInstanceCount = middle == null ? 0 : 1;
-        if (middle is { } place)
-            Put(place.Origin, turned = place.Basis, grown = size);
-    }
-
-    private void Put(Vector3 middle, Basis turn, float size) =>
-        carried.SetInstanceTransform(0, new Transform3D(turn, middle - turn * (carriedSize * size * new Vector3(0.5f, 0.5f, -0.5f))).ScaledLocal(carriedSize * size));
-
-    /// <param name="air">Whether a book can be at a place, or hits something there.</param>
-    public void Throw(Vector3 from, Vector3 speed, Func<Vector3, bool> air)
-    {
-        (at, this.speed, this.air, Carries, hit, settles) = (from, speed, air, false, false, -1);
-        carried.VisibleInstanceCount = 1;
-        tumbles = speed.Length() < 0.1f ? Vector3.Zero : Vector3.Up.Cross(speed).Normalized() * -9;
-    }
-
-    private void Fly(float dt)
-    {
-        if (speed is not { } fast)
-            return;
-        grown = Mathf.MoveToward(grown, 1, 3 * dt);
-        if (settles >= 0) // slaps down flat and slides a little
-        {
-            settles += dt;
-            float down = Mathf.Clamp(settles / SettleSeconds, 0, 1);
-            var next = at + fast * (1 - down) * dt;
-            if (air(next + fast.Normalized() * 0.12f))
-                at = next;
-            float lies = Ground(at.X, at.Z) + carriedSize.X / 2 + 0.003f;
-            var turn = new Basis(turned.GetRotationQuaternion().Slerp(rests, down));
-            Put(at with { Y = Mathf.Lerp(at.Y, lies, down) + 0.03f * Mathf.Sin(Mathf.Pi * down) }, turn, grown = Mathf.Lerp(grown, 1, down));
-            if (down < 1)
-                return;
-            int slot = dropped++ % MostFallen; // from now on one of those on the floor
-            falls.RemoveAll(f => f.Slot == slot);
-            fallen.SetInstanceColor(slot, carried.GetInstanceColor(0));
-            fallen.SetInstanceCustomData(slot, carried.GetInstanceCustomData(0));
-            fallen.SetInstanceTransform(slot, carried.GetInstanceTransform(0));
-            fallen.VisibleInstanceCount = Math.Min(dropped, MostFallen);
-            LastThrown = carried.GetInstanceTransform(0);
-            carried.VisibleInstanceCount = 0;
-            speed = null;
-            return;
-        }
-
-        void Strike(float loud)
-        {
-            if (loud > 0.8f)
-                Sound(at, $"book_fall{GD.RandRange(1, 3)}");
-            if (!hit)
-                Struck?.Invoke(at);
-            hit = true;
-        }
-        for (float left = dt; left > 0 && settles < 0; left -= 0.01f) // small steps, or it would be through a wall
-        {
-            float step = Math.Min(left, 0.01f);
-            fast.Y -= ThrowGravity * step;
-            foreach (var axis in new[] { Vector3.Axis.X, Vector3.Axis.Z, Vector3.Axis.Y })
-            {
-                var next = at;
-                next[(int)axis] += fast[(int)axis] * step;
-                var edge = next;
-                edge[(int)axis] += Mathf.Sign(fast[(int)axis]) * (axis == Vector3.Axis.Y ? 0 : 0.1f);
-                if (axis == Vector3.Axis.Y && fast.Y < 0 ? next.Y > Ground(at.X, at.Z) + 0.06f : air(edge))
-                {
-                    at = next;
-                    continue;
-                }
-                float loud = Mathf.Abs(fast[(int)axis]);
-                if (axis == Vector3.Axis.Y && fast.Y < 0) // the floor
-                {
-                    Strike(Math.Max(1, loud));
-                    (settles, rests) = (0, Flat(turned).GetRotationQuaternion());
-                    fast = fast with { Y = 0 } * 0.35f;
-                    break;
-                }
-                Strike(loud);
-                fast *= 0.7f;
-                fast[(int)axis] *= -0.35f;
-                tumbles *= -0.6f;
-            }
-        }
-        speed = fast;
-        if (settles >= 0)
-            return;
-        if (tumbles != Vector3.Zero)
-            turned = new Basis(tumbles.Normalized(), tumbles.Length() * dt) * turned;
-        Put(at, turned, grown);
-    }
-
     /// <summary>
     /// The same book on one of its covers: its thickness has to point upwards or downwards.
     /// </summary>
@@ -481,7 +375,6 @@ public partial class Decor : Node3D
                 one.SetInstanceShaderParameter("power", Mathf.Clamp(power, 0.2f, 1.2f));
         }
 
-        Fly(dt);
         nextFall -= dt * (ghost is { } close && close.DistanceTo(player) < 5 ? 3 : 1);
         if (nextFall <= 0)
             nextFall = DropBooks(player, ahead, inSight) ? (float)GD.RandRange(18.0, 45.0) : 1.5f;

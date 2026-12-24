@@ -4,6 +4,7 @@
 
 "Language": ["Sprache (Language)", "Idioma (Language)", "Langue (Language)", "Idioma (Language)", "Язык (Language)", "语言 (Language)"],
 
+"The library rearranges itself": ["Die Bibliothek ordnet sich neu", "La biblioteca se reordena", "La bibliothèque se réorganise", "A biblioteca se reorganiza", "Библиотека перестраивается", "图书馆正在重新排列"],
 "Find the golden book in the dark maze": ["Finde das goldene Buch im dunklen Labyrinth", "Encuentra el libro dorado en el laberinto oscuro", "Trouvez le livre d'or dans le labyrinthe obscur", "Encontre o livro dourado no labirinto escuro", "Найди золотую книгу в тёмном лабиринте", "在黑暗的迷宫中找到金色之书"],
 "First time here?": ["Zum ersten Mal hier?", "¿Es tu primera vez aquí?", "Première visite ?", "Primeira vez aqui?", "Впервые здесь?", "第一次来这里？"],
 "Play the tutorial": ["Tutorial spielen", "Jugar el tutorial", "Jouer le tutoriel", "Jogar o tutorial", "Пройти обучение", "开始教程"],
@@ -110,7 +111,6 @@
 "Lean left": ["Nach links lehnen", "Asomarse izquierda", "Se pencher à gauche", "Inclinar à esquerda", "Наклон влево", "向左探身"],
 "Lean right": ["Nach rechts lehnen", "Asomarse derecha", "Se pencher à droite", "Inclinar à direita", "Наклон вправо", "向右探身"],
 "Use doors, wardrobes": ["Türen, Schränke", "Puertas, armarios", "Portes, armoires", "Portas, armários", "Двери, шкафы", "开门、进衣柜"],
-"Throw a book": ["Buch werfen", "Lanzar un libro", "Lancer un livre", "Atirar um livro", "Бросить книгу", "扔书"],
 "Show the way": ["Weg zeigen", "Mostrar el camino", "Montrer le chemin", "Mostrar o caminho", "Показать путь", "显示路线"],
 "Pause": ["Pause", "Pausa", "Pause", "Pausa", "Пауза", "暂停"],
 "Switch graphics": ["Grafik wechseln", "Cambiar gráficos", "Changer la qualité", "Mudar gráficos", "Сменить графику", "切换画质"],
@@ -217,8 +217,7 @@
 "Hide under the table": ["Unter dem Tisch verstecken", "Esconderse bajo la mesa", "Se cacher sous la table", "Esconder-se sob a mesa", "Спрятаться под столом", "躲到桌子下"],
 "Crawl out": ["Hervorkriechen", "Salir gateando", "Sortir en rampant", "Sair rastejando", "Вылезти", "爬出来"],
 "Light the torch": ["Fackel anzünden", "Encender la antorcha", "Allumer la torche", "Acender a tocha", "Зажечь факел", "点燃火把"],
-"Take the book": ["Buch nehmen", "Tomar el libro", "Prendre le livre", "Pegar o livro", "Взять книгу", "拿起书"],
-"Throw the book, the ghost goes to look": ["Buch werfen, der Geist sieht dort nach", "Lanzar el libro, el fantasma irá a mirar", "Lancer le livre, le fantôme ira voir", "Atirar o livro, o fantasma vai olhar", "Бросить книгу, призрак пойдёт смотреть", "扔书，幽灵会过去查看"],
+"Take the key": ["Schlüssel nehmen", "Tomar la llave", "Prendre la clé", "Pegar a chave", "Взять ключ", "拿起钥匙"],
 "The shelves are moving": ["Die Regale verschieben sich", "Los estantes se mueven", "Les étagères se déplacent", "As estantes estão se movendo", "Полки сдвигаются", "书架在移动"],
 "One way has closed, another one is open": ["Ein Weg ist zu, ein anderer ist offen", "Un camino se ha cerrado, otro se ha abierto", "Un passage s'est fermé, un autre s'est ouvert", "Um caminho se fechou, outro se abriu", "Один путь закрылся, другой открылся", "一条路关闭了，另一条路打开了"],
 "Your torch went out": ["Deine Fackel ist erloschen", "Tu antorcha se apagó", "Votre torche s'est éteinte", "Sua tocha se apagou", "Твой факел погас", "你的火把熄灭了"],

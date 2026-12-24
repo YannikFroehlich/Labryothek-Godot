@@ -21,24 +21,32 @@ public partial class Main
     /// <summary>
     /// Builds the maze as if the bookcases were not there, and puts them in.
     /// </summary>
-    private MazeMesh BuildMaze(bool generated)
+    private IEnumerable<int> BuildMaze(bool generated)
     {
         shiftPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
-        shifting = generated ? new ShiftingShelves(game, Math.Max(2, game.Map.Count(c => c.Type != CellType.Wall) / CellsPerShelf), shiftPlaces) : null;
+        shifting = generated && plan == null ? new ShiftingShelves(game, Math.Max(2, game.Map.Count(c => c.Type != CellType.Wall) / CellsPerShelf), shiftPlaces) : null;
         (nextShift, shiftTold) = (shiftPlaces.Next(25, 45), false);
         bookcases.Clear();
         var hidden = shifting?.Standing ?? Array.Empty<Cell>();
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
-        var built = new MazeMesh(game, cells, level);
+        var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
+        foreach (int part in built.Build())
+            yield return part;
         foreach (var cell in hidden)
         {
             cell.Type = CellType.Wall;
             level.AddChild(bookcases[cell] = built.Block());
             PlaceBookcase(cell);
         }
+        shelvesInPlan.Clear();
+        foreach (var (corridor, block) in plan?.Shelves ?? new())
+        {
+            level.AddChild(shelvesInPlan[corridor] = built.Block());
+            StandShelf(shelvesInPlan[corridor], block);
+        }
         level.AddChild(rumbling = new AudioStreamPlayer3D { Bus = Sounds.Effects, MaxDistance = 16, UnitSize = 4 });
-        return built;
+        maze = built;
     }
 
     private void PlaceBookcase(Cell cell)
@@ -49,12 +57,12 @@ public partial class Main
 
     private void ShiftShelves(float dt)
     {
-        if (shifting == null || options["shift"] == 0)
+        if (shifting == null && plan == null || options["shift"] == 0)
             return;
         nextShift -= dt;
         if (nextShift > 0)
             return;
-        nextShift = ShiftOne() ? shiftPlaces.Next(35, 70) : 1;
+        nextShift = (plan != null ? ShiftInPlan() : ShiftOne()) ? shiftPlaces.Next(35, 70) : 1;
     }
 
     /// <summary>
@@ -67,7 +75,7 @@ public partial class Main
         var here = cells[(game.Player.X, game.Player.Y)];
         double Far(Cell cell) => Math.Sqrt(Math.Pow(cell.X + 0.5 - x, 2) + Math.Pow(cell.Y + 0.5 - z, 2));
         var to = game.Map.Where(c => Far(c) < ShiftFar && c.Level == here.Level && shifting!.Fits(c) && Unseen(c) && !maze.Decor.LightIn(c.X, c.Y)
-            && lighters.All(l => ((int)l.Position.X, (int)l.Position.Z) != (c.X, c.Y))).OrderBy(_ => shiftPlaces.Next()).Take(6).ToList(); // a few at a time, or the picture would stop
+            && lighters.All(l => FrontOf(l) is var f && ((int)f.X, (int)f.Z) != (c.X, c.Y))).OrderBy(_ => shiftPlaces.Next()).Take(6).ToList(); // a few at a time, or the picture would stop
         foreach (var from in shifting!.Standing.Where(Unseen).OrderBy(_ => shiftPlaces.Next()).Take(1).ToList())
             foreach (var cell in to)
                 if (shifting.Move(from, cell))
@@ -77,16 +85,21 @@ public partial class Main
                     PlaceBookcase(cell);
                     game.Ghost?.WayClosed(cell);
                     ShowHint(hintWay != null); // the map knows
-                    rumbling.Position = bookcases[cell].Position + Vector3.Up;
-                    rumbling.Play("shelf_move", (float)GD.RandRange(0.92, 1.06));
-                    shake = Math.Max(shake, 0.35f);
-                    Rumble(0.3f, 1.2f);
-                    if (!shiftTold)
-                        notice.Show("The shelves are moving", "One way has closed, another one is open");
-                    shiftTold = true;
+                    Shifted(bookcases[cell].Position);
                     return true;
                 }
         return false;
+    }
+
+    private void Shifted(Vector3 at)
+    {
+        rumbling.Position = at + Vector3.Up;
+        rumbling.Play("shelf_move", (float)GD.RandRange(0.92, 1.06));
+        shake = Math.Max(shake, 0.35f);
+        Rumble(0.3f, 1.2f);
+        if (!shiftTold)
+            notice.Show("The shelves are moving", "One way has closed, another one is open");
+        shiftTold = true;
     }
 
     /// <summary>

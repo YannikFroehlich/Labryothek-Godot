@@ -116,9 +116,10 @@ namespace Labryothek.Core
         /// Hides the player if they stand in a cell with a wardrobe or beside a table.
         /// </summary>
         /// <returns>True if they are hidden now.</returns>
-        public bool TryHide()
+        /// <param name="atHand">The view knows that there is something to hide in (<see cref="Plan"/>).</param>
+        public bool TryHide(bool atHand = false)
         {
-            PlayerHidden = HidingSpots.ContainsKey((Player.X, Player.Y))
+            PlayerHidden = atHand || HidingSpots.ContainsKey((Player.X, Player.Y))
                 || Directions.Any(d => Furniture.TryGetValue((Player.X + d.dx, Player.Y + d.dy), out var piece) && piece == Core.Furniture.Table);
             return PlayerHidden;
         }
@@ -215,6 +216,11 @@ namespace Labryothek.Core
         /// </summary>
         public bool UnlockByHand { get; init; }
 
+        /// <summary>
+        /// With this, walking over a key is not enough: it has to be taken (<see cref="TakeKey"/>).
+        /// </summary>
+        public bool TakeKeysByHand { get; init; }
+
         private readonly HashSet<(int x, int y)> unlocked = new();
 
         /// <summary>
@@ -247,12 +253,17 @@ namespace Labryothek.Core
             PlayerHidden = false;
             var cell = Map.FirstOrDefault(c => c.X == x && c.Y == y);
 
-            if (cell?.Type == CellType.Key && !HasKey(cell.KeyColor))
-            {
-                heldKeys |= Bit(cell.KeyColor);
-                KeyCollected?.Invoke(cell.KeyColor);
-            }
+            if (cell?.Type == CellType.Key && !TakeKeysByHand)
+                TakeKey(cell.KeyColor);
             return cell?.Type == CellType.End;
+        }
+
+        public void TakeKey(KeyColor color)
+        {
+            if (HasKey(color))
+                return;
+            heldKeys |= Bit(color);
+            KeyCollected?.Invoke(color);
         }
 
         /// <summary>

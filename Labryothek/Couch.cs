@@ -9,7 +9,6 @@ namespace Labryothek;
 public partial class MazeMesh
 {
     private static readonly StandardMaterial3D Velvet = Grained("16301f", "1f4029", "2a5135", new Vector3(3, 3, 1), 0.05f, 0.95f, 1.2f);
-    private static readonly StandardMaterial3D Wine = Grained("3d0f13", "511419", "691d22", new Vector3(3, 3, 1), 0.05f, 0.95f, 1.2f);
 
     /// <summary>
     /// The floor space of each couch with its table, by its cell. One can walk past in front of it.
@@ -28,30 +27,9 @@ public partial class MazeMesh
 
         bool mirrored = random.Next(2) == 0;
         float X(float x) => mirrored ? -x : x;
-        void Box(Material material, float x0, float x1, float y0, float y1, float z0, float z1, float shade, float bevel, int grain = 0) =>
-            carpenter.Box(material, at, new(Math.Min(X(x0), X(x1)), y0, wall + z0), new(Math.Max(X(x0), X(x1)), y1, wall + z1), grain, shade, bevel);
-
-        const float from = -0.46f, to = 0.2f, arm = 0.075f;
-        foreach (float x in new[] { from + 0.012f, to - 0.047f })
-            foreach (float z in new[] { 0.012f, deep - 0.047f })
-                Box(Wood, x, x + 0.035f, 0, 0.07f, z, z + 0.035f, 0.7f, 0.009f, 1);
-        Box(Wood, from, to, 0.065f, 0.105f, 0, deep, 0.75f, 0.01f);
-        Box(Velvet, from + 0.01f, to - 0.01f, 0.1f, 0.165f, 0.01f, deep - 0.008f, 0.8f, 0.012f);
-        float middle = (from + to) / 2;
-        foreach (var (x0, x1) in new[] { (from + arm, middle), (middle, to - arm) })
-        {
-            Box(Velvet, x0 + 0.002f, x1 - 0.002f, 0.16f, seat, 0.07f, deep + 0.004f, Between(0.95f, 1.1f), 0.024f);
-            Box(Velvet, x0 + 0.004f, x1 - 0.004f, seat - 0.01f, 0.45f, 0.035f, 0.115f, Between(0.9f, 1.05f), 0.03f);
-        }
-        Box(Velvet, from + 0.02f, to - 0.02f, 0.1f, 0.47f, 0, 0.06f, 0.75f, 0.02f);
-        Box(Wood, from + 0.01f, to - 0.01f, 0.465f, 0.495f, 0.002f, 0.062f, 0.85f, 0.012f);
-        foreach (float x in new[] { from, to - arm })
-        {
-            Box(Velvet, x, x + arm, 0.1f, 0.33f, 0.02f, deep - 0.004f, 0.85f, 0.028f);
-            Box(Wood, x + 0.018f, x + arm - 0.018f, 0.12f, 0.3f, deep - 0.01f, deep + 0.004f, 0.8f, 0.007f, 1);
-        }
-        var pillow = at * new Transform3D(new Basis(Vector3.Right, -0.35f) * new Basis(Vector3.Back, X(0.25f)), new Vector3(X(from + arm + 0.09f), seat + 0.075f, wall + 0.165f));
-        carpenter.Box(Wine, pillow, new(-0.08f, -0.08f, -0.028f), new(0.08f, 0.08f, 0.028f), 0, 1, 0.026f);
+        // Built by Sculpting/furniture.py like the pieces of the free ground plans
+        const float from = -0.46f, to = 0.2f, middle = (from + to) / 2;
+        level.AddChild(new MeshInstance3D { Mesh = Pieces()["loveseat"].Mesh, Transform = at.TranslatedLocal(new Vector3(X(middle), 0, wall + deep / 2)) });
 
         // The side table: a candle, books, one of them left open on the couch
         const float table = 0.345f, high = 0.3f;

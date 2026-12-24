@@ -118,6 +118,7 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        [DoNotParallelize] // or the others take its time
         [Timeout(5000)] // the old BFS enqueued every shortest path and never finished on open maps
         public void GetPathToGoal_OpenMap_ReturnsShortestPath()
         {

@@ -10,7 +10,7 @@ namespace Labryothek;
 public partial class Locks : Node3D
 {
     private const float OpenSeconds = 1;
-    private const float DoorTop = 1.87f, Hinge = 0.44f;
+    private const float Hinge = 0.44f;
     private const float KeyholeX = -0.034f, KeyholeHeight = 0.88f, KeyScale = 0.5f; // the lock of the left leaf
 
     // Unlocking, in seconds: the key is at the lock, in it, turns, the door swings
@@ -19,6 +19,7 @@ public partial class Locks : Node3D
     private sealed class Door
     {
         public required Cell Cell;
+        public Block? Block;      // on a ground plan
         public required Node3D Place, Left, Right;
         public Node3D? Key;       // in its lock
         public float Opened = -1; // -1 = closed, 0..1 = swinging, 1 = open
@@ -29,11 +30,10 @@ public partial class Locks : Node3D
     {
         [KeyColor.Gold] = Metal("d9a23a"), [KeyColor.Blue] = Metal("3f7fe0"), [KeyColor.Purple] = Metal("9a4fe0")
     };
-    private static readonly StandardMaterial3D Iron = new() { AlbedoColor = new Color("2b2a2a"), Metallic = 0.8f, Roughness = 0.55f };
 
     private readonly GameLogic game;
     private readonly bool model;
-    private readonly List<(KeyColor color, Node3D node, float floor)> keys = new();
+    private readonly List<(KeyColor color, Node3D node, Vector3 front)> keys = new();
     private readonly List<Door> doors = new();
     private float time, unlocking;
     private Door? busy;
@@ -48,19 +48,41 @@ public partial class Locks : Node3D
     /// </summary>
     public event Action? KeyTurns;
 
-    /// <param name="model">For the level builder: low doors with their sign on top.</param>
-    public Locks(GameLogic game, bool model = false)
+    /// <param name="nooks">Where the keys lie; null = for the level builder: keys that float, and low doors with their sign on top.</param>
+    public Locks(GameLogic game, IReadOnlyList<MazeMesh.Nook>? nooks)
     {
-        (this.game, this.model) = (game, model);
+        (this.game, model) = (game, nooks == null);
         foreach (var cell in game.Map)
         {
             var middle = new Vector3(cell.X + 0.5f, cell.Level * (model ? MazeMesh.ModelStorey : MazeMesh.Height), cell.Y + 0.5f);
             if (cell.Type == CellType.Key)
-                AddKey(cell.KeyColor, middle);
+                AddKey(cell.KeyColor, middle, nooks?.FirstOrDefault(n => ((int)n.Front.X, (int)n.Front.Z) == (cell.X, cell.Y)));
             else if (cell.Type == CellType.Door)
                 AddDoor(cell, middle);
         }
     }
+
+    /// <summary>
+    /// On a ground plan. Its doors get cells of their own that are in no map, only to say which key they need.
+    /// </summary>
+    public Locks(GameLogic game, Plan plan, IReadOnlyList<MazeMesh.Nook> nooks)
+    {
+        this.game = game;
+        foreach (var (at, color) in plan.Keys)
+            AddKey(color, new Vector3((float)at.X, 0, (float)at.Z), nooks.MinBy(n => new Vector2(n.Front.X - (float)at.X, n.Front.Z - (float)at.Z).Length()));
+        foreach (var block in plan.Doors)
+        {
+            AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, 0, (float)block.At.Z), Across(block));
+            doors[^1].Block = block;
+        }
+    }
+
+    /// <summary>
+    /// How far something is turned that has its z along the way through.
+    /// </summary>
+    public static float Across(Block block) => Mathf.Atan2((float)block.Way.X, (float)block.Way.Z);
+
+    public Cell DoorOf(Block block) => doors.First(d => d.Block == block).Cell;
 
     /// <summary>
     /// The key was picked up: every key of its colour vanishes.
@@ -70,6 +92,20 @@ public partial class Locks : Node3D
         foreach (var key in keys.Where(k => k.color == color))
             key.node.QueueFree();
         keys.RemoveAll(k => k.color == color);
+    }
+
+    /// <summary>
+    /// The keys that were not taken yet: where they lie, and the place in front of them.
+    /// </summary>
+    public IEnumerable<(KeyColor Color, Vector3 At, Vector3 Front)> Keys => keys.Select(k => (k.color, k.node.Position, k.front));
+
+    /// <summary>
+    /// A hand has closed around it.
+    /// </summary>
+    public void Lift(KeyColor color, Vector3 at)
+    {
+        foreach (var key in keys.Where(k => k.color == color && k.node.Position.DistanceTo(at) < 1))
+            key.node.Position = at;
     }
 
     /// <summary>
@@ -142,11 +178,12 @@ public partial class Locks : Node3D
     public void Animate(float dt)
     {
         time += dt;
-        foreach (var (_, node, floor) in keys)
-        {
-            node.Rotation = new Vector3(0, time * 1.9f, 0.12f);
-            node.Position = node.Position with { Y = floor + (model ? 0.45f : 0.8f) + 0.05f * Mathf.Sin(time * 2.1f) };
-        }
+        foreach (var (_, node, front) in keys)
+            if (model)
+            {
+                node.Rotation = new Vector3(0, time * 1.9f, 0.12f);
+                node.Position = front + Vector3.Up * (0.45f + 0.05f * Mathf.Sin(time * 2.1f));
+            }
 
         if (busy is { } door)
         {
@@ -159,6 +196,8 @@ public partial class Locks : Node3D
             {
                 busy = null;
                 game.Unlock(door.Cell);
+                if (door.Block != null)
+                    door.Block.Open = true;
                 door.Opened = 0;
                 DoorOpens?.Invoke(door.Place.Position);
             }
@@ -207,13 +246,26 @@ public partial class Locks : Node3D
         return shape;
     }
 
-    private void AddKey(KeyColor color, Vector3 middle)
+    private void AddKey(KeyColor color, Vector3 middle, MazeMesh.Nook? nook = null)
     {
         var key = KeyModel(color);
-        (key.Position, key.Scale) = (middle, Vector3.One * 1.5f);
-        key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 2.2f, LightEnergy = 0.7f });
         AddChild(key);
-        keys.Add((color, key, middle.Y));
+        keys.Add((color, key, nook?.Front ?? middle));
+        if (model)
+        {
+            (key.Position, key.Scale) = (middle, Vector3.One * 1.5f);
+            key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 2.2f, LightEnergy = 0.7f });
+            return;
+        }
+        // On its side between the books, leaning back a little so its bow can be told; with no bookcase near on the floor
+        const float size = 0.72f;
+        var turn = nook != null ? nook.Turn * new Basis(Vector3.Right, -0.55f) : new Basis(Vector3.Right, -Mathf.Pi / 2 + 0.05f);
+        key.Transform = new Transform3D((turn * new Basis(Vector3.Back, Mathf.Pi / 2 - 0.12f)).Scaled(Vector3.One * size), (nook?.Place ?? middle) + (nook != null ? new Vector3(0, 0.055f, 0) : new Vector3(0, 0.02f, 0)));
+        var glint = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.5f }, MaterialOverride = Main.Glint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = new Vector3(0.03f, 0.17f, 0.02f) };
+        glint.SetInstanceShaderParameter("own", (int)color * 2.3f + 0.8f);
+        glint.SetInstanceShaderParameter("tint", new Color(color switch { KeyColor.Blue => "8fc0ff", KeyColor.Purple => "d9a8ff", _ => "ffd98a" }));
+        key.AddChild(glint);
+        key.AddChild(new OmniLight3D { LightColor = Metals[color].Emission, OmniRange = 0.7f, LightEnergy = 0.45f, Position = new Vector3(0, 0.05f, 0.14f) });
     }
 
     /// <summary>
@@ -246,13 +298,13 @@ public partial class Locks : Node3D
     }
 
     /// <summary>
-    /// A double door across the passage: a frame and two leaves of heavy planks with iron bands and the sign of its colour.
+    /// A double door across the passage: a carved frame and two leaves with iron straps and the sign of its colour in glass.
     /// </summary>
-    private void AddDoor(Cell cell, Vector3 middle)
+    private void AddDoor(Cell cell, Vector3 middle, float? turn = null)
     {
         // Across the way through: a door cell lies in a corridor, with walls on two sides
-        bool alongX = game.Map.Any(c => c.Y == cell.Y && Math.Abs(c.X - cell.X) == 1 && c.Type != CellType.Wall);
-        var place = new Node3D { Position = middle, Rotation = new Vector3(0, alongX ? Mathf.Pi / 2 : 0, 0) }; // local z = through the door
+        bool alongX = turn == null && game.Map.Any(c => c.Y == cell.Y && Math.Abs(c.X - cell.X) == 1 && c.Type != CellType.Wall);
+        var place = new Node3D { Position = middle, Rotation = new Vector3(0, turn ?? (alongX ? Mathf.Pi / 2 : 0), 0) }; // local z = through the door
         AddChild(place);
         if (model)
         {
@@ -262,44 +314,41 @@ public partial class Locks : Node3D
             AddChild(sign);
         }
 
-        var random = new Random(cell.X * 31 + cell.Y);
-        var frame = new Carpenter(random);
-        foreach (float side in new[] { -1f, 1f })
-            frame.Box(MazeMesh.Wood, Transform3D.Identity, new(Math.Min(side * 0.54f, side * Hinge), 0, -0.08f), new(Math.Max(side * 0.54f, side * Hinge), 2, 0.08f), 1, 0.8f, 0.01f);
-        frame.Box(MazeMesh.Wood, Transform3D.Identity, new(-0.54f, DoorTop, -0.09f), new(0.54f, 2.02f, 0.09f), 0, 0.85f, 0.01f);
-        place.AddChild(new MeshInstance3D { Mesh = frame.Build() });
-
-        var door = new Door { Cell = cell, Place = place, Left = Leaf(cell.KeyColor, 1, random), Right = Leaf(cell.KeyColor, -1, random) };
+        place.AddChild(MazeMesh.Model("doorframe"));
+        var door = new Door { Cell = cell, Place = place, Left = Leaf(cell.KeyColor, 1), Right = Leaf(cell.KeyColor, -1) };
         place.AddChild(door.Left);
         place.AddChild(door.Right);
         doors.Add(door);
     }
 
     /// <param name="to">Which way the leaf reaches from its hinge: 1 = right.</param>
-    private static Node3D Leaf(KeyColor color, int to, Random random)
+    private static Node3D Leaf(KeyColor color, int to)
     {
-        const float width = Hinge - 0.003f, half = 0.022f, bottom = 0.012f, top = DoorTop - 0.006f;
         var leaf = new Node3D { Position = new Vector3(-to * Hinge, 0, 0) };
-        var carpenter = new Carpenter(random);
-        void Box(Material material, float x0, float x1, float y0, float y1, float depth, int grain, float shade, float bevel) =>
-            carpenter.Box(material, Transform3D.Identity, new(Math.Min(to * x0, to * x1), y0, -depth), new(Math.Max(to * x0, to * x1), y1, depth), grain, shade, bevel);
-
-        const int planks = 3;
-        for (int i = 0; i < planks; i++)
-            Box(MazeMesh.Wood, width * i / planks + 0.001f, width * (i + 1) / planks - 0.001f, bottom, top, half, 1, 0.75f + 0.3f * random.NextSingle(), 0.006f);
-        foreach (float y in new[] { 0.28f, 1.5f })
+        void Put(string name, Vector3 at)
         {
-            Box(Iron, 0, width * 0.92f, y, y + 0.07f, half + 0.006f, 0, 1, 0.003f);
-            for (int nail = 0; nail < 4; nail++)
-                Box(Iron, 0.05f + nail * 0.1f, 0.074f + nail * 0.1f, y + 0.023f, y + 0.047f, half + 0.014f, 0, 1, 0.006f);
+            var part = MazeMesh.Model(name);
+            part.Position = at;
+            for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
+                if (part.Mesh.SurfaceGetMaterial(i) == MazeMesh.Gem)
+                    part.SetSurfaceOverrideMaterial(i, Glass[color]);
+            leaf.AddChild(part);
         }
-        Box(Iron, width - 0.05f, width - 0.012f, 0.82f, 1.0f, half + 0.005f, 1, 1, 0.003f); // the lock
-        Box(Metals[color], width - 0.04f, width - 0.022f, 0.86f, 0.9f, half + 0.009f, 1, 1, 0.003f);
-        leaf.AddChild(new MeshInstance3D { Mesh = carpenter.Build() });
-
-        var sign = Shape(color, 0.095f, 2 * half + 0.03f, hollow: false); // reaches through: seen from both sides
-        sign.Position = new Vector3(to * width / 2, 1.2f, 0);
-        leaf.AddChild(sign);
+        Put(to > 0 ? "doorleaf_left" : "doorleaf_right", Vector3.Zero);
+        Put(color switch { KeyColor.Gold => "sign_gold", KeyColor.Blue => "sign_blue", _ => "sign_purple" }, new Vector3(to * 0.215f, 0.858f, 0));
+        if (to > 0)
+            Put("keyhole", new Vector3(KeyholeX + Hinge, KeyholeHeight, 0));
         return leaf;
     }
+
+    // Coloured glass that glows a little of its own, so the colour can be told from afar
+    private static readonly Dictionary<KeyColor, StandardMaterial3D> Glass = new()
+    {
+        [KeyColor.Gold] = Stained("b86a04", "ff8a10"), [KeyColor.Blue] = Stained("0b3aa8", "1a55ff"), [KeyColor.Purple] = Stained("5a1498", "8a28ff")
+    };
+
+    private static StandardMaterial3D Stained(string color, string glow) => new()
+    {
+        AlbedoColor = new Color(color), Roughness = 0.08f, MetallicSpecular = 0.9f, ClearcoatEnabled = true, Clearcoat = 0.8f, ClearcoatRoughness = 0.05f, EmissionEnabled = true, Emission = new Color(glow), EmissionEnergyMultiplier = 0.3f
+    };
 }

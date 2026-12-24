@@ -13,7 +13,7 @@ public static class Controls
         ("forward", "Walk forward", "key W", ""), ("back", "Walk back", "key S", ""), ("left", "Step left", "key A", ""), ("right", "Step right", "key D", ""),
         ("sprint", "Sprint", "key Shift", "axis TriggerRight"), ("sneak", "Sneak", "key Ctrl", "axis TriggerLeft"),
         ("lean_left", "Lean left", "key Q", "button LeftShoulder"), ("lean_right", "Lean right", "key E", "button RightShoulder"),
-        ("hide", "Use doors, wardrobes", "key F", "button X"), ("throw", "Throw a book", "mouse Left", "button B"), ("hint", "Show the way", "key H", "button Y"), ("pause", "Pause", "key P", "button Start"),
+        ("hide", "Use doors, wardrobes", "key F", "button X"), ("hint", "Show the way", "key H", "button Y"), ("pause", "Pause", "key P", "button Start"),
         ("new_maze", "New maze", "key N", ""), ("graphics", "Switch graphics", "key G", ""), ("fullscreen", "Fullscreen", "key F11", "")
     };
 

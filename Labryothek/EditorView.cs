@@ -121,7 +121,7 @@ public partial class EditorView : Node3D
         if (locks == null || keys != locked)
         {
             locks?.QueueFree();
-            AddChild(locks = new Locks(game, model: true));
+            AddChild(locks = new Locks(game, null));
             locked = keys;
         }
         Put(goals, CellType.End, () => new Goal(), g => g);

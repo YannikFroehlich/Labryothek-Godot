@@ -28,7 +28,7 @@ namespace Labryothek.Core
         public const double CatchRange = 0.55;
 
         // How far (in cells along the corridors) a noise of the player carries
-        public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7, BookNoise = 14;
+        public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7;
         private const double EyeHeight = 0.9; // of both
         private const double TurnSpeed = 4;     // radians per second
         private const double LookAroundSeconds = 2.5; // where a noise or the player was: turns around once, then goes on
@@ -36,9 +36,10 @@ namespace Labryothek.Core
         private readonly GameLogic game;
         private readonly Dictionary<(int, int), Cell> cells;
         private readonly Random random;
-        private readonly (int x, int y) home;
-        private readonly List<(int x, int y)> path = new();
-        private (int x, int y)? lastSeen;
+        private readonly Plan? plan; // null = it floats from cell to cell
+        private readonly Spot home;
+        private readonly List<Spot> path = new();
+        private Spot? lastSeen;
         private (double x, double z) seenAt; // the player's exact spot while hunting: the last bit of the way is straight
         private double lookAround; // seconds left of looking around
 
@@ -53,9 +54,10 @@ namespace Labryothek.Core
         /// </summary>
         public event Action<GhostMood>? MoodChanged;
 
-        private Ghost(GameLogic game, (int x, int y) home, Random random)
+        private Ghost(GameLogic game, Spot home, Random random, Plan? plan = null)
         {
             this.game = game;
+            this.plan = plan;
             this.home = home;
             this.random = random;
             cells = game.Map.ToDictionary(c => (c.X, c.Y));
@@ -75,20 +77,31 @@ namespace Labryothek.Core
                 return null;
 
             var far = distances.Where(d => d.Value >= longest * 0.6).Select(d => d.Key).ToList();
-            return new Ghost(game, far[random.Next(far.Count)], random);
+            return new Ghost(game, Middle(far[random.Next(far.Count)]), random);
+        }
+
+        /// <summary>
+        /// The same on a ground plan.
+        /// </summary>
+        public static Ghost Create(GameLogic game, Plan plan, Random random)
+        {
+            var steps = plan.Steps(Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length));
+            double longest = steps.Values.Max(s => s.Far);
+            var far = steps.Where(s => s.Value.Far >= longest * 0.6).Select(s => plan.Place(s.Key)).ToList();
+            return new Ghost(game, far[random.Next(far.Count)], random, plan);
         }
 
         /// <summary>
         /// A ghost that starts in this cell.
         /// </summary>
-        public static Ghost At(GameLogic game, (int x, int y) home, Random random) => new(game, home, random);
+        public static Ghost At(GameLogic game, (int x, int y) home, Random random) => new(game, Middle(home), random);
 
         /// <summary>
         /// Back to where it started, unaware of the player (after it caught them).
         /// </summary>
         public void Reset()
         {
-            (X, Z) = (home.x + 0.5, home.y + 0.5);
+            (X, Z) = (home.X, home.Z);
             path.Clear();
             lastSeen = null;
             lookAround = 0;
@@ -100,15 +113,16 @@ namespace Labryothek.Core
         /// does not go through walls), it goes there to look. A ghost that is hunting does not care, nor one that searches
         /// where it lost the player: that is the time to get away.
         /// </summary>
-        /// <param name="lure">Something thrown to mislead it: that also works while it searches.</param>
         /// <returns>True if the ghost heard it.</returns>
-        public bool Hear(double x, double z, double reach, bool lure = false)
+        public bool Hear(double x, double z, double reach)
         {
-            if (Mood == GhostMood.Hunting || Mood == GhostMood.Searching && !lure)
+            if (Mood == GhostMood.Hunting || Mood == GhostMood.Searching)
                 return false;
 
-            var way = Way(Cell(X, Z), Cell(x, z));
-            if (way == null || way.Count > reach)
+            if (plan != null && (new Spot(x, z) - new Spot(X, Z)).Length > reach)
+                return false; // spares the search: there is a noise with every step
+            var way = Way(new(x, z), reach);
+            if (way == null || Length(way) > reach)
                 return false;
 
             Follow(way);
@@ -117,15 +131,25 @@ namespace Labryothek.Core
             return true;
         }
 
-        public (int x, int y) Home => home;
+        public (int x, int y) Home => Cell(home.X, home.Z);
+        public Spot HomeSpot => home;
 
         /// <summary>
         /// This cell has become a wall: if its way leads through there, it takes another one.
         /// </summary>
         public void WayClosed(Cell cell)
         {
-            if (path.Contains((cell.X, cell.Y)))
-                Follow(Way(Cell(X, Z), path[^1]) ?? new List<(int, int)>());
+            if (path.Contains(Middle((cell.X, cell.Y))))
+                Follow(Way(path[^1]));
+        }
+
+        /// <summary>
+        /// The same for a place on a ground plan.
+        /// </summary>
+        public void WayClosed(Spot at)
+        {
+            if (path.Any(p => (p - at).Length < 0.8))
+                Follow(Way(path[^1]));
         }
 
         /// <summary>
@@ -141,9 +165,12 @@ namespace Labryothek.Core
             bool hidden = game.PlayerHidden;
             if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
             {
-                if (lastSeen != playerCell || path.Count == 0)
-                    Follow(Way(Cell(X, Z), playerCell) ?? new List<(int, int)>());
-                lastSeen = playerCell;
+                var player = plan != null ? new Spot(playerX, playerZ) : Middle(playerCell);
+                if (lastSeen is not { } last || (last - player).Length > (plan != null ? 0.4 : 0) || path.Count == 0)
+                {
+                    Follow(Way(player));
+                    lastSeen = player;
+                }
                 seenAt = (playerX, playerZ);
                 lookAround = 0;
                 SetMood(GhostMood.Hunting);
@@ -173,6 +200,8 @@ namespace Labryothek.Core
                 return false;
 
             // Along the line of sight, every cell between the two must let light through
+            if (plan != null)
+                return plan.Clear(new(X, Z), new(x, z), low: sneaking);
             var from = Cell(X, Z);
             var to = Cell(x, z);
             return GameLogic.ClearLine(game, cells, (X, Y + EyeHeight, Z), (x, FloorAt(x, z) + EyeHeight, z),
@@ -209,7 +238,7 @@ namespace Labryothek.Core
                     lookAround = 0;
                     SetMood(GhostMood.Wandering);
                 }
-                Follow(Way(Cell(X, Z), RandomOpenCell()) ?? new List<(int, int)>());
+                Follow(Way(plan?.Place(random.Next(plan.Places)) ?? Middle(RandomOpenCell())));
                 if (path.Count == 0)
                     return;
             }
@@ -223,7 +252,7 @@ namespace Labryothek.Core
             double step = speed * dt;
             while (step > 0 && path.Count > 0)
             {
-                double tx = path[0].x + 0.5, tz = path[0].y + 0.5, dx = tx - X, dz = tz - Z;
+                double tx = path[0].X, tz = path[0].Z, dx = tx - X, dz = tz - Z;
                 double distance = Math.Sqrt(dx * dx + dz * dz);
                 if (distance > 1e-6)
                     TurnTowards(Math.Atan2(dx, -dz), dt);
@@ -249,11 +278,26 @@ namespace Labryothek.Core
             Facing = Math.IEEERemainder(Facing + Math.Clamp(turn, -most, most), 2 * Math.PI);
         }
 
-        private void Follow(List<(int x, int y)> way)
+        private void Follow(List<Spot>? way)
         {
             path.Clear();
-            path.AddRange(way);
+            path.AddRange(way ?? new());
         }
+
+        private static Spot Middle((int x, int y) cell) => new(cell.x + 0.5, cell.y + 0.5);
+
+        /// <summary>
+        /// The way from here, without where it is now; null if there is none.
+        /// </summary>
+        private List<Spot>? Way(Spot to, double most = double.MaxValue)
+        {
+            if (plan == null)
+                return Way(Cell(X, Z), Cell(to.X, to.Z))?.Select(Middle).ToList();
+            var way = plan.Way(new(X, Z), to, b => b.Color != null, most == double.MaxValue ? most : most * 1.2); // doors do not stop it
+            return way.Count == 0 ? null : way.Skip(1).ToList();
+        }
+
+        private double Length(List<Spot> way) => plan == null ? way.Count : way.Zip(way.Skip(1), (a, b) => (b - a).Length).Sum();
 
         private void SetMood(GhostMood mood)
         {

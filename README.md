@@ -13,8 +13,7 @@ Or take `Labryothek.exe` and just start it.
 | W A S D, mouse | walk, look around |
 | Shift / Ctrl | sprint / sneak |
 | Q / E | lean round a corner |
-| F | open doors, climb into wardrobes, hide under tables, light the torch, take a book |
-| Left mouse button | throw the book: the ghost goes to look where it hits |
+| F | open doors, climb into wardrobes, hide under tables, take keys, light the torch |
 | H | show the way to the next key or the goal |
 | Esc | pause and settings |
 
@@ -32,7 +31,8 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek/`: the game (Godot project)
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
-- `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`
+- `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py` (see its first lines)
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -41,23 +41,27 @@ The first start asks for language, brightness, graphics and the volumes, then of
   a plank ceiling on beams, wardrobes with louvred doors. Wood and stone are noise textures, so there are no picture files for them.
 - `Decor.cs`: flickering candles on shelves and in corners (they nearly go out beside the ghost), cobwebs (`cobweb.gdshader`) under the ceiling,
   across corridors and in shelves, and books that fall out of the shelves by themselves, more often when the ghost is near. The ghost does not hear them.
-- `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then only candles and a faint glow are left. In the dark the ghost sees the player
+- `Torch.cs`: the torch burns for two minutes, weaker and more restless for the last 30 seconds, then it is really dark: candles, moonlight and a faint glow are all that is left. In the dark the ghost sees the player
   from 4 cells instead of 7 (sneaking 2.5 instead of 4.5). Lighters
-  (one per 40 cells, they twinkle: `glint.gdshader`) lie on the floor; F picks one up and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
+  (one per 40 cells, they twinkle: `glint.gdshader`) lie in gaps between the books; F takes one and lights the torch with it, the used one turns up elsewhere. Can be switched off in the settings,
   where the gamma slider with its test picture is, too (applied in `lens.gdshader`).
-- Books to throw (`Throwing.cs`, flight in `Decor.cs`): F takes a loose one out of a shelf or from the floor, the left mouse button throws it. The ghost hears it 14 cells away along the corridors,
-  even while it searches for you, but not while it sees you.
+- Keys (`Locks.cs`) lie in such gaps as well (`Plan.Nooks` in the ground plans, `MazeMesh.ChooseNooks` in cells) and twinkle in their colour; F takes them. Only where no bookcase is near one lies on the floor.
 - Shelves that move (`Shifting.cs`, rules in `ShiftingShelves.cs` of the core): in generated mazes one bookcase per 60 cells is not a wall but a block in a corridor. Every 35 to 70 seconds one of them
   moves to another corridor near you while nobody looks, never during a hunt: one way closes, another one opens. Everything stays within reach and no way leads round a door. Can be switched off in the settings.
-- Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, and on the outermost walls
-  tall windows the moon shines through (a real light with shadows, so the panes lie on the floor). The view outside (`window.gdshader`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
+- Doors are carved leaves with iron straps; the glass in their middle has the colour and the shape of the key (`Locks.cs`).
+- Fire (`fire.gdshaderinc`) is a cloud of heat that is looked through per pixel, so it has no edge: the torch, the torches on the walls and the fireplaces. The flame of the torch is dragged along and gets
+  darker when one moves fast; its rags shrink and char as they burn down (`rags.gdshader`).
+- Walls (`Walls.cs`): mostly bookcases, but also bare masonry with torches, ivy and cracks, tapestries, star charts, broken shelves, timber framing with old plaster, faded wallpaper, cabinets of curiosities,
+  niches with the slab of a grave, and on the outermost walls
+  tall windows with leaded panes or only iron bars, which the moon shines through (a real light with shadows, so their pattern lies on the floor; `moonbeam.gdshader` shows it in the hazy air). The view outside (`outside.gdshaderinc`) is worked out per pixel from the way one looks: lake, mountains, a ruin and firs that shift when one walks past. Beside stairs there is panelling with a handrail.
 - Couches with a side table stand on most raised places with a railing (`Couch.cs`), only to look at; paths and ghost go round them.
 - Halls: generated mazes have 1, 3 or 6 larger rooms (by size), twice as high as the corridors: a reading room with a table, a stone chamber with an altar
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
 - Towers (Play > Tower, `Tower.cs` in the core): 3 or 4 floors with stairs, wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
-  The stone chamber has portraits whose eyes follow you (`portrait.gdshader`, no pictures needed), a wheel of candles, chains and a cage.
-  F hides under a table like in a wardrobe: you crawl there on hands and knees and can look all the way round; crouching behind furniture keeps you out of the ghost's sight.
+  The stone chamber has an altar, a wheel of candles, chains and a cage.
+  Paintings: four portraits whose eyes follow you are painted by `portrait.gdshader`, twelve more come from `Pictures/gemaelde.png`: scenes rendered in Blender and turned into brush strokes. None hangs twice before all of them were there.
+  F hides under a table like in a wardrobe: you crawl there on hands and knees between two of its legs, the cloth gives way, and can look all the way round; you come out where you look; crouching behind furniture keeps you out of the ghost's sight.
 - The hunting ghost is a little faster than a running player, so on a straight way it wins. Break its sight round two or three corners: it goes to where it lost you, looks around there and hears nothing meanwhile.
 - Hunting from afar the ghost comes on all fours, close by it gets up; its face follows you.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
@@ -66,7 +70,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - The player is a hooded keeper of the library with a mended porcelain mask and a great book on the back (`PlayerFigure.cs`). It stands in the main
   menu, breathes, shifts its weight and looks around, first with the head, then with the body (`PlayerIdle.cs`); looking down you see its body and legs, which walk, run, sneak and lean along; a foot stays where it came down until its next step (`PlayerLegs.cs`). Model and moves are sculpted in code:
   `node Sculpting/build.mjs` writes the player, the torch and the ghost into `Labryothek/Figures/` and a page to look at the figures,
-  `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`.
+  `Sculpting/Spielfigur.html`. Ghost: `ghost.mjs`, `ghostmoves.mjs`. `Sculpting/refine.py` (Blender) then gives them real feathers, hair strand by strand and folds in the cloth.
+- Every room of a ground plan has a theme (`PlanRooms.cs` in the core): reading room, room with a fireplace, archive, winter garden, study, hall of statues. The furniture comes from
+  `Figures/einrichtung.glb` (`Sculpting/furniture.py`, Blender) and wears the surfaces of the walls (`Furnishings.cs`). It never closes a way; the ghost looks over most pieces, unless the player crouches behind them.
 - The mood (`Mood.cs`): cold mist creeps over the floor (`mist.gdshader`, off with the fog), dust hangs in the air and glitters in torch light and moonlight (`dust.gdshader`),
   a weak fire burns redder, halls echo and a wardrobe muffles everything. Close to the ghost it gets cold: the colours leave, and when it has seen you ink runs in from the edges and beats with your heart.
 - The torch has weight: it swings with the steps, comes after when the view turns, and gives way to walls in good time.
@@ -104,6 +110,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
+  (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
   prints the frame rate and exits with 1 if it did not arrive. `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower;
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew;

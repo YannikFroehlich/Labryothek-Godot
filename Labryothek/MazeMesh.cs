@@ -26,6 +26,7 @@ public partial class MazeMesh
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("b08a3c"), Metallic = 0.9f, Roughness = 0.35f };
 
     private readonly Dictionary<(int, int), Cell> cells;
+    private readonly (int x, int y)? only; // the one chunk of a model
     private readonly GameLogic game;
     private Furniture? hall; // the kind of hall the current cell belongs to
     private Random random = new(0);
@@ -38,6 +39,31 @@ public partial class MazeMesh
     private const float BookShadowRange = 2.5f;    // cells; farther away the shadows of single books cannot be told apart
 
     public Decor Decor { get; }
+
+    /// <summary>
+    /// A gap in a bookcase for a key or a lighter: where that lies on the board, which way it looks, and where one stands before it.
+    /// </summary>
+    public sealed record Nook(Vector3 Place, Basis Turn, Vector3 Front);
+
+    public List<Nook> Nooks { get; } = new();
+    private readonly HashSet<(int x, int y, int dx, int dz)> nookWalls = new(); // seen from these cells
+
+    /// <summary>
+    /// Which walls get one: beside every key, and now and then along the corridors.
+    /// </summary>
+    /// <param name="always">A cell that needs one, too.</param>
+    private void ChooseNooks((int x, int y)? always)
+    {
+        foreach (var cell in game.Map.Where(c => c.Type is CellType.Key or CellType.Path && c.Stairs == null && !game.HidingSpots.ContainsKey((c.X, c.Y)) && !game.Furniture.ContainsKey((c.X, c.Y))
+                                                 && !(game.HallCells.TryGetValue((c.X, c.Y), out var kind) && kind == Furniture.Altar)))
+        {
+            var chance = new Random(cell.X * 92821 + cell.Y * 68917);
+            bool wanted = cell.Type == CellType.Key || (cell.X, cell.Y) == always;
+            var sides = Directions.Where(d => !OpenAt(cell.X + d.dx, cell.Y + d.dz, cell.Level)).ToList();
+            if (sides.Count > 0 && (wanted || chance.Next(100) < 20))
+                nookWalls.Add((cell.X, cell.Y, sides[^1].dx, sides[^1].dz));
+        }
+    }
 
     /// <summary>
     /// The floor space of each wardrobe, by its cell: (x, z) as a Rect2.
@@ -74,12 +100,27 @@ public partial class MazeMesh
     public static (int x, int y) ChunkOf((int x, int y) cell) => (cell.x / ChunkSize, cell.y / ChunkSize);
 
     /// <param name="only">For the level builder: just this chunk, as a model with low walls and no ceiling.</param>
-    public MazeMesh(GameLogic game, Dictionary<(int, int), Cell> cells, Node3D parent, (int x, int y)? only = null)
+    /// <param name="lighter">A cell with a place for a lighter.</param>
+    public MazeMesh(GameLogic game, Dictionary<(int, int), Cell> cells, Node3D parent, (int x, int y)? only = null, (int x, int y)? lighter = null)
     {
-        (this.game, this.cells, level, model, farthest) = (game, cells, parent, only != null, game.Map.Max(c => c.X));
+        (this.game, this.cells, level, model, this.only, farthest) = (game, cells, parent, only != null, only, game.Map.Max(c => c.X));
         if (model)
             storey = ModelStorey;
         Decor = new Decor { FromAfar = model, Ground = (x, z) => cells.TryGetValue(((int)x, (int)z), out var cell) ? (float)cell.FloorAt(x, z) : 0 };
+        if (!model)
+            ChooseNooks(lighter);
+        if (model)
+            foreach (int _ in Build()) { }
+    }
+
+    /// <summary>
+    /// Builds it, a few milliseconds at a time.
+    /// </summary>
+    public IEnumerable<int> Build() => plan != null ? BuildPlan(plan) : BuildCells();
+
+    private IEnumerable<int> BuildCells()
+    {
+        var parent = level;
         foreach (var chunk in cells.Values.Where(c => only is { } wanted ? ChunkOf((c.X, c.Y)) == wanted : c.Type != CellType.Wall).GroupBy(c => (c.X / ChunkSize, c.Y / ChunkSize)))
         {
             random = new Random(chunk.Key.Item1 * 7919 + chunk.Key.Item2); // the same map always looks the same
@@ -122,7 +163,11 @@ public partial class MazeMesh
                     Furnish(new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f), piece, parent, (game.TopOf(cell) - cell.Level) * Height,
                         large: Enumerable.Range(0, 25).All(i => game.HallCells.ContainsKey((cell.X - 2 + i % 5, cell.Y - 2 + i / 5)) && cells[(cell.X - 2 + i % 5, cell.Y - 2 + i / 5)].Level == cell.Level));
                 if (game.HidingSpots.ContainsKey((cell.X, cell.Y)))
-                    Wardrobe(cell, parent);
+                {
+                    var (sideX, sideZ) = game.HidingSpots[(cell.X, cell.Y)];
+                    var outwards = new Vector3(-sideX, 0, -sideZ);
+                    Wardrobe((cell.X, cell.Y), new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f) - outwards * (0.45f + SetIn), outwards, parent);
+                }
                 else if (!model && cell.Stairs == null)
                     Corners(cell);
             }
@@ -137,6 +182,7 @@ public partial class MazeMesh
                 shelves.Add((area, lying.Build()));
                 parent.AddChild(shelves[^1].books);
             }
+            yield return 0;
         }
 
         if (model)
@@ -145,13 +191,18 @@ public partial class MazeMesh
                 parent.AddChild(Decor);
             else
                 Decor.Free();
-            return;
+            yield break;
         }
+        AddOccluder(parent);
+        parent.AddChild(Decor);
+    }
+
+    private void AddOccluder(Node3D parent)
+    {
         var occluder = new ArrayOccluder3D();
         occluder.SetArrays(hiding.ToArray(), Enumerable.Range(0, hiding.Count / 4)
             .SelectMany(i => new[] { 0, 1, 2, 0, 2, 3 }.Select(corner => i * 4 + corner)).ToArray());
         parent.AddChild(new OccluderInstance3D { Occluder = occluder });
-        parent.AddChild(Decor);
     }
 
     /// <summary>
@@ -301,7 +352,8 @@ public partial class MazeMesh
         }
         bool niche = low && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) && side == (dx, dz);
         bool plain = cell.Stairs != null || cell.Type == CellType.Door; // no shelf to look past the door, none that a step would cut
-        if (!niche && !plain && Special(cell, (wallX, wallY), at, left, end, shade, level))
+        bool nook = low && nookWalls.Contains((cell.X, cell.Y, dx, dz)) && !niche && !plain;
+        if (!nook && !niche && !plain && Special(cell, (wallX, wallY), at, left, end, shade, level))
             return;
         if (!niche)
             carpenter.Box(Wood, at, new(left, 0, -0.06f), new(end, Plinth, 0.015f), 0, shade * 0.9f);
@@ -310,6 +362,8 @@ public partial class MazeMesh
 
         if (niche) // room for the wardrobe instead of books
             carpenter.Box(Wood, at, new(left, 0, -Depth), new(end, Top + 0.05f, -Depth + 0.02f), 1, shade * 0.6f, 0.001f);
+        else if (nook)
+            Bookcase(at, left, end, shade, -1, nook: true);
         else if (plain || random.Next(100) < PanelPercent)
         {
             Panelling(at, left, end, shade);
@@ -376,7 +430,7 @@ public partial class MazeMesh
             foreach (var (low, up) in hole is { } gap && row >= gap.From && row < gap.To ? new[] { (left, gap.Left), (gap.Right, right) } : new[] { (left, right) })
             {
                 carpenter.Box(Stone, at, new(low, row * high, -0.1f), new(up, (row + 1) * high, -0.03f), 0, 0.3f, 0); // mortar
-                for (float x = row % 2 * -0.25f; x < 1; x += 0.5f)
+                for (float x = Mathf.Floor(left * 2) / 2 - row % 2 * 0.25f; x < right; x += 0.5f)
                 {
                     float from = Math.Max(x, low), to = Math.Min(x + 0.5f, up);
                     if (to - from > 0.03f)
@@ -386,11 +440,18 @@ public partial class MazeMesh
     }
 
     /// <summary>
-    /// A portrait in a heavy frame, seldom straight; the ones high up are larger.
+    /// A painting in a heavy frame, seldom straight; the ones high up are larger. None comes twice before all of them were there.
     /// </summary>
     private void Painting(Transform3D at, float x, bool high)
     {
-        float tall = high ? Between(0.8f, 1.05f) : Between(0.5f, 0.66f), w = tall * 0.375f, h = tall / 2, rim = 0.045f;
+        const int upright = 12; // four portraits the shader paints, then the eight upright ones of gemaelde.png and its four lying ones
+        order ??= Enumerable.Range(0, upright + 4).OrderBy(_ => random.Next()).ToArray();
+        int kind = order[painted++ % order.Length];
+        bool lies = kind >= upright;
+        float tall = (high ? Between(0.8f, 1.05f) : Between(0.5f, 0.66f)) * (lies ? 0.8f : 1), w = tall * (lies ? 0.667f : 0.375f), h = tall / 2, rim = 0.045f;
+        if (lies && !high && w > 0.24f)
+            (w, h) = (0.24f, 0.18f); // the pieces of a wall are not much wider
+        tall = 2 * h;
         var hung = at * new Transform3D(new Basis(Vector3.Back, Between(-0.07f, 0.07f)), new Vector3(x, high ? Between(0.85f, 1) : Between(1.05f, 1.15f), 0.012f));
         foreach (int side in new[] { -1, 1 })
         {
@@ -408,13 +469,23 @@ public partial class MazeMesh
             Mesh = new QuadMesh { Size = new Vector2(2 * w, tall), Material = Portrait }, Transform = hung.TranslatedLocal(new Vector3(0, 0, 0.012f)),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
-        canvas.SetInstanceShaderParameter("kind", (float)(painted++ % 4));
+        canvas.SetInstanceShaderParameter("kind", (float)kind);
         canvas.SetInstanceShaderParameter("own", random.NextSingle());
         level.AddChild(canvas);
     }
 
-    private static readonly ShaderMaterial Portrait = new() { Shader = GD.Load<Shader>("res://portrait.gdshader") };
+    private static readonly ShaderMaterial Portrait = PaintingsLook();
     private int painted;
+    private int[]? order;
+
+    private static ShaderMaterial PaintingsLook()
+    {
+        var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://portrait.gdshader") };
+        var sheet = Sounds.Picture("gemaelde");
+        sheet.GenerateMipmaps();
+        look.SetShaderParameter("sheet", ImageTexture.CreateFromImage(sheet));
+        return look;
+    }
     private readonly Node3D level;
 
     private void Post(Transform3D at)
@@ -454,8 +525,9 @@ public partial class MazeMesh
         return block;
     }
 
-    private void Bookcase(Transform3D at, float left, float right, float shade, int candleShelf)
+    private void Bookcase(Transform3D at, float left, float right, float shade, int candleShelf, bool nook = false)
     {
+        int nookShelf = nook ? random.Next(1, 3) : -1; // at the height of the chest or a little lower
         Case(at, left, right, shade);
         for (int i = 0; i <= Shelves; i++)
         {
@@ -471,6 +543,13 @@ public partial class MazeMesh
                     Decor.Candles(new[] { (0.05f, -0.07f), (0.11f, -0.11f), (0.13f, -0.05f) }.Take(random.Next(1, 4))
                         .Select(p => (at * new Vector3(gap + p.Item1, y, p.Item2), Between(0.06f, 0.19f))).ToList(), at * new Vector3(gap + 0.09f, y + 0.2f, 0.1f));
                     from = gap + 0.18f;
+                }
+                if (i == nookShelf)
+                {
+                    float wide = Math.Min(0.36f, to - from), gap = Between(from, to - wide);
+                    FillShelf(at, from, gap, y);
+                    from = gap + wide;
+                    Nooks.Add(new(at * new Vector3(gap + wide / 2, y, -0.075f), at.Basis, at * new Vector3((left + right) / 2, 0, 0.42f)));
                 }
                 FillShelf(at, from, to, y);
                 if (!moves && random.Next(100) < ShelfWebPercent)
@@ -680,15 +759,7 @@ public partial class MazeMesh
                 Table(at);
                 if (model)
                     break;
-                // Above it hangs an iron ring with candles
-                float ring = large ? 0.8f : 0.3f, hangs = large ? 2.1f : 1.75f;
-                int candles = large ? 14 : 6;
-                Put(new TorusMesh { InnerRadius = ring - 0.012f, OuterRadius = ring + 0.012f, Rings = 48, RingSegments = 8, Material = Iron }, Vector3.Up * hangs);
-                foreach (float turn in new[] { 0, Mathf.Pi / 2 })
-                    Put(new BoxMesh { Size = new Vector3(2 * ring, 0.012f, 0.016f), Material = Iron }, Vector3.Up * hangs).Rotation = new Vector3(0, turn, 0);
-                Put(new CylinderMesh { TopRadius = 0.006f, BottomRadius = 0.006f, Height = roof - hangs, RadialSegments = 6, Material = Iron }, Vector3.Up * (roof + hangs) / 2);
-                Decor.Candles(Enumerable.Range(0, candles).Where(_ => random.Next(6) > 0).Select(i => Mathf.Tau * i / candles + 0.4f)
-                    .Select(a => (middle + new Vector3(ring * Mathf.Cos(a), hangs + 0.012f, ring * Mathf.Sin(a)), Between(0.05f, 0.11f))).ToList(), middle + Vector3.Up * (hangs + 0.2f), large ? 4.2f : 2.4f);
+                Ring(middle, large ? 0.8f : 0.3f, large ? 2.1f : 1.75f, roof, parent);
                 break;
 
             case Furniture.Altar:
@@ -848,15 +919,13 @@ public partial class MazeMesh
     /// A wardrobe on one side of its cell, half set into the wall, so there is room to walk past. The louvres are real slats: from
     /// the inside you look out between them.
     /// </summary>
-    private void Wardrobe(Cell cell, Node3D parent)
+    /// <param name="key">Its name in <see cref="Wardrobes"/>.</param>
+    /// <param name="back">The middle of its back, on the floor.</param>
+    private void Wardrobe((int, int) key, Vector3 back, Vector3 outwards, Node3D parent)
     {
-        var (sideX, sideZ) = game.HidingSpots[(cell.X, cell.Y)];
-        var (dx, dz) = (-sideX, -sideZ);
-        var outwards = new Vector3(dx, 0, dz);
         var right = Vector3.Up.Cross(outwards);
-        var middle = new Vector3(cell.X + 0.5f, Base(cell), cell.Y + 0.5f);
         // Local: x across, z from the back (0) to the doors
-        var at = new Transform3D(new Basis(right, Vector3.Up * (model ? 0.5f : 1), outwards), middle - outwards * (0.45f + SetIn));
+        var at = new Transform3D(new Basis(right, Vector3.Up * (model ? 0.5f : 1), outwards), back);
         const float w = WardrobeWidth / 2, d = WardrobeDepth, h = WardrobeHeight, t = 0.025f;
         const float shade = 0.75f;
 
@@ -904,7 +973,7 @@ public partial class MazeMesh
 
         Vector3 one = at * new Vector3(-w, 0, 0), other = at * new Vector3(w, 0, d);
         var area = new Rect2(one.X, one.Z, 0, 0).Expand(new Vector2(other.X, other.Z));
-        Wardrobes[(cell.X, cell.Y)] = (area, at * new Vector3(0, 0, d * 0.4f), at * new Vector3(0, 0, d + 0.33f), Mathf.Atan2(dx, -dz),
+        Wardrobes[key] = (area, at * new Vector3(0, 0, d * 0.4f), at * new Vector3(0, 0, d + 0.33f), Mathf.Atan2(outwards.X, -outwards.Z),
             new WardrobeDoors { Left = leaves[0], Right = leaves[1] });
     }
 
