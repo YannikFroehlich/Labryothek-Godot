@@ -1,4 +1,5 @@
 using Godot;
+using MapCode = Labryothek.Core.MapCode;
 
 namespace Labryothek;
 
@@ -43,6 +44,26 @@ public partial class Menu : Control
         get => options.Text("maps", "own") is { } name && Path.Combine(Editor.Folder, name) is var file && File.Exists(file) ? file : null;
         private set => options.SetText("maps", "own", Path.GetFileName(value));
     }
+
+    /// <summary>
+    /// The code of the generated maze that is there now.
+    /// </summary>
+    public MapCode? Code { get; set; }
+
+    /// <summary>
+    /// The one maze that was asked for, the daily one or by code; null = any.
+    /// </summary>
+    public MapCode? Fixed => options["own"] switch
+    {
+        3 => MapCode.Daily(DateOnly.FromDateTime(DateTime.Now), (int)options["difficulty"]),
+        4 => MapCode.Read(options.Text("maps", "code") ?? "", out _),
+        _ => null
+    };
+
+    /// <summary>
+    /// The name the best time of <see cref="Fixed"/> is kept under.
+    /// </summary>
+    public string FixedRecord(int difficulty) => options["own"] == 3 ? $"daily{DateTime.Now:yyyyMMdd}-{difficulty}" : $"code:{Fixed}";
 
     public Page Current { get; private set; }
 
@@ -117,7 +138,9 @@ public partial class Menu : Control
                 Text("Paused", 64, Wheat);
                 Gap(30);
                 Button("Continue", () => Continue?.Invoke());
-                Button(Testing || Learning ? "Start again" : "New maze", () => Start?.Invoke());
+                Button(Testing || Learning || Fixed != null ? "Start again" : "New maze", () => Start?.Invoke());
+                if (!Testing && !Learning)
+                    CopyCode();
                 Button("Settings", () => Open(Page.Settings));
                 Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
                 break;
@@ -127,6 +150,21 @@ public partial class Menu : Control
         }
         if (page != Page.NewGame)
             column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
+    }
+
+    /// <summary>
+    /// For somebody else to play the same maze.
+    /// </summary>
+    private void CopyCode()
+    {
+        if (Code is not { } code)
+            return;
+        Button copy = null!;
+        copy = Button("Copy map code", () =>
+        {
+            DisplayServer.ClipboardSet(code.ToString());
+            copy.Text = "Copied";
+        });
     }
 
     /// <summary>
@@ -178,14 +216,18 @@ public partial class Menu : Control
             : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "9a5a00" : "5b4326");
         Gap(14);
         var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        facts.AddThemeConstantOverride("separation", 60);
+        facts.AddThemeConstantOverride("separation", 44);
         lines.AddChild(facts);
-        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }) })
+        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Map code", Testing ? "" : $"{Code}"), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }) })
         {
+            if (value == "")
+                continue;
             var fact = new VBoxContainer();
             facts.AddChild(fact);
             Ink(fact, name, 20, "8a6a3c");
-            Ink(fact, value, 28, "2a1a10");
+            var says = Ink(fact, value, 28, "2a1a10");
+            if (name == "Map code")
+                says.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         }
         into = column;
         Gap(12);
@@ -194,7 +236,9 @@ public partial class Menu : Control
         column.AddChild(buttons);
         into = buttons;
         if (!Testing && options["own"] != 1)
-            Button("Next maze", () => Start?.Invoke());
+            Button(Fixed != null ? "Same maze again" : "Next maze", () => Start?.Invoke());
+        if (!Testing)
+            CopyCode();
         if (Testing || canRepeat)
             Button("Same maze again", () => Again?.Invoke());
         Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
@@ -220,8 +264,8 @@ public partial class Menu : Control
     private void NewGame()
     {
         Text("New game", 64, Wheat);
-        bool custom = options["own"] == 1, tower = options["own"] == 2;
-        var kinds = Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower" }, () => Open(Page.NewGame));
+        bool custom = options["own"] == 1, tower = options["own"] == 2, daily = options["own"] == 3, coded = options["own"] == 4;
+        var kinds = Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower", "Daily", "By code" }, () => Open(Page.NewGame));
         if (!WithBuilder)
             kinds.GetChildren().OfType<Button>().First(b => b.Text == "Custom").Visible = false;
         Gap(6);
@@ -289,11 +333,11 @@ public partial class Menu : Control
             return card;
         }
 
-        for (int i = 0; i < Levels.Length && !custom; i++)
+        for (int i = 0; i < Levels.Length && !custom && !coded; i++)
         {
             int difficulty = i;
             var (size, keys) = (Main.PlanSizes[i], tower ? Main.Towers[i].keys : Main.Difficulties[i].keys);
-            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, Example(i, tower), Main.PlanRecord(i, tower), options["difficulty"] == i).Pressed += () =>
+            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, daily ? null : Example(i, tower), daily ? FixedRecord(i) : Main.PlanRecord(i, tower), options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
                 Describe();
@@ -339,6 +383,15 @@ public partial class Menu : Control
             }
         }
         listed = Listing();
+        if (daily)
+            Text("Everybody gets the same mazes today, and new ones tomorrow", 22, Frame);
+        if (coded)
+            EnterCode(cards, records, ready =>
+            {
+                if (start != null)
+                    start.Disabled = !ready;
+                Describe();
+            });
 
         into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake" }, () => Describe());
         if (custom)
@@ -350,10 +403,62 @@ public partial class Menu : Control
         foreach (string state in new[] { "normal", "hover" })
             start.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button")); // the one that matters
         Describe();
-        start.Disabled = custom && OwnFile == null;
+        start.Disabled = custom && OwnFile == null || coded && Fixed == null;
         var back = Button("Back", Back);
         (start.Disabled ? back : start).GrabFocus();
     }
+
+    /// <summary>
+    /// A field for the code of a maze, and what it stands for.
+    /// </summary>
+    /// <param name="changed">Is there a maze now?</param>
+    private void EnterCode(Container cards, List<(Label label, string maze)> records, Action<bool> changed)
+    {
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(700, CardHeight), Alignment = BoxContainer.AlignmentMode.Center };
+        box.AddThemeConstantOverride("separation", 14);
+        cards.AddChild(box);
+        into = box;
+        Text("Type or paste the code of a maze", 26, Frame);
+        var line = new HBoxContainer();
+        line.AddThemeConstantOverride("separation", 16);
+        box.AddChild(line);
+        var field = new LineEdit { Name = "code", MaxLength = 20, PlaceholderText = "XXXX-XXXX", Text = options.Text("maps", "code") ?? "", CustomMinimumSize = new Vector2(330, 62), ContextMenuEnabled = false, AutoTranslateMode = AutoTranslateModeEnum.Disabled };
+        field.AddThemeFontSizeOverride("font_size", 40);
+        line.AddChild(field);
+        into = line;
+        var paste = Button("Paste", () =>
+        {
+            field.Text = DisplayServer.ClipboardGet().Trim();
+            field.EmitSignal(LineEdit.SignalName.TextChanged, field.Text);
+        });
+        paste.CustomMinimumSize = new Vector2(180, 62);
+        into = box;
+        var what = Text("", 34, Wheat);
+        var best = Text("", 26, Gold);
+        void Read(string text)
+        {
+            var code = MapCode.Read(text, out string problem);
+            options.SetText("maps", "code", code?.ToString());
+            if (code is { } found)
+                options["difficulty"] = found.Difficulty;
+            what.Text = code is { } maze ? NameOf(maze) : text.Trim() == "" ? "" : problem;
+            records.RemoveAll(r => r.label == best);
+            best.Text = "";
+            if (code != null)
+                records.Add((best, FixedRecord(0)));
+            changed(code != null);
+        }
+        field.TextChanged += Read;
+        field.TextSubmitted += _ =>
+        {
+            if (Fixed != null)
+                Start?.Invoke();
+        };
+        Read(field.Text);
+        into = column;
+    }
+
+    private static string NameOf(MapCode code) => $"{Levels[code.Difficulty]} {(code.Tower ? "tower" : "maze")}";
 
     private static readonly Dictionary<(int, bool), Texture2D> examples = new();
 
@@ -409,7 +514,7 @@ public partial class Menu : Control
     public void OpenVictory(string? map, double seconds, double? before, int caught)
     {
         (wonIn, bestBefore, canRepeat, wonCaught) = (seconds, before, map != null, caught);
-        wonMaze = Testing ? "Your maze" : map != null ? Languages.Say("Own maze {0}", map) : $"{Levels[(int)options["difficulty"]]} {(options["own"] == 2 ? "tower" : "maze")}";
+        wonMaze = Testing ? "Your maze" : map != null ? Languages.Say("Own maze {0}", map) : options["own"] == 3 ? "Daily maze" : Code is { } code ? NameOf(code) : "";
         Open(Page.Victory);
     }
 

@@ -59,6 +59,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
   and a wrecked one with a heap of books. One piece stands in the middle and the rest stays free; only a hall 7 cells long has two. Every open area of at least 3 x 3 cells is a hall (`Halls.cs` in the core); in the level builder you choose what stands in it, or nothing.
 - Towers (Play > Tower, `PlanTower.cs` in the core): 3 or 4 floors, each a ground plan of free shapes in a style of its own, joined by wide stairs (`PlanStairs.cs`). The golden book lies at the top. The floors lie beside each other,
   each one level higher, never one above the other: a tower is a flat plan whose places have a height (`Plan.FloorAt`); the stairs fill the gaps between the floors (`Flight`). The map darkens the other levels.
+- Daily mazes (Play > Daily): the same three for everybody on the same day, each with a best time of its own.
+- Map codes (`MapCode.cs` in the core): every generated maze has a code of eight letters (victory screen, or "Copy map code" in the pause menu). Play > By code makes the same maze again. A change to the generators that gives other mazes for the same seed
+  must count up `MapCode.Version`; `MapCodeTests` notices it.
 - Towers of cells (`Tower.cs` in the core), only in the level builder and its checks by now: wound around an open reading hall. Every upper floor has a gallery with a railing above it, and no two floors of a tower are built alike:
   one has a room with a loft, one a raised room with stairs on both sides, one a large hall, one only winding corridors. The golden book lies in the highest raised place. The floors lie beside each other, each one level higher, never one above the other: a tower is a flat map whose cells have a height (`Cell.Level`, `Cell.FloorAt`). The map darkens the other levels.
   The stone chamber has an altar, a wheel of candles, chains and a cage.

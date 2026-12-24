@@ -321,6 +321,70 @@ public partial class Main
     }
 
     /// <summary>
+    /// The daily maze and mazes by code, from the menu to the best time. With "--only=codes --plan=any".
+    /// </summary>
+    private async Task CheckCodes()
+    {
+        string Look() => $"{plan!.Wide} {plan.Rooms.Count} {plan.Corridors.Count} {plan.Things.Sum(t => t.At.X + 3 * t.At.Z):0.000} {plan.Start} {plan.Goal}";
+        async Task WinPlan()
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+            played = 61;
+            wonTime = 0;
+            await Wait(WinSeconds + 2.2f);
+            Expect(menu.Current == Menu.Page.Victory, "victory");
+        }
+        (options["own"], options["difficulty"]) = (0, 0);
+        NewMaze();
+        ShowBackdrop();
+        await Click("Play");
+        await Click("Daily");
+        await Click("Medium");
+        await Wait(0.3f);
+        await Shot("daily");
+        await Click("Start game");
+        Expect(code == MapCode.Daily(DateOnly.FromDateTime(DateTime.Now), 1) && !tower, "the maze of today");
+        string daily = Look(), shared = code.ToString()!;
+        await WinPlan();
+        await Shot("daily_victory");
+        Expect(options.Best($"daily{DateTime.Now:yyyyMMdd}-1") is > 0 && options.Best("plan1") == null, "a best time of its own");
+        await Click("Same maze again");
+        Expect(Look() == daily, "the same maze again");
+        await Press(Key.Escape);
+        await Wait(0.2f);
+        await Shot("daily_pause");
+        await Click("Main menu");
+
+        await Click("Play");
+        await Click("By code");
+        var field = menu.FindChildren("code", "LineEdit", true, false).Cast<LineEdit>().First();
+        void Type(string text)
+        {
+            field.Text = text;
+            field.EmitSignal(LineEdit.SignalName.TextChanged, text);
+        }
+        Type("no code");
+        await Wait(0.2f);
+        await Shot("code_wrong");
+        options["difficulty"] = 0;
+        Type(shared.ToLowerInvariant());
+        await Wait(0.2f);
+        await Shot("code_right");
+        await Click("Start game");
+        Expect(Look() == daily && options["difficulty"] == 1, "somebody else's maze by its code");
+        await WinPlan();
+        Expect(options.Best($"code:{shared}") is > 0, "a best time for the code");
+        await Click("Main menu");
+        var high = new MapCode(true, 0, 77);
+        await Click("Play");
+        field = menu.FindChildren("code", "LineEdit", true, false).Cast<LineEdit>().First();
+        Type(high.ToString());
+        await Click("Start game");
+        Expect(tower && plan!.Storeys.Count == Towers[0].floors, "a tower by its code");
+        options["own"] = 0;
+    }
+
+    /// <summary>
     /// What each part of the graphics costs: the time the graphics card needs for a picture of the same four places, with one part changed
     /// at a time. With "--only=cost --plan=any". A graphics card with little to do slows down, so small
     /// differences say nothing; "ultra" is measured several times to show how much it varies. Not in 3840 x 2160: there ultra (with
@@ -746,7 +810,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading };
 
     /// <summary>
     /// The largest maze is made while something moves on the screen; with "--plan=warren".
@@ -964,13 +1028,16 @@ public partial class Main
             static ScrollContainer? GetScroll(Node? part) => part == null ? null : part as ScrollContainer ?? GetScroll(part.GetParent());
             menu.Open(Menu.Page.Main);
             await Look("main", menu, 720);
-            for (int own = 0; own < 3; own++)
-            {
-                options["own"] = own;
-                menu.Open(Menu.Page.NewGame);
-                await Look($"new{own}", menu, 1080);
-            }
-            options["own"] = 0;
+            for (int own = 0; own < 5; own++)
+                for (int who = 0; who < 3; who++)
+                {
+                    (options["own"], options["ghost"]) = (own, who);
+                    options.SetText("maps", "code", own == 4 && who > 0 ? new MapCode(who == 2, 2, 5).ToString() : null);
+                    menu.Open(Menu.Page.NewGame);
+                    await Look($"new{own}{who}", menu, 1080);
+                }
+            (options["own"], options["ghost"]) = (0, 1);
+            options.SetText("maps", "code", null);
             options["fsr"] = 1;
             menu.Open(Menu.Page.Settings);
             for (int tab = 0; tab < 6; tab++)

@@ -125,7 +125,10 @@ public partial class Main : Node3D
     private Editor editor = null!;
     private bool InMenu => menu.Visible || editor.Visible;
     private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
-    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? (plan != null ? PlanRecord((int)options["difficulty"], tower) : $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}");
+    private string RecordName => fixedRecord ?? (mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? (plan != null ? PlanRecord((int)options["difficulty"], tower) : $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}"));
+
+    private MapCode? code; // of a generated maze
+    private string? fixedRecord; // the best time of a daily maze or one by code
 
     /// <summary>
     /// The towers of cells had best times of their own.
@@ -241,6 +244,8 @@ public partial class Main : Node3D
         if (!Menu.WithBuilder && options["own"] == 1)
             options["own"] = 0;
         menu = new Menu(options);
+        if (options["own"] == 4 && menu.Fixed == null) // the code is of an older version
+            options["own"] = 0;
         menu.Start += () =>
         {
             if (backdrop && testMaze == null && !learning && made == Wanted)
@@ -511,8 +516,7 @@ public partial class Main : Node3D
     private IEnumerable<int> MakeMaze(string? map, List<Cell>? test, bool learn)
     {
         made = Wanted;
-        var random = checkFolder == null ? new Random() : new Random(int.Parse(Argument("seed") ?? "3")); // same seed, same maze
-        int difficulty = (int)options["difficulty"];
+
         testMaze = test;
         menu.Testing = test != null;
         menu.Learning = learning = learn;
@@ -521,7 +525,13 @@ public partial class Main : Node3D
         var chosen = learn ? Tutorial.Map() : test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
         if (chosen == null)
             mapFile = null;
-        tower = chosen == null && options["own"] == 2;
+        // A daily maze or one by code, or a new one; the checks always get the same
+        code = chosen != null ? null : menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random()) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3")));
+        fixedRecord = chosen == null && menu.Fixed != null ? menu.FixedRecord((int)options["difficulty"]) : null;
+        var random = code is { } known ? new Random(known.Seed) : new Random();
+        int difficulty = code?.Difficulty ?? (int)options["difficulty"];
+        tower = code?.Tower == true;
+        menu.Code = code;
         // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
         bool free = chosen == null && (checkFolder == null || Argument("plan") != null), high = tower;
         var thinking = System.Threading.Tasks.Task.Run(() =>

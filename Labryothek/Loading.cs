@@ -18,9 +18,9 @@ public partial class Main
     private Action? afterwards;
     private int looks, piecesDone;
     private readonly List<string> slowPieces = new(); // for the check
-    private (float, string?, float, float) made; // which options the current maze was made with
+    private (float, string?, float, float, MapCode?) made; // which options the current maze was made with
 
-    private (float, string?, float, float) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"]);
+    private (float, string?, float, float, MapCode?) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"], menu.Fixed);
 
     /// <summary>
     /// Nothing can be played yet.
