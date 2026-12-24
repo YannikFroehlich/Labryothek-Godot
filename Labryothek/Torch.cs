@@ -42,7 +42,7 @@ public partial class Main
         (eyes, relight, taken, bow, offer, flourish) = (0, -1, null, 0, 0, 0);
         lighters.Clear();
         lighterPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
-        int count = Math.Max(2, Mathf.RoundToInt(game.Map.Count(c => c.Type != CellType.Wall) / LighterCells));
+        int count = Math.Max(2, Mathf.RoundToInt((plan == null ? game.Map.Count(c => c.Type != CellType.Wall) : plan.Corridors.Count * 3) / LighterCells));
         for (int i = 0; i < count; i++)
         {
             var lighter = Lighter();
@@ -93,6 +93,11 @@ public partial class Main
     /// <param name="behindDoors">Also where the player cannot get yet.</param>
     private void Lay(Node3D lighter, bool behindDoors = false)
     {
+        if (plan != null)
+        {
+            LayInPlan(lighter);
+            return;
+        }
         var way = new Queue<(int x, int y)>(new[] { (game.Player.X, game.Player.Y) });
         var reached = new HashSet<(int x, int y)>(way);
         while (way.TryDequeue(out var at))

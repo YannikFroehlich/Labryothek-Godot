@@ -20,6 +20,30 @@ public partial class HintPath : MultiMeshInstance3D
         };
     }
 
+    /// <summary>
+    /// Along any line, on level floor.
+    /// </summary>
+    public void Lay(IReadOnlyList<Vector2> line)
+    {
+        var arrows = new List<(Vector2 at, Vector2 way, float far)>();
+        float gone = 0, next = 0.6f;
+        for (int i = 1; i < line.Count; i++)
+        {
+            Vector2 a = line[i - 1], b = line[i];
+            float length = a.DistanceTo(b);
+            for (; next < gone + length; next += 1f / ArrowsPerCell)
+                arrows.Add((a.Lerp(b, (next - gone) / length), b - a, next));
+            gone += length;
+        }
+        Multimesh.InstanceCount = arrows.Count;
+        for (int i = 0; i < arrows.Count; i++)
+        {
+            var (at, way, far) = arrows[i];
+            Multimesh.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, -Mathf.Atan2(way.X, -way.Y)), new Vector3(at.X, 0.02f, at.Y)));
+            Multimesh.SetInstanceCustomData(i, new Color(far, 0, 0));
+        }
+    }
+
     /// <param name="cell">Where the player stands.</param>
     /// <param name="way">The cells after the one the player stands on; null hides the path.</param>
     public void Lay(Cell cell, List<Cell>? way)

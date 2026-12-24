@@ -14,6 +14,11 @@ public partial class Main
 
     private void MoveByItself(float dt, double delta)
     {
+        if (plan != null)
+        {
+            WalkPlan(dt, delta);
+            return;
+        }
         shotAgo++;
         bool Passed(float moment) => time > moment && time - dt <= moment;
 

@@ -126,7 +126,7 @@ public partial class Main : Node3D
     private Editor editor = null!;
     private bool InMenu => menu.Visible || editor.Visible;
     private string? MapName => Path.GetFileNameWithoutExtension(mapFile);
-    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{(tower ? "tower" : "")}{options["difficulty"]:0}";
+    private string RecordName => mapFile != null && mapFile == menu.OwnFile ? Menu.FileRecord(mapFile) : MapName ?? $"{(tower ? "tower" : "plan")}{options["difficulty"]:0}";
 
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
@@ -334,7 +334,12 @@ public partial class Main : Node3D
     {
         NewMaze();
         backdrop = true;
-        int longest = 0;
+        if (plan != null)
+        {
+            var (from, view) = plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).Select(s => (s, LongestView(s))).MaxBy(v => v.Item2.Far);
+            (x, z, backdropYaw) = ((float)from.X, (float)from.Z, view.Yaw);
+        }
+        int longest = plan != null ? 99 : 0;
         foreach (var cell in game.Map.Where(game.IsPassable))
             foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
             {
@@ -476,10 +481,15 @@ public partial class Main : Node3D
         if (chosen == null)
             mapFile = null;
         tower = chosen == null && options["own"] == 2;
+        // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
+        plan = chosen == null && !tower && (checkFolder == null || Argument("plan") != null) ? GeneratePlan(difficulty, random) : null;
+        planWay.Clear();
+        if (plan != null)
+            chosen = CellsOf(plan);
         game = new GameLogic(chosen ?? Generate(difficulty, tower, random), furnished: true) { UnlockByHand = true };
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = game.Map.Any(c => c.Level > 0);
-        game.Ghost = options["ghost"] > 0 && !learn ? Ghost.Create(game, random) : null;
+        game.Ghost = options["ghost"] > 0 && !learn && plan == null ? Ghost.Create(game, random) : null;
         backdrop = sneaking = sprinting = false;
         (played, caught) = (0, 0);
         caughtScreen.Stop();
@@ -487,7 +497,9 @@ public partial class Main : Node3D
         level.QueueFree();
         level = new Node3D();
         AddChild(level);
+        var building = System.Diagnostics.Stopwatch.StartNew();
         maze = BuildMaze(generated: chosen == null);
+        buildTime = building.ElapsedMilliseconds;
         maze.Decor.Struck += at =>
         {
             if (caughtTime < 0)
@@ -525,7 +537,7 @@ public partial class Main : Node3D
             });
 
         var end = game.Map.First(c => c.Type == CellType.End);
-        goal = new Goal { Position = new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
+        goal = new Goal { Position = plan != null ? new Vector3((float)plan.Goal.X, 0, (float)plan.Goal.Z) : new Vector3(end.X + 0.5f, end.Level * Cell.LevelHeight, end.Y + 0.5f) };
         level.AddChild(goal);
         wonTime = -1;
 
@@ -548,6 +560,12 @@ public partial class Main : Node3D
     /// </summary>
     private void ShowHint(bool on)
     {
+        if (plan != null)
+        {
+            hintWay = on ? new() : null;
+            LayPlanHint(on);
+            return;
+        }
         hintWay = on ? game.GetPathToGoal() : null;
         var here = cells[(game.Player.X, game.Player.Y)];
         hint.Lay(here, hintWay);
@@ -569,6 +587,8 @@ public partial class Main : Node3D
         foreach (var wardrobe in maze.Wardrobes.Values)
             wardrobe.Doors.Open = false;
         yaw = game.StartFacing(cells[(game.Player.X, game.Player.Y)]) * Mathf.Pi / 2;
+        if (plan != null)
+            (x, z, yaw) = ((float)plan.Start.X, (float)plan.Start.Z, LongestView(plan.Start).Yaw);
     }
 
     public override void _ExitTree()
@@ -973,9 +993,14 @@ public partial class Main : Node3D
 
         // Each axis on its own, so the player slides along walls
         float oldX = x, oldZ = z;
-        if (Free(x + step.X, z)) x += step.X;
-        if (Free(x, z + step.Y)) z += step.Y;
-        bool blocked = x == oldX && z == oldZ;
+        if (plan != null)
+            Slide(step);
+        else
+        {
+            if (Free(x + step.X, z)) x += step.X;
+            if (Free(x, z + step.Y)) z += step.Y;
+        }
+        bool blocked = plan != null ? new Vector2(x - oldX, z - oldZ).Length() < 0.15f * step.Length() : x == oldX && z == oldZ;
         if (blocked && !wasBlocked)
         {
             effects.Play("bump");
@@ -1004,9 +1029,11 @@ public partial class Main : Node3D
         }
 
         var cell = (x: (int)x, y: (int)z);
-        if (cell == (game.Player.X, game.Player.Y))
+        bool goalReached = plan != null && new Vector2(x, z).DistanceTo(new((float)plan.Goal.X, (float)plan.Goal.Z)) < GoalNear;
+        if (cell == (game.Player.X, game.Player.Y) && !goalReached)
             return;
-        bool goalReached = game.MovePlayerTo(cell.x, cell.y); // picks up a key lying there
+        bool moved = game.MovePlayerTo(cell.x, cell.y); // picks up a key lying there
+        goalReached = plan != null ? goalReached : moved;
         if (hintWay != null)
             ShowHint(true); // the hint follows the player
         else if (cells[cell].Level != shownLevel)
@@ -1017,7 +1044,10 @@ public partial class Main : Node3D
         // The goal
         if (autopilot)
         {
-            FinishCheck(true);
+            if (plan != null)
+                FinishPlan(true);
+            else
+                FinishCheck(true);
             return;
         }
         wonTime = 0;
@@ -1052,7 +1082,7 @@ public partial class Main : Node3D
 
     /// <param name="over">Also over a railing, where the floor lies lower: for a head or a torch.</param>
     private bool Walkable(float atX, float atZ, bool over = false) =>
-        cells.TryGetValue(((int)atX, (int)atZ), out var cell) && (game.IsPassable(cell) || maze.Couches.TryGetValue((cell.X, cell.Y), out var couch) && !couch.HasPoint(new Vector2(atX, atZ)))
+        plan != null ? plan.Distance(atX, atZ) < 0 : cells.TryGetValue(((int)atX, (int)atZ), out var cell) && (game.IsPassable(cell) || maze.Couches.TryGetValue((cell.X, cell.Y), out var couch) && !couch.HasPoint(new Vector2(atX, atZ)))
         && (float)cell.FloorAt(atX, atZ) - FloorAt(x, z) is < StepHeight and var up && (up > -StepHeight || over && game.TopOf(cell) * Cell.LevelHeight > ground + EyeHeight)
         && !(maze.Wardrobes.TryGetValue(((int)atX, (int)atZ), out var wardrobe) && wardrobe.Area.HasPoint(new Vector2(atX, atZ)));
 
@@ -1258,7 +1288,7 @@ public partial class Main : Node3D
             (dip, crawl) = (0, 0);
     }
 
-    private bool Free(float atX, float atZ, float radius = PlayerRadius, bool over = false) =>
+    private bool Free(float atX, float atZ, float radius = PlayerRadius, bool over = false) => plan != null ? plan.Distance(atX, atZ) < -radius :
         Walkable(atX - radius, atZ - radius, over) && Walkable(atX + radius, atZ - radius, over)
         && Walkable(atX - radius, atZ + radius, over) && Walkable(atX + radius, atZ + radius, over);
 
@@ -1298,7 +1328,7 @@ public partial class Main : Node3D
 
     private bool InSight(float toX, float toZ) => InSight(new Vector3(toX, FloorAt(toX, toZ) + EyeHeight, toZ));
 
-    private bool InSight(Vector3 to) => GameLogic.ClearLine(game, cells, (Head.X, ground + EyeHeight, Head.Y), (to.X, to.Y, to.Z));
+    private bool InSight(Vector3 to) => plan != null ? plan.Clear(new(Head.X, Head.Y), new(to.X, to.Z)) : GameLogic.ClearLine(game, cells, (Head.X, ground + EyeHeight, Head.Y), (to.X, to.Y, to.Z));
 
     /// <summary>
     /// The ghost has the player: the view is torn round to it, it lunges into the face, then everything goes black and

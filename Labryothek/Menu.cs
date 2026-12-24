@@ -289,10 +289,8 @@ public partial class Menu : Control
         for (int i = 0; i < Levels.Length && !custom; i++)
         {
             int difficulty = i;
-            var (size, keys) = Main.Difficulties[i];
-            if (tower)
-                keys = Main.Towers[i].keys;
-            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys == 1 ? "1 key" : Languages.Say("{0} keys", keys), Example(i, tower), tower ? $"tower{i}" : $"{i}", options["difficulty"] == i).Pressed += () =>
+            var (size, keys) = (Main.PlanSizes[i], tower ? Main.Towers[i].keys : 0);
+            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, Example(i, tower), tower ? $"tower{i}" : $"plan{i}", options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
                 Describe();
@@ -363,7 +361,7 @@ public partial class Menu : Control
     {
         if (examples.TryGetValue((difficulty, tower), out var known))
             return known;
-        return examples[(difficulty, tower)] = Minimap.Picture(new Labryothek.Core.GameLogic(Main.Generate(difficulty, tower, new Random(difficulty + 5)), furnished: true));
+        return examples[(difficulty, tower)] = !tower ? Minimap.Picture(Main.GeneratePlan(difficulty, new Random(difficulty + 5))) : Minimap.Picture(new Labryothek.Core.GameLogic(Main.Generate(difficulty, tower, new Random(difficulty + 5)), furnished: true));
     }
 
     private const float CardHeight = 374;

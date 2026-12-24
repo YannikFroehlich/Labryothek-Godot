@@ -38,7 +38,57 @@ public partial class Minimap : ColorRect
     /// <summary>
     /// Draws the map anew: after a key was found or when the hint path changed.
     /// </summary>
-    public void Paint(GameLogic game, List<Cell>? hint, int level) => look.SetShaderParameter("map", Picture(game, hint, level));
+    public void Paint(GameLogic game, List<Cell>? hint, int level)
+    {
+        look.SetShaderParameter("map", Picture(game, hint, level));
+        look.SetShaderParameter("fine", 1);
+    }
+
+    public void Paint(Plan plan, IReadOnlyList<Vector2> hint)
+    {
+        look.SetShaderParameter("map", Picture(plan, hint));
+        look.SetShaderParameter("fine", Fine);
+    }
+
+    private const int Fine = 8; // pixels per unit
+    private static (Plan? plan, byte[] pixels) drawn; // without the hint
+
+    /// <summary>
+    /// A ground plan from above.
+    /// </summary>
+    public static ImageTexture Picture(Plan plan, IReadOnlyList<Vector2>? hint = null)
+    {
+        int wide = (int)(plan.Wide * Fine), deep = (int)(plan.Deep * Fine);
+        void Draw(byte[] on, double x, double z, double radius, string color)
+        {
+            var (r, g, b) = (Convert.ToByte(color[..2], 16), Convert.ToByte(color[2..4], 16), Convert.ToByte(color[4..], 16));
+            for (int row = Math.Max(0, (int)((z - radius) * Fine)); row <= Math.Min(deep - 1, (z + radius) * Fine); row++)
+                for (int column = Math.Max(0, (int)((x - radius) * Fine)); column <= Math.Min(wide - 1, (x + radius) * Fine); column++)
+                    if (new Vector2((column + 0.5f) / Fine - (float)x, (row + 0.5f) / Fine - (float)z).Length() < radius)
+                        (on[(row * wide + column) * 4], on[(row * wide + column) * 4 + 1], on[(row * wide + column) * 4 + 2]) = (r, g, b);
+        }
+        if (drawn.plan != plan)
+        {
+            var fresh = new byte[wide * deep * 4];
+            Color floor = new("b89f72"), hall = new("d0b888"), wall = new("2a1d14"), edge = new("6b4a2c");
+            for (int row = 0; row < deep; row++)
+                for (int column = 0; column < wide; column++)
+                {
+                    double x = (column + 0.5) / Fine, z = (row + 0.5) / Fine;
+                    float away = (float)plan.Distance(x, z);
+                    var color = away > 0.2f ? wall : wall.Lerp(edge, Mathf.Clamp((0.2f - away) * 6, 0, 1)).Lerp(away < -0.4f && plan.RoomAt(x, z) != null ? hall : floor, Mathf.Clamp(0.5f - away * Fine, 0, 1));
+                    int at = (row * wide + column) * 4;
+                    (fresh[at], fresh[at + 1], fresh[at + 2], fresh[at + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, 255);
+                }
+            Draw(fresh, plan.Start.X, plan.Start.Z, 0.4, "5e9c4a");
+            Draw(fresh, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a");
+            drawn = (plan, fresh);
+        }
+        var pixels = (byte[])drawn.pixels.Clone();
+        foreach (var at in hint ?? Array.Empty<Vector2>())
+            Draw(pixels, at.X, at.Y, 0.14, "f2d45c");
+        return ImageTexture.CreateFromImage(Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels));
+    }
 
     /// <summary>
     /// A maze from above, one pixel per cell.

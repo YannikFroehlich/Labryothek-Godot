@@ -147,11 +147,16 @@ public partial class MazeMesh
                 Decor.Free();
             return;
         }
+        AddOccluder(parent);
+        parent.AddChild(Decor);
+    }
+
+    private void AddOccluder(Node3D parent)
+    {
         var occluder = new ArrayOccluder3D();
         occluder.SetArrays(hiding.ToArray(), Enumerable.Range(0, hiding.Count / 4)
             .SelectMany(i => new[] { 0, 1, 2, 0, 2, 3 }.Select(corner => i * 4 + corner)).ToArray());
         parent.AddChild(new OccluderInstance3D { Occluder = occluder });
-        parent.AddChild(Decor);
     }
 
     /// <summary>
@@ -376,7 +381,7 @@ public partial class MazeMesh
             foreach (var (low, up) in hole is { } gap && row >= gap.From && row < gap.To ? new[] { (left, gap.Left), (gap.Right, right) } : new[] { (left, right) })
             {
                 carpenter.Box(Stone, at, new(low, row * high, -0.1f), new(up, (row + 1) * high, -0.03f), 0, 0.3f, 0); // mortar
-                for (float x = row % 2 * -0.25f; x < 1; x += 0.5f)
+                for (float x = Mathf.Floor(left * 2) / 2 - row % 2 * 0.25f; x < right; x += 0.5f)
                 {
                     float from = Math.Max(x, low), to = Math.Min(x + 0.5f, up);
                     if (to - from > 0.03f)

@@ -24,13 +24,13 @@ public partial class Main
     private MazeMesh BuildMaze(bool generated)
     {
         shiftPlaces = checkFolder == null ? new Random() : new Random(1); // of its own, so the mazes of the checks stay as they are
-        shifting = generated ? new ShiftingShelves(game, Math.Max(2, game.Map.Count(c => c.Type != CellType.Wall) / CellsPerShelf), shiftPlaces) : null;
+        shifting = generated && plan == null ? new ShiftingShelves(game, Math.Max(2, game.Map.Count(c => c.Type != CellType.Wall) / CellsPerShelf), shiftPlaces) : null;
         (nextShift, shiftTold) = (shiftPlaces.Next(25, 45), false);
         bookcases.Clear();
         var hidden = shifting?.Standing ?? Array.Empty<Cell>();
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
-        var built = new MazeMesh(game, cells, level);
+        var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level);
         foreach (var cell in hidden)
         {
             cell.Type = CellType.Wall;

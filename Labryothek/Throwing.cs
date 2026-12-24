@@ -84,7 +84,7 @@ public partial class Main
     /// Whether there is air at this place.
     /// </summary>
     /// <remarks>ponytail: a cell with furniture is solid up to the ceiling; its real shape if somebody wants to throw over tables.</remarks>
-    private bool BookFlies(Vector3 at) => cells.TryGetValue(((int)at.X, (int)at.Z), out var cell) && game.IsPassable(cell)
+    private bool BookFlies(Vector3 at) => plan != null ? plan.Distance(at.X, at.Z) < 0 && at.Y > -0.05f && at.Y < (plan.RoomAt(at.X, at.Z)?.Tall == true ? 2 : 1) * Cell.LevelHeight - 0.05f : cells.TryGetValue(((int)at.X, (int)at.Z), out var cell) && game.IsPassable(cell)
         && at.Y > cell.FloorAt(at.X, at.Z) - 0.05 && at.Y < game.TopOf(cell) * Cell.LevelHeight - 0.05f
         && !(maze.Wardrobes.TryGetValue((cell.X, cell.Y), out var wardrobe) && wardrobe.Area.HasPoint(new Vector2(at.X, at.Z)));
 }

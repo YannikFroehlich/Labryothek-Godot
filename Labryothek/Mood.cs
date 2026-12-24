@@ -63,7 +63,7 @@ public partial class Main
         lens.SetShaderParameter("pulse", heart.VolumeDb > -40 ? Beat((float)heart.GetPlaybackPosition()) : 0);
 
         // Large rooms answer, a wardrobe swallows everything
-        bool hall = !InMenu && cells.TryGetValue((game.Player.X, game.Player.Y), out var here) && game.TopOf(here) - here.Level > 1;
+        bool hall = !InMenu && plan != null ? plan.RoomAt(x, z) is { Tall: true } : !InMenu && cells.TryGetValue((game.Player.X, game.Player.Y), out var here) && game.TopOf(here) - here.Level > 1;
         wide = Soft(wide, hall ? 1 : 0, 2);
         bool shut = !InMenu && game.PlayerHidden && hideout.Doors != null;
         echo.RoomSize = 0.45f + 0.4f * wide;
