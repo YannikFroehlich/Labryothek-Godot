@@ -3,6 +3,13 @@
 A first-person maze game in a haunted library, made with **Godot 4.7 (.NET)** and C#. Find the golden book, find the keys to its
 doors, keep your torch burning, and hide from the archivist who has been reading here for far too long.
 
+- Every maze is new: winding corridors, furnished rooms and towers of three or four floors, in three difficulties
+- Two ghosts: the archivist, who sees you, and Tilda, who is blind but hears everything
+- Daily mazes that are the same for everybody, map codes to play a maze again, and a diary of twelve pages to find
+- Seven languages, mouse and keyboard or controller
+
+More pictures: [project page](https://yfserver.de/en/projects/labryothek/)
+
 ## Play
 
 Download `Labryothek-Setup.exe` from the [latest release](https://github.com/YannikFroehlich/Labryothek-Godot/releases/latest): it installs the game for the current user, without admin rights.
@@ -104,7 +111,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
-- Level builder (`Editor.cs`), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
+- Level builder (`Editor.cs`), hidden for now (`Menu.WithBuilder`; it draws in cells, the mazes are free shapes by now; only the checks still use it), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
   only the chunks around a change are built anew): draw with the left button, right button = bring back what was there before, wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
   the tool, C the colour, R turns a wardrobe or the first view at a start, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
   Generated mazes and files without `Furniture` in any cell are furnished by the game itself; the builder writes that down, so it can be changed. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.
