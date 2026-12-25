@@ -30,7 +30,7 @@ public partial class Main
         var hidden = shifting?.Standing ?? Array.Empty<Cell>();
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
-        var built = plan != null ? new MazeMesh(plan, level) : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
+        var built = plan != null ? new MazeMesh(plan, level) { Realm = Realm } : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
         foreach (int part in built.Build())
             yield return part;
         foreach (var cell in hidden)
@@ -57,6 +57,8 @@ public partial class Main
 
     private void ShiftShelves(float dt)
     {
+        if (Guest) // the other one says when
+            return;
         if (shifting == null && plan == null || options["shift"] == 0)
             return;
         nextShift -= dt;
@@ -70,7 +72,7 @@ public partial class Main
     /// </summary>
     private bool ShiftOne()
     {
-        if (game.Ghost?.Mood is GhostMood.Hunting or GhostMood.Searching) // no way closes in front of somebody who runs
+        if (Ghosts.Any(g => g.Mood is GhostMood.Hunting or GhostMood.Searching)) // no way closes in front of somebody who runs
             return false;
         var here = cells[(game.Player.X, game.Player.Y)];
         double Far(Cell cell) => Math.Sqrt(Math.Pow(cell.X + 0.5 - x, 2) + Math.Pow(cell.Y + 0.5 - z, 2));

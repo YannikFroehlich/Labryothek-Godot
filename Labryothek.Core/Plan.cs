@@ -323,7 +323,7 @@ namespace Labryothek.Core
         /// </summary>
         public Room? RoomAt(double x, double z) => Rooms.FirstOrDefault(r => r.Distance(new(x, z)) < 0);
 
-        internal static double Along(Spot a, Spot b, Spot at) => (b - a) is { Length: > 1e-9 } way ? Math.Clamp((at - a).Dot(way) / way.Dot(way), 0, 1) : 0;
+        public static double Along(Spot a, Spot b, Spot at) => (b - a) is { Length: > 1e-9 } way ? Math.Clamp((at - a).Dot(way) / way.Dot(way), 0, 1) : 0;
 
         /// <summary>
         /// Adds a shape. Where it meets another one the corner between them is rounded.

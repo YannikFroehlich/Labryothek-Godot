@@ -903,7 +903,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1456,8 +1456,15 @@ public partial class Main
         NewMaze(test: testMaze);
         Play();
         await Wait(0.5f);
-        foreach (string part in parts.Split(','))
-            await Parts[part]();
+        try
+        {
+            foreach (string part in parts.Split(','))
+                await Parts[part]();
+        }
+        catch (Exception e) // or it would never end
+        {
+            failed.Add(e.ToString());
+        }
         GD.Print($"ONLY {parts} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed))}");
         GetTree().Quit(failed.Count == 0 ? 0 : 1);
     }
@@ -1529,7 +1536,7 @@ public partial class Main
         Expect((game.Player.X, game.Player.Y) == start && hintWay!.SequenceEqual(game.GetPathToGoal()!), "hint after being caught");
 
         if (Argument("menu") != "2") // "--menu=2": without the parts that "--only=" can run beside it
-            foreach (var part in Parts.Where(p => p.Key != "graphics")) // that one measures and has to run alone
+            foreach (var part in Parts.Where(p => p.Key is not ("graphics" or "scores" or "pages" or "story" or "builder" or "host" or "join"))) // that one measures and has to run alone
                 await part.Value();
 
         // Leaning: beside an opening, the head looks round the corner while the body stays behind it

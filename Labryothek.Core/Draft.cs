@@ -224,7 +224,7 @@ namespace Labryothek.Core
         /// <summary>
         /// What is missing at first sight.
         /// </summary>
-        private string Problem()
+        public string Problem()
         {
             string message = "";
             if (Start < 0)

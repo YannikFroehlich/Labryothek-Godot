@@ -49,6 +49,22 @@ public partial class Goal : Node3D
     public Vector3 Eye => Position + book.Position;
 
     /// <summary>
+    /// The book is on its way out of the house: only the pedestal is left.
+    /// </summary>
+    public bool Taken
+    {
+        get => taken;
+        set
+        {
+            taken = value;
+            if (!value)
+                (foundFor, letters.SpeedScale, book.Visible, letters.Emitting) = (-1, 1, true, true);
+        }
+    }
+
+    private bool taken;
+
+    /// <summary>
     /// The player has it: the book rises and bursts into light.
     /// </summary>
     public void Found()
@@ -73,9 +89,12 @@ public partial class Goal : Node3D
         book.Position = new Vector3(0, BookHeight + 0.018f * Mathf.Sin(time * 1.6f) + 0.07f * rise, 0);
         book.Rotation = new Vector3(Tilt, turn, 0.035f * Mathf.Sin(time * 1.1f));
 
-        light.LightEnergy = 0.75f + 0.06f * Mathf.Sin(time * 7) + 0.05f * Mathf.Sin(time * 17.3f) + 1.3f * flare;
+        float there = taken ? 1 - Mathf.SmoothStep(1.2f, 2.4f, foundFor) : 1;
+        if (there <= 0)
+            book.Visible = letters.Emitting = false;
+        light.LightEnergy = there * (0.75f + 0.06f * Mathf.Sin(time * 7) + 0.05f * Mathf.Sin(time * 17.3f) + 1.3f * flare);
         foreach (var material in new[] { pages, sheet, circle, shaft })
-            material.SetShaderParameter("power", 1 + 0.9f * flare);
+            material.SetShaderParameter("power", there * (1 + 0.9f * flare));
     }
 
     // ---- What it is made of ----

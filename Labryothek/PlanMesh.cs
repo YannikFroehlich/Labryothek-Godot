@@ -26,6 +26,11 @@ public partial class MazeMesh
 
     private readonly Plan? plan;
 
+    /// <summary>
+    /// The cellar is of stone, the attic of timber and boards.
+    /// </summary>
+    public Realm Realm { get; init; }
+
     private IEnumerable<int> BuildPlan(Plan plan)
     {
         var parent = level;
@@ -33,6 +38,11 @@ public partial class MazeMesh
         var noise = new FastNoiseLite { Frequency = 0.11f, Seed = (int)(plan.Start.X * 100 + plan.Goal.Z * 1000) };
         Look LookAt(Vector2 at)
         {
+            if (Realm != Realm.Library)
+            {
+                float which = noise.GetNoise2D(at.X * 1.6f, at.Y * 1.6f);
+                return Realm == Realm.Cellar ? which > 0.24f ? Look.Shelves : Look.Stone : which > 0.3f ? Look.Shelves : which < -0.34f ? Look.Panels : Look.Timber;
+            }
             if (plan.Rooms.Select((room, i) => (room, i)).FirstOrDefault(r => r.room.Distance(new(at.X, at.Y)) < 0.3) is { room: not null } inside)
             {
                 bool one = inside.i % 2 == 0;
@@ -68,7 +78,9 @@ public partial class MazeMesh
                             any = true;
                             var over = plan.FlightAt(cellX + 0.5, cellZ + 0.5);
                             int storey = over?.Level + 1 ?? plan.LevelAt(cellX + 0.5, cellZ + 0.5); // stairs have the ceiling of the floor they lead to
-                            if (over == null)
+                            if (over == null && Realm == Realm.Attic)
+                                Boards(cellX, cellZ);
+                            else if (over == null)
                                 Floor(new Cell { X = cellX, Y = cellZ, Level = storey });
                             Planks(cellX, cellZ, tall, storey * Height);
                         }
@@ -114,6 +126,22 @@ public partial class MazeMesh
             }
         AddOccluder(parent);
         parent.AddChild(Decor);
+    }
+
+    /// <summary>
+    /// The floor of the attic, one square of it: worn boards, every one a little different.
+    /// </summary>
+    private void Boards(int x, int z)
+    {
+        var at = new Transform3D(Basis.Identity, new Vector3(x, 0, z));
+        const int boards = 5;
+        carpenter.Box(Wood, at, new(0, -0.1f, 0), new(1, -0.03f, 1), 0, 0.2f, 0); // dark between them
+        for (int i = 0; i < boards; i++)
+        {
+            float from = i / (float)boards + 0.004f, to = (i + 1) / (float)boards - 0.004f, end = Between(0.15f, 0.85f), high = Between(-0.008f, 0.002f);
+            foreach (var (left, right) in (x + i * 3) % 4 == 0 ? new[] { (0f, end - 0.003f), (end + 0.003f, 1f) } : new[] { (0f, 1f) }) // where two boards meet
+                carpenter.Box(Wood, at, new(left, -0.05f, from), new(right, high, to), 0, Between(0.72f, 1), 0.004f);
+        }
     }
 
     private static (int, int) ChunkAt(Vector2 at) => ((int)at.X / ChunkSize, (int)at.Y / ChunkSize);

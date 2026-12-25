@@ -165,6 +165,18 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// Puts it where it is in the game of the one who leads it.
+        /// </summary>
+        public void Mirror(double x, double z, double facing, GhostMood mood)
+        {
+            (X, Z, Facing) = (x, z, facing);
+            if (mood == Mood)
+                return;
+            Mood = mood;
+            MoodChanged?.Invoke(mood);
+        }
+
+        /// <summary>
         /// Somebody it is after, as in <see cref="Update(double, double, double, bool, bool)"/>.
         /// </summary>
         public readonly record struct Prey(double X, double Z, bool Sneaking = false, bool Dark = false, bool Hidden = false);

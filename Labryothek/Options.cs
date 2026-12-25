@@ -22,7 +22,7 @@ public class Options
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
         ["own"] = (0, 4, 1, 0), // own = the kind of maze: normal, by the player, tower, daily, by code
-        ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 2, 1, 1), // ghost 2 = the blind one
+        ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 3, 1, 1), ["realm"] = (0, 2, 1, 0), // ghost 2 = the blind one, 3 = both; realm = library, cellar, attic
         // Game
         ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
         ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
@@ -117,8 +117,10 @@ public class Options
     /// The best time in seconds for a maze, with and without the ghost apart; null = none yet.
     /// </summary>
     /// <param name="maze">The name of a hand-made map; for generated mazes (new every time) the difficulty.</param>
-    public double? Best(string maze) =>
-        file.GetValue(Records, RecordKey(maze), 0).AsDouble() is > 0 and < 1e7 and var best ? best : null; // the file may be edited by hand
+    public double? Best(string maze) => Best(maze, Ghosts);
+
+    public double? Best(string maze, Core.Haunting ghosts) =>
+        file.GetValue(Records, RecordKey(maze, ghosts), 0).AsDouble() is > 0 and < 1e7 and var best ? best : null; // the file may be edited by hand
 
     /// <summary>
     /// Keeps the time if it beats the record, and returns the record before it.
@@ -128,13 +130,19 @@ public class Options
         var before = Best(maze);
         if (before == null || seconds < before)
         {
-            file.SetValue(Records, RecordKey(maze), seconds);
+            file.SetValue(Records, RecordKey(maze, Ghosts), seconds);
             Save();
         }
         return before;
     }
 
-    private string RecordKey(string maze) => maze + (this["ghost"] switch { > 1 => "-blind", > 0 => "-ghost", _ => "" });
+    private string RecordKey(string maze, Core.Haunting ghosts) => maze + ghosts switch { Core.Haunting.Nightmare => "-nightmare", Core.Haunting.Tilda => "-blind", Core.Haunting.Ansgar => "-ghost", _ => "" };
+
+    /// <summary>
+    /// The ghosts of a chapter of the story, or those the partner chose; null = the player's own choice.
+    /// </summary>
+    public Core.Haunting? Told { get; set; }
+    public Core.Haunting Ghosts => Told ?? (Core.Haunting)this["ghost"];
 
     private void Save()
     {

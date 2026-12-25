@@ -76,7 +76,7 @@ public partial class Menu
             Button("Next page", () => OpenDiary(shownPage + 1)).Disabled = shownPage >= found - 1;
             Button("Back", Back);
         }
-        foreach (var button in buttons.GetChildren().Cast<Button>())
+        foreach (var button in buttons.GetChildren().OfType<Button>())
             button.CustomMinimumSize = new Vector2(300, 62);
         into = column;
     }
@@ -103,7 +103,7 @@ public partial class Main
         page.AddChild(glint);
         glint.SetInstanceShaderParameter("own", 0.9f);
         // Away from the way in and from what else lies there
-        var free = maze.Nooks.Where(n => locks.Keys.All(k => k.Front.DistanceTo(n.Front) > 0.3f) && lighters.All(l => FrontOf(l).DistanceTo(n.Front) > 0.3f)).ToList();
+        var free = maze.Nooks.Where(n => locks.Keys.All(k => k.Front.DistanceTo(n.Front) > 0.3f) && lighters.All(l => FrontOf(l).DistanceTo(n.Front) > 0.3f) && !ForRiddle(n)).ToList();
         if (free.Count == 0)
         {
             page.Free();

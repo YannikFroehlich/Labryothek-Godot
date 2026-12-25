@@ -356,6 +356,8 @@ namespace Labryothek.Core
         /// </summary>
         private bool ShelfStands(int corridor)
         {
+            if (Secret != null && Riddle!.Corridor == corridor)
+                return false;
             if (Shelves.ContainsKey(corridor) || Across(corridor) is not { Wide: < 0.85 } spot || Occupied(spot.At, 1.6) || Nooks.Any(n => (n.Front - spot.At).Length < 1.2))
                 return false;
             var shelf = new Block { At = spot.At, Turn = spot.Turn, Wide = spot.Wide, Deep = 0.55 };
