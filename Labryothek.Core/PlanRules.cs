@@ -112,6 +112,11 @@ namespace Labryothek.Core
             return steps;
         }
 
+        /// <summary>
+        /// The corridors with a door that is still locked.
+        /// </summary>
+        public HashSet<int> Shut() => Doors.Where(d => !d.Open).Select(d => Enumerable.Range(0, Corridors.Count).First(c => Across(c)?.At == d.At)).ToHashSet();
+
         private ILookup<int, int>? leading;
         private ILookup<int, int> Leading => leading ??= Enumerable.Range(0, Corridors.Count)
             .SelectMany(c => new[] { (place: Corridors[c].From, c), (place: Corridors[c].To, c) }).ToLookup(p => p.place, p => p.c);

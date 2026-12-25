@@ -145,7 +145,7 @@ namespace Labryothek.Core
         /// <summary>
         /// How far a place is from the nearest wall or thing that blocks the way; negative where one can walk. Beyond one unit not exact.
         /// </summary>
-        /// <param name="through">What does not count: doors one has the key for, or all of them for a ghost.</param>
+        /// <param name="through">What does not count: doors one has the key for.</param>
         public double Distance(double x, double z, Func<Block, bool>? through = null)
         {
             double away = Bare(x, z);
@@ -220,7 +220,7 @@ namespace Labryothek.Core
             public bool[]? Reached; // everything that hangs together with one place
         }
 
-        private Search onFoot = new(), throughDoors = new(); // the last ones, for the player and for the ghost
+        private Search onFoot = new(), ofGhost = new(); // the last ones, for the player and for the ghost
 
         /// <summary>
         /// The one from before, or a new one if something was moved since.
@@ -232,9 +232,14 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// The same for a ghost: doors do not stop it.
+        /// The same for a ghost: it has no keys, only doors that were unlocked let it through.
         /// </summary>
-        public List<Spot> WayThroughDoors(Spot from, Spot to, double most = double.MaxValue) => Way(from, to, b => b.Color != null, most, Again(ref throughDoors, _ => true));
+        public List<Spot> WayOfGhost(Spot from, Spot to, double most = double.MaxValue)
+        {
+            var shared = Again(ref ofGhost, _ => false);
+            shared.Locked = true;
+            return Way(from, to, null, most, shared);
+        }
 
         private List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through, double most, Search shared)
         {
