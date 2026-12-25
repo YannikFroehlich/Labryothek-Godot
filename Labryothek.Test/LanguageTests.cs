@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Labryothek.Core;
 
 namespace Labryothek.Test;
 
@@ -37,8 +38,10 @@ public class LanguageTests
         foreach (Match page in Regex.Matches(File.ReadAllText(Path.Combine(Game(), "Diary.cs")), "^        \"(.+)\",?\r?$", RegexOptions.Multiline))
             Assert.IsTrue(texts.ContainsKey(page.Groups[1].Value), page.Groups[1].Value);
         // The problems of a maze come from the core
-        foreach (string file in new[] { "LevelBuilder.cs", "Halls.cs" })
+        foreach (string file in new[] { "LevelBuilder.cs", "Halls.cs", "Draft.cs" })
             foreach (Match text in Regex.Matches(File.ReadAllText(Path.Combine(Game(), "..", "Labryothek.Core", file)), "(?:message = |return |[?:] )\"([A-Z][^\"]+)\""))
                 Assert.IsTrue(texts.ContainsKey(text.Groups[1].Value), text.Groups[1].Value);
+        foreach (string text in Story.Chapters.SelectMany(c => new[] { c.Title, c.Text }).Append(Story.Ending).Concat(Deeds.All.SelectMany(d => new[] { d.Title, d.Text })))
+            Assert.IsTrue(texts.ContainsKey(text), text);
     }
 }

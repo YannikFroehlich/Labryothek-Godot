@@ -5,7 +5,12 @@ doors, keep your torch burning, and hide from the archivist who has been reading
 
 - Every maze is new: winding corridors, furnished rooms and towers of three or four floors, in three difficulties
 - Two ghosts: the archivist, who sees you, and Tilda, who is blind but hears everything
-- Daily mazes that are the same for everybody, map codes to play a maze again, and a diary of twelve pages to find
+- A nightmare with both of them at once
+- A story in six chapters, and 18 achievements
+- A flooded cellar and a creaking attic; riddles with books that open a secret way
+- Together: two players in one maze, in the same network or over the internet
+- Daily mazes that are the same for everybody, with a list of the best, map codes to play a maze again, and a diary of twelve pages to find
+- A level builder for mazes of free shapes
 - Seven languages, mouse and keyboard or controller
 
 More pictures: [project page](https://yfserver.de/en/projects/labryothek/)
@@ -20,7 +25,7 @@ Or take `Labryothek.exe` and just start it.
 | W A S D, mouse | walk, look around |
 | Shift / Ctrl | sprint / sneak |
 | Q / E | lean round a corner |
-| F | open doors, climb into wardrobes, hide under tables, take keys, light the torch |
+| F | open doors, climb into wardrobes, hide under tables, take keys, light the torch, pull books, read notes |
 | H | show the way to the next key or the goal |
 | Esc | pause and settings |
 
@@ -41,6 +46,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek/`: the game (Godot project)
 - `Labryothek.Core/`: the rules without any graphics: maze generator, halls, keys and doors, ghost, level builder
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
+- `Leaderboard/`: the server for the list of the daily maze (Python, no packages); `python Leaderboard/server.py --selftest` checks it
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
   furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
@@ -113,7 +119,15 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
-- Level builder (`Editor.cs`), hidden for now (`Menu.WithBuilder`; it draws in cells, the mazes are free shapes by now; only the checks still use it), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
+- The nightmare (Play > Ghost > Nightmare, `Haunting.cs`): Ansgar and Tilda in the same maze, half as many lighters and no hint.
+- Riddles (`Riddle.cs` in the core, `Riddles.cs`): from medium on many mazes hide a way behind a bookcase. A note says in which order three books with a sun, a moon and a star on their backs have to be pulled; a wrong one makes noise and all slide back.
+- Places (`Realm.cs` in the core, `Realms.cs`): in the cellar water stands on the floor (`water.gdshader`) and every step is louder, in the attic some boards creak. A place is part of the map code.
+- The story (`Story.cs` in the core, `Pages.cs`): six chapters, each a fixed maze with its own ghosts. In the last one the golden book has to be carried back to the start.
+- Achievements and statistics (`Deeds.cs` in the core, `Pages.cs`), in the main menu. They are kept in `settings.cfg`; mazes from the level builder on trial and the tutorial do not count.
+- Together (`Together.cs`): one player opens the game (UDP port 24817), the other one types the address. Both make the same maze from its code; the host leads the ghosts and the shelves, keys and doors count for both, each has a torch of their own. The partner is an orange dot on the map. Both need the same version.
+- The list of the daily maze (`Scores.cs`, `Leaderboard/`): nothing is sent until the player types a name under Play > Daily > Today's best. The server keeps name, time and a hashed random number for 30 days. It runs with `docker compose up -d` in `Leaderboard/`, behind the tunnel for `labryothek.yfserver.de`.
+- Level builder (`PlanEditor.cs`, `Draft.cs` in the core): rooms in seven shapes, corridors, start, golden book, keys and doors, drawn on a board; "Generate" makes a maze to go on with. Undo, redo, and it says what is still missing. The draft is kept as `user://plan-draft.json`, saved mazes lie in `Documents/Labryothek` and under **Play > Custom**.
+- The old level builder (`Editor.cs`), used only by the checks (it draws in cells), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
   only the chunks around a change are built anew): draw with the left button, right button = bring back what was there before, wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
   the tool, C the colour, R turns a wardrobe or the first view at a start, Ctrl+Z/Ctrl+Y. Tables, altars, heaps of books and wardrobes (against the wall you choose) stand only where you put them.
   Generated mazes and files without `Furniture` in any cell are furnished by the game itself; the builder writes that down, so it can be changed. The maze is kept as a draft (`user://draft.json`). Saved mazes: **Play > Custom**.

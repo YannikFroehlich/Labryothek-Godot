@@ -79,13 +79,14 @@ jobs:
           & $godot --headless --path Labryothek --export-release Windows "$PWD/publish/Labryothek.exe"
           if ($LASTEXITCODE -or -not (Test-Path publish/Labryothek.exe)) { exit 1 }
 
-      # Without a graphics card, but far enough to see that all files are in it
+      # Without a graphics card, but until the first maze stands: all files are in it. Not earlier: ended in the middle of loading, the game crashes now and then
       - name: Start it once
         shell: pwsh
         run: |
-          $game = Start-Process "$PWD/publish/Labryothek.exe" "--headless --quit-after 200 --log-file $PWD/start.log" -PassThru
+          $game = Start-Process "$PWD/publish/Labryothek.exe" "--headless --quit-after 1500 --log-file $PWD/start.log" -PassThru
           if (-not $game.WaitForExit(120000)) { $game.Kill(); Write-Host 'It does not end'; exit 1 }
           Get-Content start.log
+          Write-Host "Exit code $($game.ExitCode)"
           if ($game.ExitCode -or (Select-String -Path start.log -Pattern 'Exception|Cannot instantiate' -Quiet)) { exit 1 }
 
       # YFAppCenter runs it with --silent as well. Installs, starts and removes it once, on this throw-away machine.
@@ -110,7 +111,7 @@ jobs:
           (Get-Item $entry.DisplayIcon).VersionInfo | Format-List ProductName, FileDescription, FileVersion
           if ((Get-Item $entry.DisplayIcon).VersionInfo.ProductName -ne 'Labryothek') { throw 'Icon and names are missing in the exe' }
           if (-not (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Labryothek.lnk")) { throw 'No start menu entry' }
-          $game = Start-Process $entry.DisplayIcon '--headless --quit-after 200' -PassThru
+          $game = Start-Process $entry.DisplayIcon '--headless --quit-after 1500' -PassThru
           if (-not $game.WaitForExit(120000) -or $game.ExitCode) { throw 'The installed game does not run' }
           # _? keeps the uninstaller in its folder, otherwise it copies itself to temp and returns at once
           Start-Process "$($entry.InstallLocation)/Uninstall.exe" "/S _?=$($entry.InstallLocation)" -Wait

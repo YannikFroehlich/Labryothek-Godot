@@ -145,7 +145,7 @@ namespace Labryothek.Core
         /// <summary>
         /// How far a place is from the nearest wall or thing that blocks the way; negative where one can walk. Beyond one unit not exact.
         /// </summary>
-        /// <param name="through">What does not count: doors one has the key for, or all of them for a ghost.</param>
+        /// <param name="through">What does not count: doors one has the key for.</param>
         public double Distance(double x, double z, Func<Block, bool>? through = null)
         {
             double away = Bare(x, z);
@@ -158,6 +158,8 @@ namespace Labryothek.Core
                 Stand(block);
             foreach (var block in Shelves.Values)
                 Stand(block);
+            if (Secret != null)
+                Stand(Secret);
             if (ThingsNear(x, z) is { } near)
                 foreach (var block in near)
                     if (through?.Invoke(block) != true)
@@ -220,21 +222,26 @@ namespace Labryothek.Core
             public bool[]? Reached; // everything that hangs together with one place
         }
 
-        private Search onFoot = new(), throughDoors = new(); // the last ones, for the player and for the ghost
+        private Search onFoot = new(), ofGhost = new(); // the last ones, for the player and for the ghost
 
         /// <summary>
         /// The one from before, or a new one if something was moved since.
         /// </summary>
         private Search Again(ref Search last, Func<KeyColor, bool> held)
         {
-            string inTheWay = $"{Things.Count} {Wardrobes.Count} {string.Join(",", Shelves.Keys)} {string.Concat(Doors.Select(d => held(d.Color!.Value) ? '-' : d.Open ? 'o' : 'x'))}";
+            string inTheWay = $"{Things.Count} {Wardrobes.Count} {Secret != null} {string.Join(",", Shelves.Keys)} {string.Concat(Doors.Select(d => held(d.Color!.Value) ? '-' : d.Open ? 'o' : 'x'))}";
             return last.InTheWay == inTheWay ? last : last = new Search { InTheWay = inTheWay };
         }
 
         /// <summary>
-        /// The same for a ghost: doors do not stop it.
+        /// The same for a ghost: it has no keys, only doors that were unlocked let it through.
         /// </summary>
-        public List<Spot> WayThroughDoors(Spot from, Spot to, double most = double.MaxValue) => Way(from, to, b => b.Color != null, most, Again(ref throughDoors, _ => true));
+        public List<Spot> WayOfGhost(Spot from, Spot to, double most = double.MaxValue)
+        {
+            var shared = Again(ref ofGhost, _ => false);
+            shared.Locked = true;
+            return Way(from, to, null, most, shared);
+        }
 
         private List<Spot> Way(Spot from, Spot to, Func<Block, bool>? through, double most, Search shared)
         {
@@ -316,7 +323,7 @@ namespace Labryothek.Core
         /// </summary>
         public Room? RoomAt(double x, double z) => Rooms.FirstOrDefault(r => r.Distance(new(x, z)) < 0);
 
-        internal static double Along(Spot a, Spot b, Spot at) => (b - a) is { Length: > 1e-9 } way ? Math.Clamp((at - a).Dot(way) / way.Dot(way), 0, 1) : 0;
+        public static double Along(Spot a, Spot b, Spot at) => (b - a) is { Length: > 1e-9 } way ? Math.Clamp((at - a).Dot(way) / way.Dot(way), 0, 1) : 0;
 
         /// <summary>
         /// Adds a shape. Where it meets another one the corner between them is rounded.

@@ -14,8 +14,8 @@ namespace Labryothek.Core
     /// <summary>
     /// The library ghost: drifts through the maze, goes to noises it hears and hunts the player once it sees them.
     /// It is faster than a running player, so one has to shake it off: once it does not see them any more it only rushes to where it saw
-    /// them last, stops and looks around once. It floats through doors (they do not stop a ghost) but not through walls, and it cannot see through walls or
-    /// closed doors. Map units as in the 3D view: cell (x, y) spans x..x+1 and z = y..y+1. Facing 0 looks north
+    /// them last, stops and looks around once. Walls and locked doors stop it, and it neither sees nor hears through them: until a door is unlocked
+    /// it stays on the player's side. Map units as in the 3D view: cell (x, y) spans x..x+1 and z = y..y+1. Facing 0 looks north
     /// (-Z), positive turns clockwise, so forward is (sin, -cos).
     /// </summary>
     public class Ghost
@@ -75,7 +75,7 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// A ghost that starts far from the player: in a random cell at least 60 % of the longest way from the start.
+        /// A ghost that starts far from the player, on the same side of the locked doors: in a random cell at least 60 % of the longest way from the start.
         /// </summary>
         /// <returns>Null if the maze is too small for a fair chase.</returns>
         public static Ghost? Create(GameLogic game, Random random, bool blind = false)
@@ -95,7 +95,7 @@ namespace Labryothek.Core
         /// </summary>
         public static Ghost Create(GameLogic game, Plan plan, Random random, bool blind = false)
         {
-            var steps = plan.Steps(Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length));
+            var steps = plan.Steps(Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length), plan.Shut());
             double longest = steps.Values.Max(s => s.Far);
             var far = steps.Where(s => s.Value.Far >= longest * 0.6).Select(s => plan.Place(s.Key)).ToList();
             return new Ghost(game, far[random.Next(far.Count)], random, plan) { Blind = blind };
@@ -165,24 +165,52 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// Puts it where it is in the game of the one who leads it.
+        /// </summary>
+        public void Mirror(double x, double z, double facing, GhostMood mood)
+        {
+            (X, Z, Facing) = (x, z, facing);
+            if (mood == Mood)
+                return;
+            Mood = mood;
+            MoodChanged?.Invoke(mood);
+        }
+
+        /// <summary>
+        /// Somebody it is after, as in <see cref="Update(double, double, double, bool, bool)"/>.
+        /// </summary>
+        public readonly record struct Prey(double X, double Z, bool Sneaking = false, bool Dark = false, bool Hidden = false);
+
+        /// <summary>
         /// One step of the ghost's life: look for the player, then move.
         /// </summary>
         /// <param name="sneaking">The player crouches: seen only from closer.</param>
         /// <param name="dark">The player carries no light: the same, and even closer.</param>
         /// <returns>True if it caught the player.</returns>
-        public bool Update(double dt, double playerX, double playerZ, bool sneaking, bool dark = false)
+        public bool Update(double dt, double playerX, double playerZ, bool sneaking, bool dark = false) =>
+            Update(dt, new[] { new Prey(playerX, playerZ, sneaking, dark, game.PlayerHidden) }) == 0;
+
+        private int after = -1; // whom it hunts
+
+        /// <summary>
+        /// The same with several players: it hunts the nearest one it sees.
+        /// </summary>
+        /// <returns>Which of them it caught, -1 = none.</returns>
+        public int Update(double dt, IReadOnlyList<Prey> players)
         {
-            var playerCell = Cell(playerX, playerZ);
+            double Far(int i) => (new Spot(players[i].X, players[i].Z) - new Spot(X, Z)).Length;
             // Hidden in a wardrobe or under a table: unseen, unless it is hunting the player (then it saw them go in)
-            bool hidden = game.PlayerHidden;
+            int seen = Blind ? -1 : Enumerable.Range(0, players.Count).Where(i => players[i] is var p && (p.Hidden ? Mood == GhostMood.Hunting && after == i : Sees(p.X, p.Z, p.Sneaking, p.Dark))).OrderBy(Far).FirstOrDefault(-1);
             if (Blind)
             {
                 if (Mood == GhostMood.Hunting && path.Count == 0)
                     SetMood(GhostMood.Searching); // nothing more to be heard here
             }
-            else if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
+            else if (seen >= 0)
             {
-                var player = plan != null ? new Spot(playerX, playerZ) : Middle(playerCell);
+                after = seen;
+                var (playerX, playerZ) = (players[seen].X, players[seen].Z);
+                var player = plan != null ? new Spot(playerX, playerZ) : Middle(Cell(playerX, playerZ));
                 if (lastSeen is not { } last || (last - player).Length > (plan != null ? 0.4 : 0) || path.Count == 0)
                 {
                     Follow(Way(player));
@@ -196,8 +224,11 @@ namespace Labryothek.Core
                 SetMood(GhostMood.Searching); // the path still leads to where it saw the player last
 
             Move(dt);
-            return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange && Math.Abs(FloorAt(playerX, playerZ) - Y) < 1
-                && (!hidden || Mood == GhostMood.Hunting && !Blind); // drifting past a wardrobe it does not know about
+            for (int i = 0; i < players.Count; i++)
+                if (Far(i) < CatchRange && Math.Abs(FloorAt(players[i].X, players[i].Z) - Y) < 1
+                    && (!players[i].Hidden || Mood == GhostMood.Hunting && !Blind && after == i)) // drifting past a wardrobe it does not know about
+                    return i;
+            return -1;
         }
 
         /// <summary>
@@ -209,7 +240,7 @@ namespace Labryothek.Core
             if (Blind)
                 return false;
             double dx = x - X, dz = z - Z, distance = Math.Sqrt(dx * dx + dz * dz);
-            if (Math.Abs(FloorAt(x, z) - Y) < 1 && distance < FeelRange) // not through a ceiling
+            if (Math.Abs(FloorAt(x, z) - Y) < 1 && distance < FeelRange && Open(x, z, false)) // not through a ceiling
                 return true;
             if (distance > (dark ? sneaking ? DarkSneakSightRange : DarkSightRange : sneaking ? SneakSightRange : SightRange))
                 return false;
@@ -218,6 +249,14 @@ namespace Labryothek.Core
             if (Math.Abs(Math.IEEERemainder(angle - Facing, 2 * Math.PI)) > SightHalfAngle)
                 return false;
 
+            return Open(x, z, sneaking);
+        }
+
+        /// <summary>
+        /// Whether neither a wall nor a closed door is between it and a place, nor furniture if somebody ducks there.
+        /// </summary>
+        private bool Open(double x, double z, bool sneaking)
+        {
             // Along the line of sight, every cell between the two must let light through
             if (plan != null)
                 return plan.Clear(new(X, Z), new(x, z), low: sneaking);
@@ -312,7 +351,7 @@ namespace Labryothek.Core
         {
             if (plan == null)
                 return Way(Cell(X, Z), Cell(to.X, to.Z))?.Select(Middle).ToList();
-            var way = plan.WayThroughDoors(new(X, Z), to, most == double.MaxValue ? most : most * 1.2);
+            var way = plan.WayOfGhost(new(X, Z), to, most == double.MaxValue ? most : most * 1.2);
             return way.Count == 0 ? null : way.Skip(1).ToList();
         }
 
@@ -338,7 +377,7 @@ namespace Labryothek.Core
         private static (int x, int y) Cell(double x, double z) => ((int)Math.Floor(x), (int)Math.Floor(z));
 
         /// <summary>
-        /// The shortest way through everything but walls and furniture, without the cell it starts in; null if there is none.
+        /// The shortest way through everything but walls, locked doors and furniture, without the cell it starts in; null if there is none.
         /// </summary>
         private List<(int x, int y)>? Way((int x, int y) from, (int x, int y) to)
         {
@@ -356,7 +395,7 @@ namespace Labryothek.Core
                     way.Reverse();
                     return way;
                 }
-                foreach (var next in Neighbours(cells, cell).Where(n => n == to || game.IsFloor(cells[n]))) // around the furniture, or under the table to the player
+                foreach (var next in Neighbours(cells, cell).Where(n => (n == to || game.IsFloor(cells[n])) && !Shut(game, cells[n]))) // around the furniture, or under the table to the player
                     if (parents.TryAdd(next, cell))
                         queue.Enqueue(next);
             }
@@ -371,12 +410,14 @@ namespace Labryothek.Core
             while (queue.Count > 0)
             {
                 var cell = queue.Dequeue();
-                foreach (var next in Neighbours(cells, cell).Where(n => game.IsFloor(cells[n])))
+                foreach (var next in Neighbours(cells, cell).Where(n => game.IsFloor(cells[n]) && !Shut(game, cells[n])))
                     if (distances.TryAdd(next, distances[cell] + 1))
                         queue.Enqueue(next);
             }
             return distances;
         }
+
+        private static bool Shut(GameLogic game, Cell cell) => cell.Type == CellType.Door && !game.IsPassable(cell);
 
         private static IEnumerable<(int x, int y)> Neighbours(Dictionary<(int, int), Cell> cells, (int x, int y) cell)
         {

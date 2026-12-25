@@ -96,7 +96,7 @@ public partial class Main
 
     private Block? DoorBlockAhead()
     {
-        foreach (float far in new[] { 0.35f, 0.5f, 0.8f, 1.1f, 1.3f })
+        for (float far = 0.35f; far < 1.35f; far += 0.1f) // a door is 0.2 deep
         {
             var at = new Spot(x + Mathf.Sin(yaw) * far, z - Mathf.Cos(yaw) * far);
             if (plan!.Distance(at.X, at.Z) > 0)
@@ -126,37 +126,47 @@ public partial class Main
     /// </summary>
     private bool ShiftInPlan()
     {
-        if (game.Ghost?.Mood is GhostMood.Hunting or GhostMood.Searching)
+        if (Ghosts.Any(g => g.Mood is GhostMood.Hunting or GhostMood.Searching))
             return false;
         bool Hidden(Block block)
         {
             var away = new Vector2((float)block.At.X - x, (float)block.At.Z - z);
-            if (away.Length() < ShiftNear || game.Ghost is { } ghost && ((ghost.HomeSpot - block.At).Length < 1 || block.Distance(new(ghost.X, ghost.Z)) < 1.2))
+            if (away.Length() < ShiftNear || PartnerNear(block) || Ghosts.Any(g => (g.HomeSpot - block.At).Length < 1 || block.Distance(new(g.X, g.Z)) < 1.2))
                 return false;
             if (away.Normalized().Dot(new Vector2(Mathf.Sin(yaw), -Mathf.Cos(yaw))) < -0.1f) // behind the player
                 return true;
             Spot way = block.Way, aside = new(-way.Z, way.X), eye = new(Head.X, Head.Y);
             return !new[] { -0.65, 0.65 }.Any(a => new[] { -0.6, 0, 0.6 }.Any(b => plan!.Clear(eye, block.At + way * a + aside * (b * block.Wide))));
         }
-        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z), 0.95f) && lighters.Append(diaryPage).OfType<Node3D>().All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
+        bool Empty(Block block) => !maze.Decor.LightNear(new Vector3((float)block.At.X, FloorAt((float)block.At.X, (float)block.At.Z), (float)block.At.Z), 0.95f) && lighters.Append(diaryPage).Concat(riddleThings).OfType<Node3D>().All(l => FrontOf(l) is var f && block.Distance(new(f.X, f.Z)) > 0.4);
 
         var from = plan!.Shelves.Where(s => Hidden(s.Value)).OrderBy(_ => shiftPlaces.Next()).Select(s => s.Key).FirstOrDefault(-1);
         if (from < 0)
             return false;
         var near = Enumerable.Range(0, plan.Corridors.Count).Where(c => plan.Across(c) is { } block && new Vector2((float)block.At.X - x, (float)block.At.Z - z).Length() < ShiftFar && Hidden(block) && Empty(block));
         foreach (int to in near.OrderBy(_ => shiftPlaces.Next()).Take(6).ToList())
-            if (plan.MoveShelf(from, to))
+            if (MoveShelf(from, to))
             {
-                shelvesInPlan.Remove(from, out var shelf);
-                StandShelf(shelvesInPlan[to] = shelf!, plan.Shelves[to]);
-                game.Ghost?.WayClosed(plan.Shelves[to].At);
-                planWay.Clear();
-                ShowHint(hintWay != null);
-                Shifted(shelf!.Position);
+                if (Together)
+                    Rpc(MethodName.ShelfMoved, from, to);
                 shiftsSeen++;
                 return true;
             }
         return false;
+    }
+
+    private bool MoveShelf(int from, int to)
+    {
+        if (!plan!.MoveShelf(from, to))
+            return false;
+        shelvesInPlan.Remove(from, out var shelf);
+        StandShelf(shelvesInPlan[to] = shelf!, plan.Shelves[to]);
+        foreach (var ghost in Ghosts)
+            ghost.WayClosed(plan.Shelves[to].At);
+        planWay.Clear();
+        ShowHint(hintWay != null);
+        Shifted(shelf!.Position);
+        return true;
     }
 
     // ---- The check: walks to the goal and takes pictures on the way ----
@@ -316,9 +326,9 @@ public partial class Main
             return;
         }
         nextShift = Math.Min(nextShift, 3);
-        if (time > 240)
+        if (time > (Argument("most") is { } most ? float.Parse(most) : 240))
         {
-            GD.Print($"stuck at {x} {z}");
+            GD.Print($"PLAN stuck at {x} {z} yaw {yaw}, wall {plan!.Distance(x, z)}, near {BookNear()}, shot {shotAgo}, way {string.Join(" ", planWay.Take(4))}, things {string.Join(" ", plan.Things.Where(t => (t.At - new Spot(x, z)).Length < 2).Select(t => $"{t.Kind} {t.At.X:0.0}/{t.At.Z:0.0}"))}, free to {string.Join(" ", Enumerable.Range(0, 12).Where(i => Free(x + 0.1f * Mathf.Sin(i * 0.5236f), z - 0.1f * Mathf.Cos(i * 0.5236f))))}");
             FinishPlan(false);
             return;
         }
@@ -347,6 +357,12 @@ public partial class Main
                 Interact();
                 return;
             }
+        if (BookNear() is { } riddleBook && plan.Riddle!.Books[plan.Riddle.Pulled].Sign == riddleBook)
+        {
+            _ = Shot($"riddle{plan.Riddle.Pulled}");
+            Interact();
+            return;
+        }
         LayPlanHint(true);
         if (planWay.Count < 2)
             return;
@@ -368,11 +384,12 @@ public partial class Main
 
     private void FinishPlan(bool reached)
     {
-        Expect(reached, "goal not reached");
+        Expect(reached, $"goal not reached, at {x:0.0} {z:0.0}, on to {string.Join(" ", plan!.WayOn(new(x, z), game.HasKey).Take(3).Select(s => $"{s.X:0.0}/{s.Z:0.0}"))}, busy {Busy} {taking} {relight} {caughtTime} {InMenu}, books {string.Join(" ", plan.Riddle?.Books.Select(b => $"{b.Nook.Front.X:0.0}/{b.Nook.Front.Z:0.0}") ?? Array.Empty<string>())}");
         Expect(doorsOpened == plan!.Doors.Count(d => d.Open) && plan.Keys.Count == (tower ? Towers[(int)options["difficulty"]].keys : Difficulties[(int)options["difficulty"]].keys), "keys and doors");
         Expect(hid, "not hidden");
+        Expect(plan.Riddle is not { Solved: false } || plan.Secret == null, "round the riddle");
         var times = checkTimes.Order().ToList();
-        GD.Print($"PLAN {plan!.Style} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed.Take(3)))}, {time:0} s, {doorsOpened} of {plan.Doors.Count} doors, caught {caught}, ghost seen {ghostShot}, {shiftsSeen} shifts, frame {times.Average():0.0} ms, worst percent {times[times.Count * 99 / 100]:0.0} ms, {buildTime} ms to build");
+        GD.Print($"PLAN {plan!.Style} {(failed.Count == 0 ? "ok" : "FAILED: " + string.Join(", ", failed.Take(3)))}, {time:0} s, {doorsOpened} of {plan.Doors.Count} doors, riddle {plan.Riddle?.Pulled}, {Realm}, caught {caught}, ghost seen {ghostShot}, {shiftsSeen} shifts, frame {times.Average():0.0} ms, worst percent {times[times.Count * 99 / 100]:0.0} ms, {buildTime} ms to build");
         GetTree().Quit(failed.Count == 0 ? 0 : 1);
     }
 

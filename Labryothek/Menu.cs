@@ -1,5 +1,5 @@
 using Godot;
-using MapCode = Labryothek.Core.MapCode;
+using Labryothek.Core;
 
 namespace Labryothek;
 
@@ -8,7 +8,7 @@ namespace Labryothek;
 /// </summary>
 public partial class Menu : Control
 {
-    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome, Diary }
+    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome, Diary, Story, Chapter, Deeds, Note, Together, Scores }
 
     public event Action? Start, Again, Continue, ToMain, Build, Quit;
 
@@ -28,6 +28,7 @@ public partial class Menu : Control
     private bool canRepeat;
     private double? bestBefore;
     private int wonCaught;
+    private List<Core.Deed> earned = new();
     private readonly TextureRect shade;
     private readonly ColorRect glory = new() { MouseFilter = MouseFilterEnum.Ignore };
 
@@ -53,7 +54,7 @@ public partial class Menu : Control
     /// <summary>
     /// The one maze that was asked for, the daily one or by code; null = any.
     /// </summary>
-    public MapCode? Fixed => options["own"] switch
+    public MapCode? Fixed => Shared ?? Story?.Code ?? options["own"] switch
     {
         3 => MapCode.Daily(DateOnly.FromDateTime(DateTime.Now), (int)options["difficulty"]),
         4 => MapCode.Read(options.Text("maps", "code") ?? "", out _),
@@ -63,7 +64,7 @@ public partial class Menu : Control
     /// <summary>
     /// The name the best time of <see cref="Fixed"/> is kept under.
     /// </summary>
-    public string FixedRecord(int difficulty) => options["own"] == 3 ? $"daily{DateTime.Now:yyyyMMdd}-{difficulty}" : $"code:{Fixed}";
+    public string FixedRecord(int difficulty) => Together ? $"together:{Fixed}" : Chapter >= 0 ? $"story{Chapter}" : options["own"] == 3 ? $"daily{DateTime.Now:yyyyMMdd}-{difficulty}" : $"code:{Fixed}";
 
     public Page Current { get; private set; }
 
@@ -104,8 +105,8 @@ public partial class Menu : Control
         }
         into = column;
         waiting = null;
-        bool wide = page is Page.Settings or Page.NewGame;
-        bool victory = page == Page.Victory, middle = victory || page == Page.Diary;
+        bool wide = page is Page.Settings or Page.NewGame or Page.Scores or Page.Deeds or Page.Together;
+        bool victory = page == Page.Victory, middle = victory || page is Page.Diary or Page.Chapter or Page.Note;
         (shade.Visible, glory.Visible) = (!victory, victory);
         column.SetAnchorsPreset(middle ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
         (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (middle ? 0 : 100, 40, -40, middle ? 0 : wide ? 1080 : page == Page.Welcome ? 860 : 720);
@@ -119,15 +120,17 @@ public partial class Menu : Control
                 Text("Find the golden book in the dark maze", 28, Frame);
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
-                Button("Tutorial", () => Learn?.Invoke());
-                if (Diary.Found(options) is > 0 and var pages)
-                    Button("Diary", () => OpenDiary(pages - 1));
-                if (WithBuilder)
-                    Button("Level Builder", () => Build?.Invoke());
-                Button("Settings", () => Open(Page.Settings));
+                Button("Story", () => Open(Page.Story));
+                Button("Together", () => Waiting(""));
+                Button("Level Builder", () => Build?.Invoke());
+                int found = Diary.Found(options);
+                Pair(("Achievements", () => Open(Page.Deeds)), ("Diary", () => OpenDiary(found - 1)));
+                column.FindChildren("*", "Button", true, false).Cast<Button>().Last().Disabled = found == 0;
+                Pair(("Tutorial", () => Learn?.Invoke()), ("Settings", () => Open(Page.Settings)));
                 Button("Quit", () => Quit?.Invoke());
                 break;
             case Page.NewGame:
+                Tell(-1);
                 NewGame();
                 break;
             case Page.Settings:
@@ -140,7 +143,8 @@ public partial class Menu : Control
                 Text("Paused", 64, Wheat);
                 Gap(30);
                 Button("Continue", () => Continue?.Invoke());
-                Button(Testing || Learning || Fixed != null ? "Start again" : "New maze", () => Start?.Invoke());
+                if (!Guest)
+                    Button(Testing || Learning || Fixed != null && !Together ? "Start again" : "New maze", () => Start?.Invoke());
                 if (!Testing && !Learning)
                     CopyCode();
                 Button("Settings", () => Open(Page.Settings));
@@ -152,6 +156,24 @@ public partial class Menu : Control
             case Page.Diary:
                 ShowDiary();
                 break;
+            case Page.Story:
+                ShowStory();
+                break;
+            case Page.Chapter:
+                ShowChapter();
+                break;
+            case Page.Deeds:
+                ShowDeeds();
+                break;
+            case Page.Note:
+                ShowNote();
+                break;
+            case Page.Scores:
+                ShowScores();
+                break;
+            case Page.Together:
+                ShowTogether();
+                break;
         }
         if (page != Page.NewGame)
             column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
@@ -162,7 +184,7 @@ public partial class Menu : Control
     /// </summary>
     private void CopyCode()
     {
-        if (Code is not { } code)
+        if (Chapter >= 0 || Together || Code is not { } code)
             return;
         Button copy = null!;
         copy = Button("Copy map code", () =>
@@ -177,6 +199,11 @@ public partial class Menu : Control
     /// </summary>
     private void Victory()
     {
+        if (Story is { } chapter)
+        {
+            ChapterDone(chapter);
+            return;
+        }
         bool best = !Testing && !(bestBefore <= wonIn);
         var lines = Sheet();
         var paper = (ShaderMaterial)lines.GetParent().GetParent().GetChild<ColorRect>(0).Material;
@@ -201,11 +228,13 @@ public partial class Menu : Control
         var time = Ink(lines, Time(0), 84, "2a1a10");
         var result = Ink(lines, Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
             : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "9a5a00" : "5b4326");
+        Earned(lines);
+        placed = options["own"] == 3 && !Together && !Testing && ScoreName != "" ? Ink(lines, "One moment …", 28, "9a5a00") : null;
         Gap(14);
         var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         facts.AddThemeConstantOverride("separation", 44);
         lines.AddChild(facts);
-        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Map code", Testing ? "" : $"{Code}"), ("Ghost", options["ghost"] <= 0 ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }) })
+        foreach (var (name, value) in new[] { ("Maze", wonMaze), ("Map code", Testing ? "" : $"{Code}"), ("Ghost", options.Ghosts == Core.Haunting.Asleep ? "Asleep" : wonCaught switch { 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }) })
         {
             if (value == "")
                 continue;
@@ -222,14 +251,16 @@ public partial class Menu : Control
         buttons.AddThemeConstantOverride("separation", 20);
         column.AddChild(buttons);
         into = buttons;
-        if (!Testing && options["own"] != 1)
-            Button(Fixed != null ? "Same maze again" : "Next maze", () => Start?.Invoke());
+        if (Guest)
+            Text("Your partner chooses the next maze", 24, Wheat);
+        else if (!Testing && (Together || options["own"] != 1))
+            Button(Fixed != null && !Together ? "Same maze again" : "Next maze", () => Start?.Invoke());
         if (!Testing)
             CopyCode();
-        if (Testing || canRepeat)
+        if (Testing || canRepeat && !Together)
             Button("Same maze again", () => Again?.Invoke());
         Button(Testing ? "Back to editor" : "Main menu", () => ToMain?.Invoke());
-        foreach (var button in buttons.GetChildren().Cast<Button>())
+        foreach (var button in buttons.GetChildren().OfType<Button>())
             button.CustomMinimumSize = new Vector2(320, 62);
         into = column;
 
@@ -252,9 +283,7 @@ public partial class Menu : Control
     {
         Text("New game", 64, Wheat);
         bool custom = options["own"] == 1, tower = options["own"] == 2, daily = options["own"] == 3, coded = options["own"] == 4;
-        var kinds = Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower", "Daily", "By code" }, () => Open(Page.NewGame));
-        if (!WithBuilder)
-            kinds.GetChildren().OfType<Button>().First(b => b.Text == "Custom").Visible = false;
+        Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower", "Daily", "By code" }, () => Open(Page.NewGame));
         Gap(6);
         Container cards = custom ? new GridContainer { Columns = 4 } : new HBoxContainer();
         foreach (string gap in new[] { "separation", "h_separation", "v_separation" })
@@ -273,7 +302,7 @@ public partial class Menu : Control
         void Describe()
         {
             foreach (var (label, maze) in records)
-                label.Text = maze == "" ? options["ghost"] switch { > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
+                label.Text = maze == "" ? options["ghost"] switch { > 2 => "Ansgar and Tilda at once, few lighters and no hint", > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
         }
 
         Button Card(string name, string line, string line2, Texture2D? picture, string? maze, bool chosen, string problem = "")
@@ -324,7 +353,7 @@ public partial class Menu : Control
         {
             int difficulty = i;
             var (size, keys) = (Main.PlanSizes[i], tower ? Main.Towers[i].keys : Main.Difficulties[i].keys);
-            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, daily ? null : Example(i, tower), daily ? FixedRecord(i) : Main.PlanRecord(i, tower), options["difficulty"] == i).Pressed += () =>
+            Card(Levels[i], tower ? Languages.Say("{0} floors", Main.Towers[i].floors) : Languages.Say("{0} x {0} fields", size), keys switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", keys) }, daily ? null : Example(i, tower), daily ? FixedRecord(i) : Main.PlanRecord(i, tower, (Core.Realm)options["realm"]), options["difficulty"] == i).Pressed += () =>
             {
                 options["difficulty"] = difficulty;
                 Describe();
@@ -337,6 +366,19 @@ public partial class Menu : Control
             // ponytail: reads every file each time; keep the pictures once somebody has hundreds of mazes
             foreach (string file in files)
             {
+                if (PlanEditor.Read(file) is { } draft)
+                {
+                    string wrong = draft.Problem();
+                    int colors = draft.Nodes.Count(n => n.Key != null);
+                    Card(Path.GetFileNameWithoutExtension(file), Languages.Say("{0} x {0} fields", (int)draft.Size), colors switch { 0 => "No keys", 1 => "1 key", _ => Languages.Say("{0} keys", colors) }, PlanEditor.Picture(draft), FileRecord(file), file == chosen, wrong).Pressed += () =>
+                    {
+                        OwnFile = file;
+                        start.Disabled = false;
+                    };
+                    if (wrong != "" && file == chosen)
+                        OwnFile = null;
+                    continue;
+                }
                 var maze = Editor.LoadMaze(file, out string problem);
                 string name = Path.GetFileNameWithoutExtension(file);
                 if (maze == null || problem != "")
@@ -370,6 +412,8 @@ public partial class Menu : Control
             }
         }
         listed = Listing();
+        if (!custom && !tower && !daily && !coded)
+            Choice("Place", "realm", new[] { "Library", "Cellar", "Attic" }, () => Open(Page.NewGame));
         if (daily)
             Text("Everybody gets the same mazes today, and new ones tomorrow", 22, Frame);
         if (coded)
@@ -380,7 +424,7 @@ public partial class Menu : Control
                 Describe();
             });
 
-        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind" }, () => Describe());
+        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" }, () => Describe());
         if (!custom)
         {
             var about = Text("", 22, Frame);
@@ -388,7 +432,7 @@ public partial class Menu : Control
         }
         into = column;
         Gap(6);
-        if (custom)
+        if (custom || daily)
         {
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 16);
@@ -396,6 +440,8 @@ public partial class Menu : Control
             into = row;
         }
         start = Button("Start game", () => Start?.Invoke());
+        if (daily)
+            Button("Today's best", () => Open(Page.Scores));
         if (custom)
             foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
                 Button(text, action).CustomMinimumSize = new Vector2(210, 62);
@@ -486,15 +532,10 @@ public partial class Menu : Control
             }
     }
 
-    /// <summary>
-    /// The level builder draws in cells, the mazes have none any more: it stays hidden until it can draw free shapes. Only the checks still use it.
-    /// </summary>
-    public static bool WithBuilder { get; set; }
-
     private const float CardHeight = 374;
     private string listed = ""; // the mazes of the player's own the page shows
 
-    private static string[] OwnFiles()
+    public static string[] OwnFiles()
     {
         try
         {
@@ -525,8 +566,9 @@ public partial class Menu : Control
     /// <param name="map">The name of the own maze; null = it was a generated maze.</param>
     /// <param name="before">The best time before this game; null = there was none.</param>
     /// <param name="caught">How often the ghost had the player.</param>
-    public void OpenVictory(string? map, double seconds, double? before, int caught)
+    public void OpenVictory(string? map, double seconds, double? before, int caught, List<Core.Deed>? deeds = null)
     {
+        earned = deeds ?? new();
         (wonIn, bestBefore, canRepeat, wonCaught) = (seconds, before, map != null, caught);
         wonMaze = Testing ? "Your maze" : map != null ? Languages.Say("Own maze {0}", map) : options["own"] == 3 ? "Daily maze" : Code is { } code ? NameOf(code) : "";
         Open(Page.Victory);
@@ -548,9 +590,16 @@ public partial class Menu : Control
             if (welcome > 0)
                 ShowWelcome(welcome - 1);
         }
+        else if (Current == Page.Together)
+        {
+            LeaveTogether?.Invoke();
+            Open(Page.Main);
+        }
+        else if (Current == Page.Scores)
+            Open(Page.NewGame);
         else if (Current != root)
             Open(root);
-        else if (root is Page.Pause or Page.Diary)
+        else if (root is Page.Pause or Page.Diary or Page.Note)
             Continue?.Invoke();
         else if (root == Page.Victory)
             ToMain?.Invoke();
@@ -603,6 +652,21 @@ public partial class Menu : Control
         button.Pressed += pressed;
         into.AddChild(button);
         return button;
+    }
+
+    /// <summary>
+    /// Two buttons side by side, together as wide as one.
+    /// </summary>
+    private void Pair(params (string Text, Action Pressed)[] both)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 14);
+        into.AddChild(row);
+        var outside = into;
+        into = row;
+        foreach (var (text, pressed) in both)
+            Button(text, pressed).CustomMinimumSize = new Vector2(203, 62);
+        into = outside;
     }
 
     private void Sounding(Button button)

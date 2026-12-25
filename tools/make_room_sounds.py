@@ -321,6 +321,29 @@ def shelf():
     write("shelf_move", [hall(x, 0.8, 1.6)], -12)
 
 
+def realms():
+    """The parts of the house: feet in shallow water, drops that fall into it, and the loose boards in the attic."""
+    random.seed(404)
+    for k in (1, 2, 3):
+        x = silence(0.9) # the foot goes in, water runs off it
+        rustle(x, 0.0, 0.16, random.uniform(380, 520), 0.8, 1.6, 2)
+        rustle(x, 0.05, 0.4, random.uniform(1100, 1500), 1.0, 0.7, 2.5)
+        for i in range(9):
+            f = random.uniform(500, 1500)
+            ring(x, 0.06 + random.uniform(0, 0.35), ((f, 0.12, 45), (f * 1.5, 0.05, 60)), 1, 0.004)
+        write(f"splash{k}", [hall(x, 0.5, 1.4)], -25)
+        x, f = silence(1.6), random.uniform(700, 1050)
+        for i in range(int(0.12 * RATE)): # a bubble: its pitch rises
+            t = i / RATE
+            x[i] += math.exp(-32 * t) * min(1, t / 0.002) * math.sin(TAU * f * (t + 2.6 * t * t))
+        write(f"drip{k}", [hall(x, 1.0, 2.6)], -30)
+        x = silence(1.5)
+        creak(x, 0.0, random.uniform(0.5, 0.8), 14, random.uniform(38, 55), 1, (320, 590, 1010, 1900))
+        ring(x, 0.01, ((96, 0.5, 26), (171, 0.3, 34)), 1, 0.003)
+        creak(x, random.uniform(0.75, 0.9), 0.3, 20, 34, 0.35, (380, 700, 1240, 2100))
+        write(f"creak{k}", [hall(x, 0.5, 1.1)], -15)
+
+
 def bells(x, start, freq, gain, decay=2.4):
     """Glass: a soft strike with the out-of-tune overtones of a small bell."""
     ring(x, start, ((freq, 1, decay), (freq * 1.003, 0.5, decay), (freq * 2.01, 0.3, decay * 2), (freq * 2.76, 0.22, decay * 3), (freq * 5.4, 0.07, decay * 6)), gain, 0.004)
@@ -475,4 +498,4 @@ def run(make):
 
 if __name__ == "__main__":
     with Pool(6) as pool:
-        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, writing, thread), 1)
+        pool.map(run, (menu, steps, doors, books, torch, room, book, shelf, realms, writing, thread), 1)

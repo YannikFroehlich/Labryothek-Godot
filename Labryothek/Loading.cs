@@ -18,9 +18,9 @@ public partial class Main
     private Action? afterwards;
     private int looks, piecesDone;
     private readonly List<string> slowPieces = new(); // for the check
-    private (float, string?, float, float, MapCode?) made; // which options the current maze was made with
+    private (float, string?, float, Haunting, float, MapCode?) made; // which options the current maze was made with
 
-    private (float, string?, float, float, MapCode?) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options["ghost"], menu.Fixed);
+    private (float, string?, float, Haunting, float, MapCode?) Wanted => (options["own"], menu.OwnFile, options["difficulty"], options.Ghosts, options["realm"], menu.Fixed);
 
     /// <summary>
     /// Nothing can be played yet.
@@ -30,17 +30,17 @@ public partial class Main
     /// <summary>
     /// Makes a maze behind the loading screen.
     /// </summary>
-    private void Load(Action then, string? map = null, List<Cell>? test = null, bool learn = false)
+    private void Load(Action then, string? map = null, List<Cell>? test = null, bool learn = false, Draft? draft = null)
     {
         if (checkFolder != null && Argument("only") != "loading") // the checks go on in the next line
         {
-            NewMaze(map, test, learn);
+            NewMaze(map, test, learn, draft);
             then();
             return;
         }
         if (Loading)
             return;
-        making = MakeMaze(map, test, learn).GetEnumerator();
+        making = MakeMaze(map, test, learn, draft).GetEnumerator();
         piecesDone = 0;
         Uncover(then);
     }
@@ -51,7 +51,7 @@ public partial class Main
     private void Uncover(Action then)
     {
         (afterwards, looks) = (then, Looks + 2); // two pictures of the loading screen alone, so it is there before anything takes long
-        menu.Visible = editor.Visible = hud.Visible = false;
+        menu.Visible = editor.Visible = planEditor.Visible = hud.Visible = false;
         loading.Open();
     }
 

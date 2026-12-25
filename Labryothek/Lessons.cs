@@ -43,7 +43,7 @@ public partial class Main
         else if (next == Lesson.Hide && game.Ghost == null)
         {
             game.Ghost = Ghost.At(game, Tutorial.GhostHome, new Random());
-            CreateGhost();
+            CreateGhosts();
             scare.Play("ghost_whisper");
         }
         else if (next == Lesson.Wait)
@@ -119,7 +119,7 @@ public partial class Main
             else
             {
                 game.Ghost = null;
-                CreateGhost(); // takes the figure away
+                CreateGhosts(); // takes the figure away
             }
         }
 

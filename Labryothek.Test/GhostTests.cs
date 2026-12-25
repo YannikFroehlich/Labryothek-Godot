@@ -212,15 +212,25 @@ namespace Labryothek.Test
                 "##############",
                 "#SK...D.....E#",
                 "##############");
-            var ghost = CreateGhost(game);
-            ghost.Hear(1.5, 1.5, 100);
-            Run(ghost, 0.5, 50, 50);
+            var ghost = Ghost.At(game, (8, 1), new Random(1));
             double doorX = 6.5;
-            Assert.IsTrue(ghost.X > doorX + 1);
-
+            Assert.IsFalse(ghost.Hear(1.5, 1.5, 100), "door closed: hears nothing, and cannot get there");
+            Assert.IsFalse(Run(ghost, 60, doorX - 0.9, 1.5), "nor does it come through");
+            Assert.IsTrue(ghost.X > doorX);
+            Assert.AreEqual(GhostMood.Wandering, ghost.Mood);
+            ghost.Reset();
             Assert.IsFalse(ghost.Sees(doorX - 1, 1.5, sneaking: false), "door closed");
             game.MovePlayerTo(2, 1); // picks up the key: the door opens
+            Assert.IsTrue(ghost.Hear(1.5, 1.5, 100));
+            Run(ghost, 0.5, 50, 50);
             Assert.IsTrue(ghost.Sees(doorX - 1, 1.5, sneaking: false), "door open");
+        }
+
+        [TestMethod]
+        public void Create_OnThePlayersSideOfALockedDoor()
+        {
+            for (int seed = 0; seed < 50; seed++)
+                Assert.IsTrue(Ghost.Create(CreateGame("######################", "#SK.........D.......E#", "######################"), new Random(seed))!.X < 12);
         }
 
         [TestMethod]

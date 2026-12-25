@@ -155,6 +155,23 @@ public partial class Locks : Node3D
     }
 
     /// <summary>
+    /// The partner has unlocked it.
+    /// </summary>
+    public void OpenAtOnce(Block block, Vector3 from)
+    {
+        var door = doors.First(d => d.Block == block);
+        if (door.Opened >= 0)
+            return;
+        if (busy == door)
+            Stop();
+        game.Unlock(door.Cell);
+        block.Open = true;
+        door.Side = (door.Place.Transform.AffineInverse() * from).Z > 0 ? 1 : -1;
+        door.Opened = 0;
+        DoorOpens?.Invoke(door.Place.Position);
+    }
+
+    /// <summary>
     /// Interrupted (the ghost): the door stays shut.
     /// </summary>
     public void Stop()

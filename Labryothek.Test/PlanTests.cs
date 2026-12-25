@@ -1,4 +1,4 @@
-﻿using Labryothek.Core;
+using Labryothek.Core;
 
 namespace Labryothek.Test
 {
@@ -62,7 +62,7 @@ namespace Labryothek.Test
                     bool Held(KeyColor color) => plan.Doors.Any(d => d.Color == color && d.Open);
                     bool Through(Block block) => block.Color is { } color && Held(color);
                     Spot from = plan.Place(random.Next(plan.Places)), to = plan.Place(random.Next(plan.Places));
-                    CollectionAssert.AreEqual(plan.Way(from, to, b => b.Color != null), plan.WayThroughDoors(from, to), $"seed {seed}, {i}: the ghost's way");
+                    CollectionAssert.AreEqual(plan.Way(from, to), plan.WayOfGhost(from, to), $"seed {seed}, {i}: the ghost's way");
                     var fresh = plan.Way(from, plan.Goal, Through);
                     if (fresh.Count == 0)
                         fresh = plan.Keys.Where(k => !Held(k.Color)).Select(k => plan.Way(from, k.At, Through)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? fresh;
@@ -138,7 +138,7 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
-        public void TheGhostGoesThroughDoorsButNeitherSeesThroughThemNorEntersWalls()
+        public void LockedDoorsAndWallsStopTheGhost()
         {
             var plan = PlanGenerator.Generate(26, new Random(3), "star", 1);
             var map = new List<Cell> { new() { X = 1, Y = 1, Type = CellType.Start }, new() { X = 2, Y = 1, Type = CellType.End } };
@@ -149,7 +149,9 @@ namespace Labryothek.Test
             for (int i = 0; i < 20000; i++) // more than five minutes
             {
                 ghost.Update(1 / 60.0, -50, -50, false);
-                Assert.IsTrue(plan.Distance(ghost.X, ghost.Z, b => b.Color != null) < -0.15, $"in a wall at {ghost.X:0.0} {ghost.Z:0.0}: {plan.Distance(ghost.X, ghost.Z, b => b.Color != null):0.00}");
+                Assert.IsTrue(plan.Distance(ghost.X, ghost.Z) < -0.15, $"in a wall or door at {ghost.X:0.0} {ghost.Z:0.0}: {plan.Distance(ghost.X, ghost.Z):0.00}");
+                if (i % 60 == 0)
+                    Assert.IsTrue(plan.Way(plan.Start, new(ghost.X, ghost.Z)).Count > 0, "on the other side of a locked door");
             }
             Assert.IsTrue(ghost.Hear(ghost.X + 0.5, ghost.Z, 5));
 
@@ -159,6 +161,9 @@ namespace Labryothek.Test
             for (int i = 0; i < 60 * 600 && !caught; i++)
                 caught = ghost.Update(1 / 60.0, victim.X, victim.Z, false);
             Assert.IsTrue(caught, "never caught anybody");
+
+            for (int seed = 0; seed < 40; seed++)
+                Assert.IsTrue(plan.Way(plan.Start, Ghost.Create(game, plan, new Random(seed)).HomeSpot).Count > 0, "starts behind a locked door");
 
             var door = plan.Doors[0];
             Assert.IsFalse(plan.Clear(door.At - door.Way, door.At + door.Way));

@@ -23,6 +23,7 @@ public partial class Minimap : ColorRect
         var shape = new Vector2[] { new(0, -11), new(9, 10), new(0, 5), new(-9, 10) };
         arrow.AddChild(new Polygon2D { Polygon = shape, Color = Colors.White });
         arrow.AddChild(new Line2D { Points = shape, Closed = true, Width = 1.5f, DefaultColor = Colors.Black, Antialiased = true });
+        AddChild(mate);
         AddChild(arrow);
 
         var north = new Label { Text = "N", Position = new Vector2(Diameter / 2 - 15, -15), Size = new Vector2(30, 30) };
@@ -180,8 +181,19 @@ public partial class Minimap : ColorRect
         return ImageTexture.CreateFromImage(image);
     }
 
+    /// <summary>
+    /// Where the partner is, if two play; at the rim if they are farther away.
+    /// </summary>
+    public Vector2? Mate { get; set; }
+
+    private const float Cells = 7.5f; // from the middle to the rim, as in the shader
+    private readonly Polygon2D mate = new() { Polygon = Enumerable.Range(0, 16).Select(i => Vector2.FromAngle(i * Mathf.Tau / 16) * 7).ToArray(), Color = new Color("ff9d3c"), Visible = false };
+
     public void Follow(float x, float z, float yaw)
     {
+        mate.Visible = Mate != null;
+        if (Mate is { } other)
+            mate.Position = Vector2.One * Diameter / 2 + ((other - new Vector2(x, z)) / Cells).LimitLength(0.9f) * Diameter / 2;
         look.SetShaderParameter("centre", new Vector2(x, z));
         arrow.Rotation = yaw;
     }
