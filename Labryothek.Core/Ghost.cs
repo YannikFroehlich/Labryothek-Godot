@@ -165,24 +165,40 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// Somebody it is after, as in <see cref="Update(double, double, double, bool, bool)"/>.
+        /// </summary>
+        public readonly record struct Prey(double X, double Z, bool Sneaking = false, bool Dark = false, bool Hidden = false);
+
+        /// <summary>
         /// One step of the ghost's life: look for the player, then move.
         /// </summary>
         /// <param name="sneaking">The player crouches: seen only from closer.</param>
         /// <param name="dark">The player carries no light: the same, and even closer.</param>
         /// <returns>True if it caught the player.</returns>
-        public bool Update(double dt, double playerX, double playerZ, bool sneaking, bool dark = false)
+        public bool Update(double dt, double playerX, double playerZ, bool sneaking, bool dark = false) =>
+            Update(dt, new[] { new Prey(playerX, playerZ, sneaking, dark, game.PlayerHidden) }) == 0;
+
+        private int after = -1; // whom it hunts
+
+        /// <summary>
+        /// The same with several players: it hunts the nearest one it sees.
+        /// </summary>
+        /// <returns>Which of them it caught, -1 = none.</returns>
+        public int Update(double dt, IReadOnlyList<Prey> players)
         {
-            var playerCell = Cell(playerX, playerZ);
+            double Far(int i) => (new Spot(players[i].X, players[i].Z) - new Spot(X, Z)).Length;
             // Hidden in a wardrobe or under a table: unseen, unless it is hunting the player (then it saw them go in)
-            bool hidden = game.PlayerHidden;
+            int seen = Blind ? -1 : Enumerable.Range(0, players.Count).Where(i => players[i] is var p && (p.Hidden ? Mood == GhostMood.Hunting && after == i : Sees(p.X, p.Z, p.Sneaking, p.Dark))).OrderBy(Far).FirstOrDefault(-1);
             if (Blind)
             {
                 if (Mood == GhostMood.Hunting && path.Count == 0)
                     SetMood(GhostMood.Searching); // nothing more to be heard here
             }
-            else if (hidden ? Mood == GhostMood.Hunting : Sees(playerX, playerZ, sneaking, dark))
+            else if (seen >= 0)
             {
-                var player = plan != null ? new Spot(playerX, playerZ) : Middle(playerCell);
+                after = seen;
+                var (playerX, playerZ) = (players[seen].X, players[seen].Z);
+                var player = plan != null ? new Spot(playerX, playerZ) : Middle(Cell(playerX, playerZ));
                 if (lastSeen is not { } last || (last - player).Length > (plan != null ? 0.4 : 0) || path.Count == 0)
                 {
                     Follow(Way(player));
@@ -196,8 +212,11 @@ namespace Labryothek.Core
                 SetMood(GhostMood.Searching); // the path still leads to where it saw the player last
 
             Move(dt);
-            return Math.Sqrt((playerX - X) * (playerX - X) + (playerZ - Z) * (playerZ - Z)) < CatchRange && Math.Abs(FloorAt(playerX, playerZ) - Y) < 1
-                && (!hidden || Mood == GhostMood.Hunting && !Blind); // drifting past a wardrobe it does not know about
+            for (int i = 0; i < players.Count; i++)
+                if (Far(i) < CatchRange && Math.Abs(FloorAt(players[i].X, players[i].Z) - Y) < 1
+                    && (!players[i].Hidden || Mood == GhostMood.Hunting && !Blind && after == i)) // drifting past a wardrobe it does not know about
+                    return i;
+            return -1;
         }
 
         /// <summary>

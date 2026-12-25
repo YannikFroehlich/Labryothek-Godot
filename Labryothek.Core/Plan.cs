@@ -158,6 +158,8 @@ namespace Labryothek.Core
                 Stand(block);
             foreach (var block in Shelves.Values)
                 Stand(block);
+            if (Secret != null)
+                Stand(Secret);
             if (ThingsNear(x, z) is { } near)
                 foreach (var block in near)
                     if (through?.Invoke(block) != true)
@@ -227,7 +229,7 @@ namespace Labryothek.Core
         /// </summary>
         private Search Again(ref Search last, Func<KeyColor, bool> held)
         {
-            string inTheWay = $"{Things.Count} {Wardrobes.Count} {string.Join(",", Shelves.Keys)} {string.Concat(Doors.Select(d => held(d.Color!.Value) ? '-' : d.Open ? 'o' : 'x'))}";
+            string inTheWay = $"{Things.Count} {Wardrobes.Count} {Secret != null} {string.Join(",", Shelves.Keys)} {string.Concat(Doors.Select(d => held(d.Color!.Value) ? '-' : d.Open ? 'o' : 'x'))}";
             return last.InTheWay == inTheWay ? last : last = new Search { InTheWay = inTheWay };
         }
 

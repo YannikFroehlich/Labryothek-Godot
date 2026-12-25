@@ -77,7 +77,7 @@ namespace Labryothek.Core
         /// </summary>
         public Dictionary<int, Block> Shelves { get; } = new();
 
-        private IEnumerable<Block> Blocks => Doors.Concat(Wardrobes).Concat(Shelves.Values);
+        private IEnumerable<Block> Blocks => Doors.Concat(Wardrobes).Concat(Shelves.Values).Concat(Secret != null ? new[] { Secret } : Array.Empty<Block>());
 
         public int Places => Rooms.Count + Crossings.Count;
         public Spot Place(int number) => number < Rooms.Count ? Rooms[number].Middle : Crossings[number - Rooms.Count];
@@ -113,9 +113,9 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// The corridors with a door that is still locked.
+        /// The corridors with a door that is still locked, or the bookcase of the riddle.
         /// </summary>
-        public HashSet<int> Shut() => Doors.Where(d => !d.Open).Select(d => Enumerable.Range(0, Corridors.Count).First(c => Across(c)?.At == d.At)).ToHashSet();
+        public HashSet<int> Shut() => Doors.Where(d => !d.Open).Select(d => Enumerable.Range(0, Corridors.Count).First(c => Across(c)?.At == d.At)).Concat(Secret != null ? new[] { Riddle!.Corridor } : Array.Empty<int>()).ToHashSet();
 
         private ILookup<int, int>? leading;
         private ILookup<int, int> Leading => leading ??= Enumerable.Range(0, Corridors.Count)
@@ -348,14 +348,18 @@ namespace Labryothek.Core
         /// Whether a bookcase may stand across this corridor: it is no wider than one, and everything can still be reached some other way.
         /// </summary>
         /// <param name="gone">Where one was taken away for it.</param>
-        public bool ShelfFits(int corridor, int gone = -1)
+        public bool ShelfFits(int corridor, int gone = -1) => ShelfStands(corridor)
+            && Steps(StartPlace, Shelves.Keys.Where(c => c != gone).Append(corridor).ToHashSet()).Count == Places; // doors are the only way to what is behind them, so they stay that
+
+        /// <summary>
+        /// Whether there is room for one, whatever it closes.
+        /// </summary>
+        private bool ShelfStands(int corridor)
         {
             if (Shelves.ContainsKey(corridor) || Across(corridor) is not { Wide: < 0.85 } spot || Occupied(spot.At, 1.6) || Nooks.Any(n => (n.Front - spot.At).Length < 1.2))
                 return false;
             var shelf = new Block { At = spot.At, Turn = spot.Turn, Wide = spot.Wide, Deep = 0.55 };
-            if (Things.Any(t => t.Block is { } block && Rim(block).Any(p => shelf.Distance(p) < 0.05)))
-                return false; // it would come to stand in the middle of it
-            return Steps(StartPlace, Shelves.Keys.Where(c => c != gone).Append(corridor).ToHashSet()).Count == Places; // doors are the only way to what is behind them, so they stay that
+            return !Things.Any(t => t.Block is { } block && Rim(block).Any(p => shelf.Distance(p) < 0.05)); // it would come to stand in the middle of it
         }
 
         private void PutShelves(Random random)
@@ -383,15 +387,22 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// The way to the goal, or if a door is in between, to the nearest key that can be fetched now.
+        /// The way to the goal, or if a door is in between, to the nearest key that can be fetched now, or else to the next book of the riddle.
         /// </summary>
         public List<Spot> WayOn(Spot from, Func<KeyColor, bool> held)
         {
             bool Through(Block block) => block.Color is { } color && held(color);
             var shared = Again(ref onFoot, held);
             shared.Locked = true;
-            var way = Way(from, Goal, Through, double.MaxValue, shared);
-            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through, double.MaxValue, shared)).Where(w => w.Count > 0).MinBy(w => w.Count) ?? way;
+            var way = Way(from, Target, Through, double.MaxValue, shared);
+            return way.Count > 0 ? way : Keys.Where(k => !held(k.Color)).Select(k => Way(from, k.At, Through, double.MaxValue, shared)).Where(w => w.Count > 0).MinBy(w => w.Count)
+                ?? (Secret != null && Riddle is { Solved: false } riddle ? Way(from, riddle.Books[riddle.Pulled].Nook.Front, Through, double.MaxValue, shared) : way);
         }
+
+        /// <summary>
+        /// Where the player has to go: to the goal, or later back to the start with it.
+        /// </summary>
+        public Spot Target => Homewards ? Start : Goal;
+        public bool Homewards { get; set; }
     }
 }

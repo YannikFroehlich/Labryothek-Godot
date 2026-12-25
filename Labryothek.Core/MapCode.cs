@@ -8,13 +8,18 @@ namespace Labryothek.Core
         /// <summary>
         /// Count up (0 to 15) whenever the generators make something else of the same seed; <c>MapCodeTests</c> notices it.
         /// </summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         public const int Seeds = 1 << 28;
 
         private const string Letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // none that look alike
 
-        public static MapCode New(bool tower, int difficulty, Random random) => new(tower, difficulty, random.Next(Seeds));
+        public static MapCode New(bool tower, int difficulty, Random random, Realm realm = Realm.Library) => new(tower, difficulty, random.Next(Seeds / 3) * 3 + (int)realm);
+
+        /// <summary>
+        /// Which part of the house it lies in; towers belong to the library.
+        /// </summary>
+        public Realm Realm => Tower ? Realm.Library : (Realm)(Seed % 3);
 
         /// <summary>
         /// The maze of a day, the same one for everybody.
