@@ -86,6 +86,7 @@ jobs:
           $game = Start-Process "$PWD/publish/Labryothek.exe" "--headless --quit-after 200 --log-file $PWD/start.log" -PassThru
           if (-not $game.WaitForExit(120000)) { $game.Kill(); Write-Host 'It does not end'; exit 1 }
           Get-Content start.log
+          Write-Host "Exit code $($game.ExitCode)"
           if ($game.ExitCode -or (Select-String -Path start.log -Pattern 'Exception|Cannot instantiate' -Quiet)) { exit 1 }
 
       # YFAppCenter runs it with --silent as well. Installs, starts and removes it once, on this throw-away machine.

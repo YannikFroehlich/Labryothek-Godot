@@ -1408,7 +1408,8 @@ public partial class Main
         await Shot("learn_ghost");
 
         // Straight into its arms first
-        await Go(13.5f, 9);
+        await Go(13.4f, 4); // clear of the wardrobe, however long the frames are
+        await Go(13.4f, 9);
         await Until(() => caught == 1, 8, "caught");
         await Until(() => caughtTime < 0, 4, "goes on");
         Expect(lesson == Lesson.Hide && x < 2, "hiding once more, from the start");
