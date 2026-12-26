@@ -41,8 +41,7 @@ public partial class OnlinePeer : MultiplayerPeerExtension
     {
         host = code == null;
         wish = host ? "host" : $"join {code}";
-        if (line.ConnectToUrl(Server) != Error.Ok)
-            status = ConnectionStatus.Disconnected;
+        line.ConnectToUrl(Server); // if that fails the line is closed, and _Poll says so
     }
 
     public OnlinePeer() : this(null) { } // the engine wants one without arguments

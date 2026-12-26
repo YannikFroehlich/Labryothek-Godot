@@ -7,7 +7,7 @@ WebSocket. The first message (text) says what somebody wants:
 After that every binary message goes to the partner as it is. If one leaves, the other one is disconnected too, and the room is gone.
 GET /health answers "ok". Nothing is stored or logged.
 """
-import asyncio, base64, hashlib, os, secrets, sys, time
+import asyncio, base64, hashlib, ipaddress, os, secrets, sys, time
 
 LETTERS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # none that look alike; Labryothek/Online.cs knows them too
 CODE, ROOMS, PER_ADDRESS, PER_MINUTE = 6, 50, 8, 30
@@ -53,13 +53,15 @@ class Player:
     async def message(self):
         """The next text or binary message."""
         while True:
+            if self.code and not self.partner and time.monotonic() - self.since > WAITING:  # looked at with every ping or answer to one
+                raise Gone
             coming = asyncio.ensure_future(self.frame())
             try:
                 for quiet in range(PATIENCE + 1):
                     done, _ = await asyncio.wait({coming}, timeout=QUIET)
                     if done:
                         break
-                    if quiet == PATIENCE or self.code and not self.partner and time.monotonic() - self.since > WAITING:
+                    if quiet == PATIENCE:
                         raise Gone
                     await self.send(PING, b"")
                 kind, data = coming.result()
@@ -71,6 +73,12 @@ class Player:
                 return kind, data
             elif kind != PONG:
                 raise Gone
+
+
+def line_of(address):
+    """Whom to count: a home has a whole /64 of IPv6 addresses."""
+    ip = ipaddress.ip_address(address)
+    return address if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
 
 
 class Relay:
@@ -96,7 +104,7 @@ class Relay:
         if not lines[0].startswith("GET / ") or fields.get("upgrade", "").lower() != "websocket" or "sec-websocket-key" not in fields or "origin" in fields:
             return answer("404 Not Found")
         # Behind the tunnel everything comes from this machine
-        address = fields.get("cf-connecting-ip") or player.writer.get_extra_info("peername")[0]
+        address = line_of(fields.get("cf-connecting-ip") or player.writer.get_extra_info("peername")[0])
         if not self.allows(address, int(time.time() // 60)) or self.open.get(address, 0) >= PER_ADDRESS or sum(self.open.values()) >= 2 * ROOMS + 20:
             return answer("429 Too Many Requests")
         accept = base64.b64encode(hashlib.sha1((fields["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -134,7 +142,7 @@ class Relay:
                 if kind != BINARY or not player.partner:
                     raise Gone
                 await player.partner.send(BINARY, data)
-        except (Gone, OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
+        except (Gone, OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
             pass
         finally:
             if address:
@@ -151,7 +159,7 @@ class Relay:
 
 
 async def selftest():
-    global QUIET
+    global QUIET, WAITING
     QUIET = 0.2
     relay = Relay()
     server = await asyncio.start_server(relay.serve, "127.0.0.1", 0, limit=LONGEST + 1024)
@@ -209,6 +217,17 @@ async def selftest():
     f, to_f, _ = await connect()
     to_f.write(b"\x82\xff" + (1 << 40).to_bytes(8, "big"))
     assert (await hear(f))[0] == CLOSE
+    g, to_g, _ = await connect()  # waits too long, though it pings all the time
+    say(to_g, TEXT, b"host")
+    await hear(g)
+    WAITING = 0.3
+    for _ in range(5):
+        say(to_g, PING, b"")
+        await asyncio.sleep(0.1)
+    while (kind := (await hear(g))[0]) == PONG:
+        pass
+    assert kind == CLOSE
+    assert line_of("2001:db8::1") == line_of("2001:db8::ffff:1") != line_of("2001:db8:0:1::1") and line_of("192.0.2.1") != line_of("192.0.2.2")
     await asyncio.sleep(0.1)
     assert not relay.rooms and not relay.open
     for _ in range(PER_MINUTE):
