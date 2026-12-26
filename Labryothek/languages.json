@@ -488,5 +488,7 @@
 
 "Reflections": ["Spiegelungen", "Reflejos", "Reflets", "Reflexos", "Отражения", "反射"],
 
-"Deep stone": ["Plastischer Stein", "Piedra con relieve", "Pierre en relief", "Pedra em relevo", "Рельефный камень", "立体石材"]
+"Deep stone": ["Plastischer Stein", "Piedra con relieve", "Pierre en relief", "Pedra em relevo", "Рельефный камень", "立体石材"],
+"Fine details": ["Feine Details", "Detalles finos", "Détails fins", "Detalhes finos", "Мелкие детали", "精细细节"],
+"Adaptive resolution": ["Auflösung anpassen", "Resolución adaptable", "Résolution adaptative", "Resolução adaptável", "Подстройка разрешения", "自适应分辨率"]
 }

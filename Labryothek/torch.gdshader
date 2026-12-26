@@ -8,6 +8,11 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, depth_test_disabled,
 instance uniform float power = 1.0; // goes down with the light
 instance uniform float own = 0.0;
 uniform sampler2D depth : hint_depth_texture, repeat_disable, filter_nearest;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY // OpenGL, for very old PCs, counts from -1
+#define DEPTH_OF(z) ((z) * 2.0 - 1.0)
+#else
+#define DEPTH_OF(z) (z)
+#endif
 uniform vec3 trail[5];              // blown aside, in heights of the fire
 varying vec3 at;
 varying flat float size;
@@ -23,7 +28,7 @@ void fragment() {
 	vec3 eye = (CAMERA_POSITION_WORLD - NODE_POSITION_WORLD) / size;
 	float low = mix(0.3, 1.0, smoothstep(0.0, 1.0, power)), slim = mix(0.55, 1.0, smoothstep(0.0, 0.7, power));
 	vec3 grown = vec3(slim, low, slim);
-	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).x, 1.0);
+	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, DEPTH_OF(texture(depth, SCREEN_UV).x), 1.0);
 	vec3 before = eye + (at - eye) * (solid.z / solid.w) / VERTEX.z; // the solid thing behind or in front of it
 	vec4 fire = fire_seen(eye / grown, normalize((at - eye) / grown), length((before - eye) / grown), mod(TIME, 600.0) * 0.55, own, trail);
 	fire *= smoothstep(0.0, 0.06, power);

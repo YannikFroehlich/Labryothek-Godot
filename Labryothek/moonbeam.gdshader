@@ -6,6 +6,11 @@ render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, shadows_
 #include "fire.gdshaderinc"
 
 uniform sampler2D depth : hint_depth_texture, repeat_disable, filter_nearest;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY // OpenGL, for very old PCs, counts from -1
+#define DEPTH_OF(z) ((z) * 2.0 - 1.0)
+#else
+#define DEPTH_OF(z) (z)
+#endif
 uniform float steep = 1.05;
 const vec2 opening = vec2(0.19, 0.5); // half
 uniform vec3 low; // the box
@@ -49,7 +54,7 @@ void fragment() {
 	float whole = length(way);
 	way /= whole;
 	// Only as far as something solid
-	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).x, 1.0);
+	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, DEPTH_OF(texture(depth, SCREEN_UV).x), 1.0);
 	float reach = whole * (solid.z / solid.w) / VERTEX.z;
 	vec3 safe = mix(way, vec3(1e-5), lessThan(abs(way), vec3(1e-5)));
 	vec3 one = (low - eye) / safe, two = (high - eye) / safe, enter = min(one, two), leave = max(one, two);

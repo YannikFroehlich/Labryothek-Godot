@@ -356,6 +356,8 @@ public partial class Main : Node3D
         if (checkFolder == null)
         {
             discord = new Discord("1585783911492096044");
+            if (!menu.Welcomed)
+                ChoosePreset();
             menu.Visible = false;
             Load(() =>
             {
@@ -502,7 +504,7 @@ public partial class Main : Node3D
         view.Msaa3D = smooth switch { 2 => Viewport.Msaa.Msaa2X, 3 => Viewport.Msaa.Msaa4X, 4 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
         view.Scaling3DMode = fsr switch { 1 => Viewport.Scaling3DModeEnum.Fsr, 2 => Viewport.Scaling3DModeEnum.Fsr2, _ => Viewport.Scaling3DModeEnum.Bilinear };
         view.FsrSharpness = 2 * (1 - options["sharp"]); // there 0 is the sharpest
-        view.Scaling3DScale = fsr == 0 ? 1 : options["scale"];
+        ApplySpeed();
 
         foreach (var (bus, name) in new[] { ("Master", "volume"), (Sounds.Ambience, "ambience"), (Sounds.Effects, "effects"), (Sounds.Ghost, "voices"), (Sounds.Interface, "interface"), (Sounds.Music, "music") })
             AudioServer.SetBusVolumeDb(AudioServer.GetBusIndex(bus), Mathf.LinearToDb(Math.Max(0.0001f, options[name])));
@@ -839,6 +841,7 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         PlayMusic((float)Math.Min(delta, 0.1));
+        KeepSpeed((float)delta);
         if (Loading && KeepLoading(delta))
             return;
         if (discord != null && (discordIn -= delta) < 0)

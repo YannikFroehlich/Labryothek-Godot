@@ -1,0 +1,100 @@
+using Godot;
+
+namespace Labryothek;
+
+/// <summary>
+/// Fits the graphics to the PC: a preset at the first start, and fewer pixels while the graphics card cannot keep up.
+/// </summary>
+public partial class Main
+{
+    private const float Smooth = 60, Least = 0.4f; // pictures per second to reach; the smallest render scale
+    private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
+        LightLens = new() { Code = LensShader.Code.Replace("shader_type canvas_item;", "shader_type canvas_item;\n#define LIGHT") };
+
+    private float share = 1;       // of the render scale, while the graphics card is too slow for all of it
+    private float slowFor, idleFor; // seconds
+    private readonly List<double> drawn = new(); // ms per picture, while a preset is tried
+    private int trying = -1;       // which one; -1 = none
+
+    private void ApplySpeed()
+    {
+        bool detail = options["detail"] > 0;
+        var view = GetViewport();
+        var shader = detail ? LensShader : LightLens;
+        if (lens.Shader != shader)
+            lens.Shader = shader;
+        view.AnisotropicFilteringLevel = detail ? Viewport.AnisotropicFiltering.Anisotropy4X : Viewport.AnisotropicFiltering.Anisotropy2X;
+        view.PositionalShadowAtlasSize = detail ? 4096 : 2048;
+        if (options["adapt"] == 0)
+            share = 1;
+        view.Scaling3DScale = options["fsr"] == 0 ? 1 : Math.Max(Math.Min(Least, options["scale"]), options["scale"] * share);
+        RenderingServer.ViewportSetMeasureRenderTime(view.GetViewportRid(), options["adapt"] > 0 || trying >= 0 || checkFolder != null);
+    }
+
+    /// <summary>
+    /// The first start: nobody has chosen yet. A guess by the kind of graphics card, then the menu shows whether it is right.
+    /// </summary>
+    private void ChoosePreset()
+    {
+        if (options.Text("options", "graphics") != null)
+            return;
+        trying = RenderingServer.GetVideoAdapterType() == RenderingDevice.DeviceType.DiscreteGpu ? 2 : 0;
+        options.Preset = trying;
+    }
+
+    private void KeepSpeed(float dt)
+    {
+        if (Loading || !DisplayServer.WindowIsFocused() && Argument("hidden") == null)
+            return;
+        double card = RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid());
+        if (trying >= 0)
+            TryPreset(card);
+        else if (options["adapt"] > 0 && options["fsr"] > 0)
+            Adapt(dt, card, Engine.GetFramesPerSecond());
+    }
+
+    /// <summary>
+    /// Down while it is too slow, or from low to medium if there is plenty of room. Ends when the player chooses.
+    /// </summary>
+    private void TryPreset(double card)
+    {
+        if (options["graphics"] != trying || menu.Welcomed)
+        {
+            trying = -1;
+            ApplySpeed();
+            return;
+        }
+        drawn.Add(card);
+        if (drawn.Count < 60)
+            return;
+        double typical = drawn.Skip(30).Order().ElementAt(15); // the first ones still make shaders
+        drawn.Clear();
+        int next = typical > 11 && trying > 0 ? trying - 1 : typical is > 0 and < 4 && trying == 0 ? 1 : -1;
+        if (next >= 0)
+            options.Preset = next;
+        trying = next == 1 && typical < 4 ? -1 : next; // up only once, or it would go to and fro
+        ApplySpeed();
+        if (menu.Visible && menu.Current == Menu.Page.Welcome)
+            menu.Refresh();
+    }
+
+    /// <summary>
+    /// Fewer pixels at once when pictures come too late because of the graphics card, more again only after a while with plenty of room.
+    /// </summary>
+    private void Adapt(float dt, double card, double fps)
+    {
+        int limit = Engine.MaxFps;
+        float wanted = Math.Min(Smooth, limit > 0 ? limit : Smooth);
+        double load = card * wanted / 1000; // 1 = just in time
+        bool late = fps < wanted * 0.93f && load > 0.75;
+        (slowFor, idleFor) = (late ? slowFor + dt : 0, load is > 0 and < 0.6 ? idleFor + dt : 0);
+        float next = slowFor > 1 ? share * Math.Clamp((float)Math.Sqrt(0.85 / load), 0.75f, 0.95f) : idleFor > 5 ? share * 1.08f : share;
+        next = Math.Clamp(next, Least / Math.Max(Least, options["scale"]), 1);
+        if (slowFor > 1 || idleFor > 5)
+            (slowFor, idleFor) = (0, 0);
+        if (next == share)
+            return;
+        share = next;
+        ApplySpeed();
+    }
+}

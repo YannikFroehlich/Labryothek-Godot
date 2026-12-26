@@ -165,6 +165,7 @@ public partial class Menu
                 if (fsr > 0)
                 {
                     Slider("Render scale", "scale", Percent, Compare);
+                    Choice("Adaptive resolution", "adapt", OffOn, Compare);
                     Slider("Sharpness", "sharp", Percent);
                 }
                 var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" };
@@ -185,7 +186,8 @@ public partial class Menu
                 Choice("Reflections", "reflect", OffOn, Compare);
                 Choice("Deep stone", "relief", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
-                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow");
+                Choice("Fine details", "detail", OffOn, Compare);
+                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt");
                 break;
             case "Audio":
                 Volumes();

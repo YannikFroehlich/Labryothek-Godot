@@ -20,7 +20,7 @@ public partial class Menu
     public bool Welcomed
     {
         get => options.Text("options", "welcomed") != null;
-        private set => options.SetText("options", "welcomed", value ? "yes" : null);
+        set => options.SetText("options", "welcomed", value ? "yes" : null);
     }
 
     public void ShowWelcome(int page)
