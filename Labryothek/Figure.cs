@@ -17,6 +17,8 @@ public abstract partial class Figure : Node3D
     protected Quaternion[] pose = null!; // the sum of all moves at work, by weight
     protected int hips;
 
+    private const int ShadowTriangles = 40_000; // instead of 100 to 330 thousand: the lantern draws a shadow for up to six sides
+
     protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
     {
         var (file, state) = (new GltfDocument(), new GltfState());
@@ -33,8 +35,62 @@ public abstract partial class Figure : Node3D
                     (material.VertexColorUseAsAlbedo, material.VertexColorIsSrgb) = (true, false); // the importer leaves some of them grey
                     paint(material);
                 }
+            if (Rough((ArrayMesh)part.Mesh) is not { } rough)
+                continue;
+            part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            part.AddChild(new MeshInstance3D
+            {
+                Mesh = rough, Skin = part.Skin, Skeleton = "../" + part.Skeleton, Layers = layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+            });
         }
         return model;
+    }
+
+    /// <summary>
+    /// The shape with few triangles, in one piece and without colours: enough for a shadow. Null = it has few as it is.
+    /// </summary>
+    private static ArrayMesh? Rough(ArrayMesh mesh)
+    {
+        var (points, bones, weights, corners) = (new List<Vector3>(), new List<int>(), new List<float>(), new List<int>());
+        for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+        {
+            var from = mesh.SurfaceGetArrays(i);
+            corners.AddRange(from[(int)Mesh.ArrayType.Index].AsInt32Array().Select(corner => corner + points.Count));
+            points.AddRange(from[(int)Mesh.ArrayType.Vertex].AsVector3Array());
+            bones.AddRange(from[(int)Mesh.ArrayType.Bones].AsInt32Array());
+            weights.AddRange(from[(int)Mesh.ArrayType.Weights].AsFloat32Array());
+        }
+        if (corners.Count / 3 <= ShadowTriangles)
+            return null;
+
+        // Points at the same place are one now that colours and edges do not matter
+        int each = bones.Count / points.Count;
+        var (first, place) = (new Dictionary<Vector3, int>(), new List<int>());
+        int[] Kept(IEnumerable<int> which) => which.Select(point =>
+        {
+            if (first.TryAdd(points[point], place.Count))
+                place.Add(point);
+            return first[points[point]];
+        }).ToArray();
+        Godot.Collections.Array Arrays(int[] indices)
+        {
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = place.Select(point => points[point]).ToArray();
+            arrays[(int)Mesh.ArrayType.Bones] = place.SelectMany(point => bones.GetRange(point * each, each)).ToArray();
+            arrays[(int)Mesh.ArrayType.Weights] = place.SelectMany(point => weights.GetRange(point * each, each)).ToArray();
+            arrays[(int)Mesh.ArrayType.Index] = indices;
+            return arrays;
+        }
+        var tool = new SurfaceTool();
+        tool.CreateFromArrays(Arrays(Kept(corners)));
+#pragma warning disable CS0618 // its reason, "does not preserve normals or UVs", does not matter for a shadow
+        var few = tool.GenerateLod(1, ShadowTriangles * 3).Select(i => place[i]).ToArray();
+#pragma warning restore CS0618
+        (first, place) = (new(), new()); // and only the points that are left: every one of them has to follow the bones
+        var rough = new ArrayMesh();
+        rough.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, Arrays(Kept(few)));
+        return rough;
     }
 
     protected void Rig(Node3D model)

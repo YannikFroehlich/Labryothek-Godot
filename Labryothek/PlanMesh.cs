@@ -108,7 +108,7 @@ public partial class MazeMesh
                     }
                 foreach (var thing in plan.Things.Where(t => ChunkAt(Flat(t.At)) == (chunkX, chunkZ)))
                     Stand(thing, plan.RoomAt(thing.At.X, thing.At.Z)?.Tall == true, parent);
-                parent.AddChild(new MeshInstance3D { Mesh = carpenter.Build() });
+                carpenter.Place(parent);
                 var area = new Rect2(chunkX * ChunkSize, chunkZ * ChunkSize, ChunkSize, ChunkSize);
                 if (books.Count > 0)
                 {

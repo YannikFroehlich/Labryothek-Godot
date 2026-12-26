@@ -176,7 +176,7 @@ public partial class MazeMesh
                 else if (!model && cell.Stairs == null)
                     Corners(cell);
             }
-            parent.AddChild(new MeshInstance3D { Mesh = carpenter.Build() });
+            carpenter.Place(parent);
             var many = books.Build();
             parent.AddChild(many);
             Decor.Loose(many.Multimesh, loose);

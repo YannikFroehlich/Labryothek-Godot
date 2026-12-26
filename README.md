@@ -108,6 +108,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
   still moves a little. Settings: Video > Film look and Motion blur, Game > Head movement.
   Its sounds are made by `python tools/make_ghost_sounds.py Labryothek/Sounds`.
 - (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. The frame rate is shown on a small plate (`FrameRate.cs`), if switched on. Upscaling (`fsr`): off, FSR 1 (fast, used by low) or FSR 2 (better, smooths the edges itself), with the render scale. Low is meant for laptops without a graphics card of their own.
+- Weak PCs (`Speed.cs`): at the first start the game picks the preset itself, high for a graphics card of its own and low for one inside the processor, and corrects it by what the menu costs. On low, "Adaptive resolution" draws fewer
+  pixels while the graphics card is too slow for 60 frames per second and more again later, and without "Fine details" the lens (`lens.gdshader`) leaves out everything that needs a blurred picture. For all presets, shadows come from simpler
+  shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Languages: English, German, Spanish, French, Portuguese (Brazil), Russian and simplified Chinese, chosen under Settings > Game; at first that of the system. The code is written in English,
   `languages.json` has every text in the other languages side by side (`Languages.cs`). `--language=de` starts a check run in another one.
@@ -151,6 +154,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--ghost=0` to `2`: asleep, awake, blind; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--hidden=1`: off the screen, without the focus and without VSync (`tools/hidden.sh`); `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
+  `--only=weak --plan=any`: what a frame costs in five places on each preset, or with `--sets=aa=1;shadows=0,fog=1` for changes to low; a weak PC on a strong one: `--rendering-driver d3d12 --gpu-index 1` before the `--` paints with the processor, `start /affinity 3` leaves two threads;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.

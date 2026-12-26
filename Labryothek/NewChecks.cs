@@ -250,6 +250,109 @@ public partial class Main
         Expect(!InMenu && partner.Figure is not { Visible: true }, "the host goes on alone");
     }
 
+    /// <summary>
+    /// What the game makes of a slow graphics card, with made-up times: one that needs 2 ms per picture on low, 4 on medium and 7 on high, times "weak".
+    /// </summary>
+    private async Task CheckSpeed()
+    {
+        int First(double weak, bool own)
+        {
+            options.Preset = trying = own ? 2 : 0;
+            menu.Welcomed = false;
+            for (int i = 0; i < 1000 && trying >= 0; i++)
+                TryPreset(weak * new[] { 2, 4, 7, 12 }[options.Preset]);
+            Expect(trying < 0, "comes to an end");
+            return options.Preset;
+        }
+        Expect(First(1, own: true) == 2 && First(2, own: true) == 1 && First(5, own: true) == 0, "a card of its own: high, medium or low");
+        Expect(First(1, own: false) == 1 && First(4, own: false) == 0, "one in the processor: medium or low");
+        (options.Preset, trying) = (2, 2);
+        options.Preset = 3;
+        TryPreset(99);
+        Expect(trying < 0 && options.Preset == 3, "the player's choice counts");
+
+        double Play(double weak, bool vsync = true) // half of the time goes by the pixels
+        {
+            for (int i = 0; i < 60 * 60; i++)
+            {
+                double card = weak * (0.5 + 0.5 * share * share);
+                Adapt(1 / 60f, card, Math.Min(vsync ? 60 : 999, 1000 / card));
+            }
+            return share;
+        }
+        options.Preset = 0;
+        Expect(Play(8) == 1, "fast enough: all pixels");
+        Expect(Play(22) is > 0.6 and < 0.95 && GetViewport().Scaling3DScale < 0.62f, $"too slow: fewer pixels, {share:0.00}");
+        float then = share;
+        Expect(Play(22) == then, "and it stays so, without going to and fro");
+        Expect(Play(60) < 0.62 && GetViewport().Scaling3DScale >= Least - 0.001f, "never too coarse");
+        Expect(Play(6) == 1, "all of them again");
+        Adapt(2, 2, 20);
+        Expect(share == 1, "a slow processor does not cost pixels");
+        Play(60);
+        options.Preset = 2;
+        Expect(share == 1 && GetViewport().Scaling3DScale == 1 && lens.Shader == LensShader, "high does without");
+        await Wait(0);
+    }
+
+    /// <summary>
+    /// How fast the game is with little: the presets, or "--sets=aa=1;shadows=0,fog=1" on top of low. In five rooms and corridors, without the ghost; "--frames=40" for each.
+    /// A weak PC on a strong one: --rendering-driver d3d12 --gpu-index 1 paints with the processor (WARP), and "start /affinity 3" leaves two threads.
+    /// </summary>
+    private async Task CheckWeak()
+    {
+        options["difficulty"] = 1;
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        GD.Print($"{RenderingServer.GetVideoAdapterName()}, {RenderingServer.GetVideoAdapterType()}, {RenderingServer.GetCurrentRenderingDriverName()}, {RenderingServer.GetCurrentRenderingMethod()}");
+        var view = GetViewport().GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(view, true);
+        int frames = int.Parse(Argument("frames") ?? "40");
+        var places = plan!.Rooms.OrderByDescending(r => r.Reach).Take(3).Select(r => r.Middle).Concat(plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).OrderByDescending(s => LongestView(s).Far).Take(2))
+            .Select(s => plan.Distance(s.X, s.Z) < -0.35 ? s : plan.Way(s, plan.Start).Skip(6).DefaultIfEmpty(plan.Start).First()).Take(int.Parse(Argument("places") ?? "5")).ToList();
+        async Task Measure(string name)
+        {
+            var lines = new List<double[]>();
+            foreach (var (place, n) in places.Select((p, i) => (p, i)))
+            {
+                (x, z, pitch, yaw, fuel) = ((float)place.X, (float)place.Z, 0, LongestView(place).Yaw, BurnSeconds);
+                notice.Stop();
+                for (int i = 0; i < 6; i++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                var all = new List<double[]>();
+                for (int i = 0; i < frames; i++)
+                {
+                    ulong before = Time.GetTicksUsec();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    all.Add(new[] { (Time.GetTicksUsec() - before) / 1000.0, RenderingServer.ViewportGetMeasuredRenderTimeGpu(view), RenderingServer.ViewportGetMeasuredRenderTimeCpu(view) + RenderingServer.GetFrameSetupTimeCpu(),
+                        Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000, Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame), Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1000 });
+                }
+                lines.Add(Enumerable.Range(0, 6).Select(k => all.Select(a => a[k]).Order().ElementAt(frames / 2)).ToArray());
+                if (Argument("shots") != null)
+                    await Shot($"{name.Replace('=', '-').Replace(',', '_')}_{n}");
+            }
+            double Mean(int k) => lines.Average(l => l[k]);
+            GD.Print($"WEAK {name,-26} frame {Mean(0):0.0} ms, GPU {Mean(1):0.00} ({string.Join(" ", lines.Select(l => $"{l[1]:0.0}"))}), CPU for drawing {Mean(2):0.00}, game {Mean(3):0.00}, {Mean(4):0} draws, {Mean(5):0} k triangles, {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB");
+        }
+        await Wait(0.5f);
+        if (Argument("sets") is not { } sets)
+            foreach (int preset in new[] { 0, 1, 2, 3 })
+            {
+                options.Preset = preset;
+                await Measure(Menu.Presets[preset]);
+            }
+        else
+            foreach (string set in sets.Split(';'))
+            {
+                options.Preset = 0;
+                foreach (string part in set.Split(',').Where(p => p.Contains('=')))
+                    options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
+                await Measure(set == "" ? "Low" : set);
+            }
+    }
+
     private async Task CheckBuilder()
     {
         menu.Visible = false;

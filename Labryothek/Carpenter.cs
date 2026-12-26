@@ -16,7 +16,7 @@ public class Carpenter
         public readonly List<int> Indices = new();
     }
 
-    private static readonly int[] BoxIndices = CreateBoxIndices();
+    private static readonly int[] BoxIndices = CreateBoxIndices(false), PlainIndices = CreateBoxIndices(true);
     private readonly Dictionary<Material, Part> parts = new();
     private readonly Random random;
 
@@ -75,14 +75,35 @@ public class Carpenter
             arrays[(int)Mesh.ArrayType.Index] = part.Indices.ToArray();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+
         }
         return mesh;
     }
 
     /// <summary>
+    /// The pieces, and a second shape that only throws their shadow: one for all materials and without the round edges, a quarter of the triangles.
+    /// (Not as the mesh's own ShadowMesh: the engine takes that one for the depth of the picture too, where both have to be exactly alike.)
+    /// </summary>
+    public void Place(Node3D parent)
+    {
+        parent.AddChild(new MeshInstance3D { Mesh = Build(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        var points = parts.Values.SelectMany(part => part.Points).Where((_, i) => i % 3 == 0).ToArray();
+        if (points.Length == 0)
+            return;
+        var simple = new Godot.Collections.Array();
+        simple.Resize((int)Mesh.ArrayType.Max);
+        simple[(int)Mesh.ArrayType.Vertex] = points;
+        simple[(int)Mesh.ArrayType.Index] = Enumerable.Range(0, points.Length / 8).SelectMany(box => PlainIndices.Select(i => box * 8 + i)).ToArray();
+        var plain = new ArrayMesh();
+        plain.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, simple);
+        parent.AddChild(new MeshInstance3D { Mesh = plain, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly, GIMode = GeometryInstance3D.GIModeEnum.Disabled });
+    }
+
+    /// <summary>
     /// 6 faces, 12 cut edges and 8 cut corners. Vertex = corner * 3 + axis of the face it belongs to.
     /// </summary>
-    private static int[] CreateBoxIndices()
+    /// <param name="plain">Only the 6 faces, between the 8 points that belong to the first axis, and vertex = corner. This box lies inside the round one, so it never hides it.</param>
+    private static int[] CreateBoxIndices(bool plain)
     {
         var indices = new List<int>();
         static Vector3 Corner(int c) => new((c & 1) * 2 - 1, (c >> 1 & 1) * 2 - 1, (c >> 2 & 1) * 2 - 1);
@@ -107,16 +128,19 @@ public class Carpenter
         for (int axis = 0; axis < 3; axis++)
         {
             int p = 1 << (axis + 1) % 3, q = 1 << (axis + 2) % 3;
+            int own = plain ? 0 : axis;
             foreach (int side in new[] { 0, 1 << axis })
-                Quad(side * 3 + axis, (side | p) * 3 + axis, (side | p | q) * 3 + axis, (side | q) * 3 + axis);
+                Quad(side * 3 + own, (side | p) * 3 + own, (side | p | q) * 3 + own, (side | q) * 3 + own);
+            if (plain)
+                continue;
             foreach (int edge in new[] { 0, p, q, p | q }) // the four edges along this axis
             {
                 int end = edge | 1 << axis, one = (axis + 1) % 3, two = (axis + 2) % 3;
                 Quad(edge * 3 + one, end * 3 + one, end * 3 + two, edge * 3 + two);
             }
         }
-        for (int corner = 0; corner < 8; corner++)
+        for (int corner = 0; corner < 8 && !plain; corner++)
             Triangle(corner * 3, corner * 3 + 1, corner * 3 + 2);
-        return indices.ToArray();
+        return plain ? indices.Select(i => i / 3).ToArray() : indices.ToArray();
     }
 }

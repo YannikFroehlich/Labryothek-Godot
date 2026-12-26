@@ -4,7 +4,12 @@ shader_type canvas_item;
 // while it has its eye on you the picture narrows, ink runs in from the edges and beats with the heart.
 // Only when it has you, the picture tears; earlier that would look like a stuttering game.
 
+// With LIGHT (Speed.cs) for weak graphics cards: the colours, the dark corners and the fear stay; without what needs a blurred copy of the picture
+#ifdef LIGHT
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
+#else
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+#endif
 uniform float film = 1.0;       // 0..1: how much of the film look
 uniform vec2 sweep = vec2(0.0); // how far the picture moved while the shutter was open, in screens
 uniform float amount = 0.0;     // fear
@@ -13,7 +18,11 @@ uniform float pulse = 0.0;      // the heart
 uniform vec2 pixels = vec2(1920.0, 1080.0); // of the picture
 uniform float gamma = 1.0;      // > 1: the dark parts become brighter, the bright ones hardly
 
+#ifdef LIGHT
+const int SAMPLES = 4;
+#else
 const int SAMPLES = 8;
+#endif
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -45,7 +54,8 @@ vec3 blurred(vec2 uv, float level, vec2 pixel) {
 
 // What a photographer would have made of it
 vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
-	vec2 pixel = 1.0 / pixels;
+	vec2 pixel = 1.0 / pixels, page = vec2(place.x * pixel.y / pixel.x, place.y);
+#ifndef LIGHT
 	// An old lens: sharp in the middle, soft towards the corners
 	vec3 around = blurred(uv, 1.6, pixel);
 	color = max(mix(color + (color - around) * 0.35 * (1.0 - far), around, smoothstep(0.35, 1.1, far) * 0.8), vec3(0.0));
@@ -63,10 +73,12 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
 		streak += weight * (max(textureLod(screen, uv + vec2(off, 0.0), 4.0).rgb - 0.62, 0.0) + max(textureLod(screen, uv - vec2(off, 0.0), 4.0).rgb - 0.62, 0.0));
 	}
 	halo += streak * vec3(0.16, 0.15, 0.20);
-	vec2 page = vec2(place.x * pixel.y / pixel.x, place.y);
 	float smear = pow(noise(page * vec2(5.0, 9.0) + 1.8 * noise(page * 4.0)), 2.0) * 0.6 + smoothstep(0.80, 0.95, noise(page * 46.0)) * 0.12;
 	halo += smear * max(wider - 0.25, 0.0) * 0.35 * vec3(1.0, 0.86, 0.72);
 	color = 1.0 - (1.0 - min(color, vec3(1.0))) * (1.0 - min(halo, vec3(1.0)));
+#else
+	color *= 1.12; // as bright as with the halo
+#endif
 
 	// The copy: less colour in the dark, deep shadows of cold green and blue, skin and fire of amber, a soft shoulder
 	float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -117,8 +129,12 @@ void fragment() {
 	// Grain: soft clumps of silver, strongest in the middle tones, a little of it in colour
 	float light = dot(color, vec3(0.2126, 0.7152, 0.0722)), tones = 0.35 + 2.2 * sqrt(clamp(light, 0.0, 1.0)) * (1.0 - clamp(light, 0.0, 1.0));
 	vec2 speck = FRAGCOORD.xy / 1.7 + vec2(hash(vec2(moment, 1.0)), hash(vec2(moment, 2.0))) * 311.0;
+#ifdef LIGHT
+	color += film * tones * (noise(speck) - 0.5) * 0.07;
+#else
 	float silver = noise(speck) + 0.6 * noise(speck * 2.1 + 40.0) - 0.8;
 	color += film * tones * (silver * vec3(0.050, 0.046, 0.052) + (vec3(noise(speck * 1.3 + 90.0), noise(speck * 1.3 + 170.0), noise(speck * 1.3 + 250.0)) - 0.5) * 0.014);
+#endif
 	color += (hash(floor(FRAGCOORD.xy / 2.0) + moment) - 0.5) * 0.09 * amount;
 	// Darker towards the corners, the blue last: they sink into the night instead of into grey
 	color *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), film * smoothstep(0.10, 1.12, far * (0.94 + 0.12 * noise(SCREEN_UV * 3.0))));
