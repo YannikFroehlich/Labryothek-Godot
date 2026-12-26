@@ -18,12 +18,12 @@ public partial class MazeMesh
 
     /// <param name="tint">Above 1 makes it lighter.</param>
     /// <param name="scale">Repeats per cell.</param>
-    private static StandardMaterial3D Photographed(string asset, Color tint, float scale, float relief = 1, float roughness = 1)
+    private static StandardMaterial3D Photographed(string asset, Color tint, float scale, float relief = 1, float roughness = 1, string? color = null)
     {
         var surface = Photo(asset, "surface");
         return new StandardMaterial3D
         {
-            AlbedoColor = tint, AlbedoTexture = Photo(asset, "color"), NormalEnabled = true, NormalTexture = Photo(asset, "normal"), NormalScale = relief,
+            AlbedoColor = tint, AlbedoTexture = Photo(color ?? asset, "color"), NormalEnabled = true, NormalTexture = Photo(asset, "normal"), NormalScale = relief,
             RoughnessTexture = surface, RoughnessTextureChannel = BaseMaterial3D.TextureChannel.Green, Roughness = roughness,
             AOEnabled = true, AOTexture = surface, AOTextureChannel = BaseMaterial3D.TextureChannel.Red, AOLightAffect = 0.5f,
             Uv1Scale = new Vector3(scale, scale, 1), VertexColorUseAsAlbedo = true, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic

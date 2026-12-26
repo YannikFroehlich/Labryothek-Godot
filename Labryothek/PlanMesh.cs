@@ -96,7 +96,7 @@ public partial class MazeMesh
                     if (arch)
                         Arch(at, half);
                     else
-                        carpenter.Box(Wood, at, new(-half - 0.2f, Height - 0.13f, -0.07f), new(half + 0.2f, Height + 0.02f, 0.07f), 0, Between(0.6f, 0.8f), 0.012f);
+                        carpenter.Box(Timbers, at, new(-half - 0.2f, Height - 0.13f, -0.07f), new(half + 0.2f, Height + 0.02f, 0.07f), 0, Between(0.6f, 0.8f), 0.012f);
                 bool Here(Block block) => ChunkAt(Flat(block.At)) == (chunkX, chunkZ);
                 foreach (var door in plan.Doors.Where(Here))
                     BesideDoor(door);
@@ -135,12 +135,12 @@ public partial class MazeMesh
     {
         var at = new Transform3D(Basis.Identity, new Vector3(x, 0, z));
         const int boards = 5;
-        carpenter.Box(Wood, at, new(0, -0.1f, 0), new(1, -0.03f, 1), 0, 0.2f, 0); // dark between them
+        carpenter.Box(Oak, at, new(0, -0.1f, 0), new(1, -0.03f, 1), 0, 0.2f, 0); // dark between them
         for (int i = 0; i < boards; i++)
         {
             float from = i / (float)boards + 0.004f, to = (i + 1) / (float)boards - 0.004f, end = Between(0.15f, 0.85f), high = Between(-0.008f, 0.002f);
             foreach (var (left, right) in (x + i * 3) % 4 == 0 ? new[] { (0f, end - 0.003f), (end + 0.003f, 1f) } : new[] { (0f, 1f) }) // where two boards meet
-                carpenter.Box(Wood, at, new(left, -0.05f, from), new(right, high, to), 0, Between(0.72f, 1), 0.004f);
+                carpenter.Box(Oak, at, new(left, -0.05f, from), new(right, high, to), 0, Between(0.72f, 1), 0.004f);
         }
     }
 

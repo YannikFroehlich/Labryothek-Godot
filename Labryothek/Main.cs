@@ -419,7 +419,8 @@ public partial class Main : Node3D
         backdrop = true;
         if (plan != null)
         {
-            var (from, view) = plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).Select(s => (s, LongestView(s))).MaxBy(v => v.Item2.Far);
+            var (from, view) = plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).Select(s => (s, LongestView(s)))
+                .MaxBy(v => (Flat(v.s, v.Item2.Yaw), v.Item2.Far)); // on stairs the figures would stand in the steps
             (x, z, backdropYaw) = ((float)from.X, (float)from.Z, view.Yaw);
         }
         int longest = plan != null ? 99 : 0;
@@ -434,6 +435,12 @@ public partial class Main : Node3D
             }
         OpenMenu(Menu.Page.Main);
     }
+
+    /// <summary>
+    /// Whether the floor stays level from here to where the figures of the main menu stand.
+    /// </summary>
+    private bool Flat(Core.Spot from, float way) => Enumerable.Range(1, 10).All(i =>
+        Mathf.IsEqualApprox(FloorAt((float)from.X + Mathf.Sin(way) * i * 0.3f, (float)from.Z - Mathf.Cos(way) * i * 0.3f), FloorAt((float)from.X, (float)from.Z)));
 
     /// <summary>
     /// The view sways a little, and far down the corridor something listens.

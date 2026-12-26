@@ -264,7 +264,7 @@ public partial class MazeMesh
         {
             var way = to - from;
             var beam = at * new Transform3D(new Basis(Vector3.Back, Mathf.Atan2(way.Y, way.X)), new Vector3(from.X, from.Y, 0));
-            carpenter.Box(Wood, beam, new(0, -half, -0.05f), new(way.Length(), half, front), 0, shade * Between(0.6f, 0.8f), 0.01f);
+            carpenter.Box(Timbers, beam, new(0, -half, -0.05f), new(way.Length(), half, front), 0, shade * Between(0.6f, 0.8f), 0.01f);
         }
         if (wide > 0.55f) // struts, set in between the others
         {
@@ -301,22 +301,22 @@ public partial class MazeMesh
     {
         const float high = 0.62f;
         float wide = right - left;
-        carpenter.Box(Wood, at, new(left, 0, -0.08f), new(right, Height, -0.03f), 0, shade * 0.4f, 0);
+        carpenter.Box(Panel, at, new(left, 0, -0.08f), new(right, Height, -0.03f), 0, shade * 0.4f, 0);
         Quad(at, new Vector2(wide, Height - high), new Vector3((left + right) / 2, (Height + high) / 2, -0.004f), "wallpaper").SetInstanceShaderParameter("shade", (float)color);
-        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, high, -0.018f), 1, shade * 0.6f, 0.001f);
-        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, Plinth, 0.018f), 0, shade * 0.75f, 0.01f);
+        carpenter.Box(Panel, at, new(left, 0, -0.06f), new(right, high, -0.018f), 1, shade * 0.6f, 0.001f);
+        carpenter.Box(Panel, at, new(left, 0, -0.06f), new(right, Plinth, 0.018f), 0, shade * 0.75f, 0.01f);
         int parts = Math.Max(1, Mathf.RoundToInt(wide / 0.34f));
         for (int i = 0; i < parts; i++)
         {
             float a = left + wide * i / parts, b = left + wide * (i + 1) / parts;
-            carpenter.Box(Wood, at, new(a, Plinth, -0.05f), new(a + 0.035f, high, 0.002f), 1, shade * 0.8f, 0.005f);
-            carpenter.Box(Wood, at, new(b - 0.035f, Plinth, -0.05f), new(b, high, 0.002f), 1, shade * 0.8f, 0.005f);
-            carpenter.Box(Wood, at, new(a + 0.06f, Plinth + 0.06f, -0.05f), new(b - 0.06f, high - 0.075f, -0.004f), 1, shade * 0.85f, 0.012f);
+            carpenter.Box(Panel, at, new(a, Plinth, -0.05f), new(a + 0.035f, high, 0.002f), 1, shade * 0.8f, 0.005f);
+            carpenter.Box(Panel, at, new(b - 0.035f, Plinth, -0.05f), new(b, high, 0.002f), 1, shade * 0.8f, 0.005f);
+            carpenter.Box(Panel, at, new(a + 0.06f, Plinth + 0.06f, -0.05f), new(b - 0.06f, high - 0.075f, -0.004f), 1, shade * 0.85f, 0.012f);
         }
-        carpenter.Box(Wood, at, new(left, high - 0.045f, -0.05f), new(right, high, 0.014f), 0, shade * 0.85f, 0.006f);
-        carpenter.Box(Wood, at, new(left, high - 0.008f, -0.05f), new(right, high + 0.02f, 0.03f), 0, shade * 0.9f, 0.009f);
-        carpenter.Box(Wood, at, new(left, Top - 0.02f, -0.05f), new(right, Top + 0.03f, 0.018f), 0, shade * 0.8f, 0.01f);
-        carpenter.Box(Wood, at, new(left, Top + 0.02f, -0.05f), new(right, Height, 0.045f), 0, shade * 0.85f, 0.014f);
+        carpenter.Box(Panel, at, new(left, high - 0.045f, -0.05f), new(right, high, 0.014f), 0, shade * 0.85f, 0.006f);
+        carpenter.Box(Panel, at, new(left, high - 0.008f, -0.05f), new(right, high + 0.02f, 0.03f), 0, shade * 0.9f, 0.009f);
+        carpenter.Box(Panel, at, new(left, Top - 0.02f, -0.05f), new(right, Top + 0.03f, 0.018f), 0, shade * 0.8f, 0.01f);
+        carpenter.Box(Panel, at, new(left, Top + 0.02f, -0.05f), new(right, Height, 0.045f), 0, shade * 0.85f, 0.014f);
     }
 
     private static readonly string[] Finds = { "skull", "jar", "hourglass", "ammonite", "crystal", "jar", "skull" };
@@ -506,7 +506,7 @@ public partial class MazeMesh
             return;
         float slope = Mathf.Atan2(to.Y - from.Y, 1), length = from.DistanceTo(to);
         var rail = at * new Transform3D(new Basis(Vector3.Back, slope), from);
-        carpenter.Box(Wood, rail, new(-0.006f, -0.018f, -0.016f), new(length + 0.006f, 0.018f, 0.02f), 0, 1.15f, 0.011f);
+        carpenter.Box(Polished, rail, new(-0.006f, -0.018f, -0.016f), new(length + 0.006f, 0.018f, 0.02f), 0, 1.15f, 0.011f);
         foreach (float x in new[] { 0.2f, 0.8f })
             carpenter.Box(Brass, rail, new(length * x - 0.012f, -0.03f, -0.035f), new(length * x + 0.012f, -0.01f, 0.012f), 0, 0.7f, 0.004f);
     }

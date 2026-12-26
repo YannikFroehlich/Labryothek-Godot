@@ -285,6 +285,30 @@ public partial class Main
     }
 
     /// <summary>
+    /// In the main menu of a tower nobody stands in the stairs. Needs "--plan=any --tower=1".
+    /// </summary>
+    private async Task CheckBackdrop()
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            options["difficulty"] = i % 3;
+            NewMaze();
+            Expect(plan!.Flights.Count > 0, "a tower");
+            ShowBackdrop();
+            await Wait(0.5f);
+            foreach (var (who, at) in new[] { ("player", hero.Position), ("ghost", figure!.Position) })
+                Expect(Mathf.Abs(FloorAt(at.X, at.Z) - at.Y) < 0.1f, $"tower {i}: the {who} stands on the floor, not {FloorAt(at.X, at.Z) - at.Y:0.00} in it");
+            await Shot($"backdrop{i}");
+            menu.Visible = false;
+            var flight = plan.Flights[0];
+            (x, z, yaw, pitch) = ((float)(flight.At.X - flight.Way.X * 2.6), (float)(flight.At.Z - flight.Way.Z * 2.6), Mathf.Atan2((float)flight.Way.X, -(float)flight.Way.Z), 0.1f);
+            backdrop = false;
+            await Wait(0.8f);
+            await Shot($"stairs_from_below{i}");
+        }
+    }
+
+    /// <summary>
     /// Pictures of some paintings that hang close to each other, high ones too. Needs "--plan=any" and a window.
     /// </summary>
     private async Task CheckPaintings()
@@ -1008,7 +1032,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
