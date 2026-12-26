@@ -56,8 +56,7 @@ public partial class Main
         if (Realm != Realm.Cellar)
             return;
         wet.VolumeDb = sprinting ? 0 : sneaking ? -14 : -6;
-        wet.PitchScale = (float)GD.RandRange(0.9, 1.1);
-        wet.Play($"splash{GD.RandRange(1, 3)}");
+        wet.Vary("splash", 3);
         water?.SetShaderParameter("step_at", new Vector3(x, time, z));
     }
 
@@ -69,7 +68,7 @@ public partial class Main
         bool now = plan?.CreaksAt(x, z) == true;
         if (now && !onBoard)
         {
-            effects.Play($"creak{GD.RandRange(1, 3)}");
+            effects.Vary("creak", 3);
             Noise(x, z, Realms.CreakNoise);
             var (_, board) = boards.MinBy(b => (b.At - new Spot(x, z)).Length);
             var tween = board.CreateTween();
@@ -89,6 +88,6 @@ public partial class Main
             return;
         dripIn = (float)GD.RandRange(1.5, 6);
         drip.Position = new Vector3(x + (float)GD.RandRange(-6.0, 6), 1, z + (float)GD.RandRange(-6.0, 6));
-        drip.Play($"drip{GD.RandRange(1, 3)}", (float)GD.RandRange(0.85, 1.2));
+        drip.Vary("drip", 3, (float)GD.RandRange(0.85, 1.2));
     }
 }

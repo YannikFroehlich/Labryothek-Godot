@@ -99,7 +99,7 @@ public partial class Decor : Node3D
     /// </summary>
     public void Hearth(IEnumerable<Vector3> logs, Vector3 light, float reach)
     {
-        var fires = logs.Select((at, i) => Flames(at - Vector3.Up * 0.03f, 0.33f + 0.05f * (i * 2 % 5 % 3))).ToList();
+        var fires = logs.Select((at, i) => Flames(at - Vector3.Up * 0.03f, 0.42f + 0.07f * (i * 2 % 5 % 3))).ToList();
         AddChild(new CpuParticles3D
         {
             Position = fires[0].Position.Lerp(fires[^1].Position, 0.5f), Amount = 12, Lifetime = 1.3, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.09f, Direction = Vector3.Up, Spread = 18,
@@ -120,7 +120,7 @@ public partial class Decor : Node3D
     {
         var lamp = new OmniLight3D
         {
-            Position = light, LightColor = new Color(1, 0.7f, 0.4f), OmniRange = reach, OmniAttenuation = 1.1f,
+            Position = light, LightColor = new Color(1, 0.7f, 0.4f), OmniRange = reach, OmniAttenuation = 1.1f, LightSpecular = 0.2f, // it goes through walls: metal behind them would shine
             DistanceFadeEnabled = !FromAfar, DistanceFadeBegin = Seen, DistanceFadeLength = 3
         };
         AddChild(lamp);
@@ -345,11 +345,11 @@ public partial class Decor : Node3D
         return new Basis(new Quaternion(up, up.Y >= 0 ? Vector3.Up : Vector3.Down)) * turn;
     }
 
-    private void Sound(Vector3 at, string name)
+    private void Sound(Vector3 at, string name, int takes = 0)
     {
         var free = thuds.FirstOrDefault(t => !t.Playing) ?? thuds[0];
         free.Position = at;
-        free.Play(name, (float)GD.RandRange(0.88, 1.1));
+        free.Vary(name, takes);
     }
 
     private const float SlideSeconds = 0.7f, SlideFar = 0.15f, HopSeconds = 0.16f;
@@ -376,8 +376,8 @@ public partial class Decor : Node3D
         {
             if (light.Position.DistanceTo(player) > Seen + 3)
                 continue;
-            float power = Math.Max(0.35f, 1 + 0.55f * unrest.GetNoise1D(time * 2.2f + own) + 0.45f * unrest.GetNoise1D(time * 7 + own));
-            power *= 1 - 0.6f * Mathf.SmoothStep(0.3f, 0.6f, unrest.GetNoise1D(time * 0.6f + own + 500)); // a draught
+            float power = Math.Max(0.35f, 1 + 0.45f * unrest.GetNoise1D(time * 1.1f + own) + 0.22f * unrest.GetNoise1D(time * 3 + own));
+            power *= 1 - 0.6f * Mathf.SmoothStep(0.3f, 0.6f, unrest.GetNoise1D(time * 0.35f + own + 500)); // a draught
             if (ghost is { } it)
                 power *= Mathf.Lerp(0.12f, 1, Mathf.SmoothStep(0.6f, 2.6f, (light.Position - it - Vector3.Up * Mathf.Clamp(light.Position.Y - it.Y, 0, 2)).Length()));
             light.LightEnergy = 1.3f * power;
@@ -399,7 +399,7 @@ public partial class Decor : Node3D
             if (!fall.Hit && fall.Age > SlideSeconds + fall.Drop - 0.02f)
             {
                 fall.Hit = true;
-                Sound(fall.Land, $"book_fall{GD.RandRange(1, 3)}");
+                Sound(fall.Land, "book_fall", 3);
             }
             Show(fall);
             if (fall.Age > SlideSeconds + fall.Drop + HopSeconds)

@@ -26,7 +26,7 @@ public partial class MazeMesh
         ["brick"] = Grained("2a0f0a", "4d2116", "6d3524", new Vector3(3, 3, 1), 0.04f, 0.9f, 3), ["steel"] = Plain("8f8c86", 0.32f, 0.9f), ["bone"] = Grained("6f5f42", "a08d68", "bcab86", new Vector3(5, 5, 1), 0.05f, 0.6f, 1),
         ["drape"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://drape.gdshader") },
         ["petal"] = new StandardMaterial3D { AlbedoColor = new Color("cfc7b8"), Roughness = 0.6f, VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new Color(0.3f, 0.27f, 0.22f) },
-        ["gem"] = Gem,
+        ["gem"] = Gem, ["folio"] = Folio(),
         ["glass"] = Pane, ["log"] = Embers(0), ["glow"] = Embers(1)
     };
 
@@ -35,6 +35,16 @@ public partial class MazeMesh
     {
         AlbedoColor = new Color(0.55f, 0.66f, 0.6f, 0.13f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.06f, MetallicSpecular = 0.9f
     };
+
+    /// <summary>
+    /// The pages of an open book, written by Sculpting/folio.py.
+    /// </summary>
+    private static StandardMaterial3D Folio()
+    {
+        var pages = Sounds.Picture("folio");
+        pages.GenerateMipmaps();
+        return new() { AlbedoTexture = ImageTexture.CreateFromImage(pages), AlbedoColor = new Color("c9bda6"), Roughness = 0.9f, VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
+    }
 
     private static ShaderMaterial Leaves(float dry)
     {
@@ -78,6 +88,9 @@ public partial class MazeMesh
         }
         all.Free();
         pieces["clock"] = (Scanned("vintage_grandfather_clock_01", pieces["clock"].Mesh.GetAabb()), new());
+        foreach (int i in Enumerable.Range(0, pieces["clock"].Mesh.GetSurfaceCount())) // its enamel is so white that it shone in the dark
+            if (pieces["clock"].Mesh.SurfaceGetMaterial(i) is StandardMaterial3D its && its != Pane)
+                (its.AlbedoColor, its.Metallic) = (new Color("d0b496"), 0.7f);
         pieces["bust"] = (Bust(pieces["bust"].Mesh, surfaces["marble"]), new());
         pieces["cupboard"] = (Scanned("GothicCabinet_01", pieces["cabinet"].Mesh.GetAabb(), wide: true), new()); // instead of a cabinet in a study
         return pieces;

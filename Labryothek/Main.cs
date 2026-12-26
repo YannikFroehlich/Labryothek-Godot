@@ -152,7 +152,6 @@ public partial class Main : Node3D
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
     private int shotAgo;
-    private int lastStep; // which of the step sounds
     private float doorAt = -1;    // when the last door began to open
     private bool keyShot, lockHolds, hintFollows = true;
     private int hintsShown, goalShot, doorsOpened;
@@ -420,7 +419,8 @@ public partial class Main : Node3D
         backdrop = true;
         if (plan != null)
         {
-            var (from, view) = plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).Select(s => (s, LongestView(s))).MaxBy(v => v.Item2.Far);
+            var (from, view) = plan.Corridors.Select(c => c.Line[c.Line.Count / 2]).Select(s => (s, LongestView(s)))
+                .MaxBy(v => (Flat(v.s, v.Item2.Yaw), v.Item2.Far)); // on stairs the figures would stand in the steps
             (x, z, backdropYaw) = ((float)from.X, (float)from.Z, view.Yaw);
         }
         int longest = plan != null ? 99 : 0;
@@ -435,6 +435,12 @@ public partial class Main : Node3D
             }
         OpenMenu(Menu.Page.Main);
     }
+
+    /// <summary>
+    /// Whether the floor stays level from here to where the figures of the main menu stand.
+    /// </summary>
+    private bool Flat(Core.Spot from, float way) => Enumerable.Range(1, 10).All(i =>
+        Mathf.IsEqualApprox(FloorAt((float)from.X + Mathf.Sin(way) * i * 0.3f, (float)from.Z - Mathf.Cos(way) * i * 0.3f), FloorAt((float)from.X, (float)from.Z)));
 
     /// <summary>
     /// The view sways a little, and far down the corridor something listens.
@@ -465,7 +471,7 @@ public partial class Main : Node3D
         environment.AdjustmentBrightness = options["brightness"];
         environment.AdjustmentContrast = options["contrast"];
         environment.AdjustmentSaturation = options["saturation"];
-        var vsync = options["vsync"] switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
+        var vsync = (Argument("hidden") != null ? 0 : options["vsync"]) switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
         if (DisplayServer.WindowGetVsyncMode() != vsync)
             DisplayServer.WindowSetVsyncMode(vsync);
         Engine.MaxFps = Options.FpsLimits[(int)options["fpslimit"]];
@@ -482,6 +488,7 @@ public partial class Main : Node3D
         environment.GlowEnabled = options["glow"] > 0;
         environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
         environment.SsrEnabled = options["reflect"] > 0;
+        MazeMesh.Deepen(options["relief"] > 0);
         int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
@@ -515,6 +522,13 @@ public partial class Main : Node3D
 
     private void ApplyWindow()
     {
+        if (Argument("hidden") != null) // a check beside other work: off the screen, as fast as it can
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(new(1600, 900));
+            DisplayServer.WindowSetPosition(new(-20000, -20000));
+            return;
+        }
         int screen = (int)options["screen"];
         if (screen < 0 || screen >= DisplayServer.GetScreenCount())
             screen = DisplayServer.GetPrimaryScreen();
@@ -632,13 +646,13 @@ public partial class Main : Node3D
         level.AddChild(locks);
         locks.DoorOpens += place =>
         {
-            doorSound.Play("door_open"); // of its own: a bump or a key right after it would cut it off
+            doorSound.Vary("door_open"); // of its own: a bump or a key right after it would cut it off
             Rumble(0.3f, 0.2f);
             ShowHint(hintWay != null); // the map shows the open door
             TellDoor(plan?.Doors.MinBy(d => (d.At - new Spot(place.X, place.Z)).Length));
             Noise(place.X, place.Z, Ghost.DoorNoise);
         };
-        locks.KeyTurns += () => effects.Play("door_unlock");
+        locks.KeyTurns += () => effects.Vary("door_unlock");
         game.KeyCollected += color =>
         {
             locks.Take(color);
@@ -942,7 +956,7 @@ public partial class Main : Node3D
             RaiseCloth(dt);
         AnimateMood(dt, figure == null || backdrop ? 0 : Mathf.Clamp(1 - Distance(Closest!) / 6, 0, 1));
         lantern.LightEnergy += Ember * eyes; // glows on without a flame
-        lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
+        lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 2.2f), unrest.GetNoise1D(time * 2.6f + 100), unrest.GetNoise1D(time * 2.2f + 200)); // the shadows dance
 
         if (playing)
             maze.Decor.Animate(dt, new Vector3(x, ground, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), Closest?.Position, InSight);
@@ -1000,8 +1014,8 @@ public partial class Main : Node3D
     /// <summary>
     /// How bright the fire of the torch is, around 1: never still, and now and then a draught gets it.
     /// </summary>
-    private float Flicker(float time) => Math.Max(0.4f, 1 + 0.5f * unrest.GetNoise1D(time * 2.4f) + 0.42f * unrest.GetNoise1D(time * 8 + 300))
-                             * (1 - 0.45f * Mathf.SmoothStep(0.35f, 0.65f, unrest.GetNoise1D(time * 0.8f + 700)));
+    private float Flicker(float time) => Math.Max(0.4f, 1 + 0.42f * unrest.GetNoise1D(time * 1.2f) + 0.22f * unrest.GetNoise1D(time * 3.4f + 300))
+                             * (1 - 0.45f * Mathf.SmoothStep(0.35f, 0.65f, unrest.GetNoise1D(time * 0.45f + 700)));
 
     /// <summary>
     /// The torch is held out to the right, so corners throw visible shadows. Where there is no room it is drawn in at once,
@@ -1151,7 +1165,7 @@ public partial class Main : Node3D
         bool blocked = plan != null ? new Vector2(x - oldX, z - oldZ).Length() < 0.15f * step.Length() : x == oldX && z == oldZ;
         if (blocked && !wasBlocked)
         {
-            effects.Play("bump");
+            effects.Vary("bump");
             Noise(x, z, Ghost.BumpNoise);
         }
         wasBlocked = blocked;
@@ -1172,9 +1186,7 @@ public partial class Main : Node3D
         stepPhase += Mathf.Tau * new Vector2(x - oldX, z - oldZ).Length() / gait.Round; // as many steps as the way takes, or the feet would slide
         if ((int)(stepPhase / Mathf.Pi) != before)
         {
-            lastStep = (lastStep + GD.RandRange(1, 4)) % 5; // never the same twice in a row
-            steps.PitchScale = (float)GD.RandRange(0.95, 1.05);
-            steps.Play($"step_{(sprinting ? "run" : sneaking ? "sneak" : "walk")}{lastStep + 1}");
+            steps.Vary(sprinting ? "step_run" : sneaking ? "step_sneak" : "step_walk", 5);
             Noise(x, z, (sprinting ? Ghost.SprintNoise : sneaking ? Ghost.SneakNoise : Ghost.WalkNoise) * Realm.Steps());
             Splash();
         }
@@ -1372,7 +1384,7 @@ public partial class Main : Node3D
 
     private void SayLocked(Cell door)
     {
-        effects.Play("door_locked");
+        effects.Vary("door_locked");
         notice.Show("Locked", $"You need the {ColorName(door.KeyColor)} key", Picture($"key_{ColorName(door.KeyColor)}"), no: true);
     }
 
@@ -1476,7 +1488,7 @@ public partial class Main : Node3D
         if (doors.Open == open)
             return;
         doors.Open = open;
-        effects.Play(open ? "wardrobe_open" : "wardrobe_close");
+        effects.Vary(open ? "wardrobe_open" : "wardrobe_close");
     }
 
     /// <summary>
@@ -1550,7 +1562,7 @@ public partial class Main : Node3D
         crawlRound += was.DistanceTo(at) / PlayerFigure.CrawlRound * (crawl > 0.5f ? 1 : 0) + Mathf.Abs(Mathf.AngleDifference(yawWas, yaw)) * 0.3f * crawl;
         (sneaking, bob) = (false, 0);
         if ((int)(roundWas * 2) != (int)(crawlRound * 2)) // a hand comes down
-            steps.Play($"step_sneak{GD.RandRange(1, 5)}");
+            steps.Vary("step_sneak", 5);
         if (hideTime < (climbingIn ? 2.2f : 1.7f))
             return;
         hideTime = -1;

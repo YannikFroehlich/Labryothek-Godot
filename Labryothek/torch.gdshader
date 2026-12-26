@@ -25,7 +25,7 @@ void fragment() {
 	vec3 grown = vec3(slim, low, slim);
 	vec4 solid = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).x, 1.0);
 	vec3 before = eye + (at - eye) * (solid.z / solid.w) / VERTEX.z; // the solid thing behind or in front of it
-	vec4 fire = fire_seen(eye / grown, normalize((at - eye) / grown), length((before - eye) / grown), mod(TIME, 300.0) * mix(1.25, 1.0, power), own, trail);
+	vec4 fire = fire_seen(eye / grown, normalize((at - eye) / grown), length((before - eye) / grown), mod(TIME, 600.0) * 0.55, own, trail);
 	fire *= smoothstep(0.0, 0.06, power);
 	// Bright, but it keeps its colour
 	ALBEDO = fire.rgb * mix(0.8, 1.35, clamp(power, 0.0, 1.0)) / (1.0 + 0.6 * max(fire.r, fire.g));

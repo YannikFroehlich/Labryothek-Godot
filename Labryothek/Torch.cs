@@ -147,7 +147,7 @@ public partial class Main
     private void TakeLighter(Node3D lighter)
     {
         (relight, taken, takenFrom) = (0, lighter, lighter.Position);
-        effects.Play("torch_light");
+        effects.Vary("torch_light");
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public partial class Main
             fuel = Math.Max(0, fuel - dt);
             if (burnt && fuel <= 0)
             {
-                effects.Play("torch_out");
+                effects.Vary("torch_out");
                 notice.Show("Your torch went out", "The dark hides you a little. Find a lighter");
             }
         }
@@ -265,6 +265,7 @@ public partial class Main
         float dark = 1 - Mathf.SmoothStep(0, 0.45f, Strength);
         eyes = Mathf.MoveToward(eyes, dark, dt * (dark > eyes ? 0.4f : 2));
         environment.AmbientLightEnergy = Mathf.Lerp(Ambient, DarkAmbient, eyes);
+        lantern.LightSpecular = heroLight.LightSpecular = 0.5f * (1 - eyes); // what is left helps the eyes, no metal may mirror it
         environment.VolumetricFogDensity = Mathf.Lerp(Mist, DarkMist, eyes); // moonlight in the mist would light up whole corridors
     }
 }

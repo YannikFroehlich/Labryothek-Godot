@@ -49,7 +49,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Leaderboard/`: the server for the list of the daily maze (Python, no packages); `python Leaderboard/server.py --selftest` checks it
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
+- `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
+- `tools/calm_wood.py`: makes the quiet wood of walls, boards and handrails out of the photographed dark one (Python with numpy and Pillow)
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -145,7 +147,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
-  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--ghost=0` to `2`: asleep, awake, blind; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
+  prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--ghost=0` to `2`: asleep, awake, blind; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--hidden=1`: off the screen, without the focus and without VSync (`tools/hidden.sh`); `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.

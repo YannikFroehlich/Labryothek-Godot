@@ -183,8 +183,9 @@ public partial class Menu
                 Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
                 Choice("Indirect light", "ssil", new[] { "Off", "Normal", "Fine" }, Compare);
                 Choice("Reflections", "reflect", OffOn, Compare);
+                Choice("Deep stone", "relief", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
-                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "glow");
+                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow");
                 break;
             case "Audio":
                 Volumes();

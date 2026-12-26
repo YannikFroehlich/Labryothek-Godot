@@ -30,7 +30,7 @@ LOOKS = {  # only for the preview, the game has its own
     "wood": (0.16, 0.07, 0.03), "leather": (0.25, 0.03, 0.02), "cloth": (0.05, 0.12, 0.07), "wine": (0.2, 0.02, 0.03), "brass": (0.7, 0.45, 0.13), "iron": (0.05, 0.05, 0.05),
     "stone": (0.35, 0.32, 0.28), "marble": (0.7, 0.68, 0.62), "leaf": (0.07, 0.2, 0.04), "clay": (0.4, 0.15, 0.07), "soil": (0.05, 0.03, 0.02),
     "paper": (0.75, 0.65, 0.45), "glow": (1, 0.35, 0.05), "globe": (0.5, 0.4, 0.2), "wax": (0.8, 0.7, 0.5), "cover": (0.2, 0.05, 0.05),
-    "drape": (0.2, 0.02, 0.03), "steel": (0.5, 0.5, 0.5), "gem": (0.9, 0.5, 0.1), "log": (0.06, 0.04, 0.03), "bone": (0.6, 0.52, 0.38), "glass": (0.3, 0.4, 0.38), "petal": (0.8, 0.75, 0.7), "brick": (0.25, 0.08, 0.05),
+    "drape": (0.2, 0.02, 0.03), "steel": (0.5, 0.5, 0.5), "gem": (0.9, 0.5, 0.1), "log": (0.06, 0.04, 0.03), "bone": (0.6, 0.52, 0.38), "glass": (0.3, 0.4, 0.38), "petal": (0.8, 0.75, 0.7), "folio": (0.7, 0.6, 0.42), "brick": (0.25, 0.08, 0.05),
 }
 
 
@@ -39,7 +39,7 @@ def material(name):
         return bpy.data.materials[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    m.use_backface_culling = name not in ("leaf", "drape", "petal")
+    m.use_backface_culling = name not in ("leaf", "drape", "petal", "folio")
     nodes, links = m.node_tree.nodes, m.node_tree.links
     shader = nodes["Principled BSDF"]
     shader.inputs["Roughness"].default_value = 0.35 if name in ("leather", "brass") else 0.7
@@ -68,8 +68,9 @@ class Piece:
             self.slots.append(look)
         return self.slots.index(look)
 
-    def take(self, part, look, at=(0, 0, 0), turn=(0, 0, 0), tint=1.0, grain=None, smooth=True, lit=0.0):
-        """Adds a mesh. The texture is laid on from the six sides, its grain along the longest side.
+    def take(self, part, look, at=(0, 0, 0), turn=(0, 0, 0), tint=1.0, grain=None, smooth=True, lit=0.0, uv=None):
+        """Adds a mesh. The texture is laid on from the six sides, its grain along the longest side, or by uv(corner).
+        tint: also a function of the corner.
         lit: how much light it gets, instead of finding out."""
         slot = self.slot(look)
         part.normal_update()
@@ -78,7 +79,7 @@ class Piece:
         shift = (rng.random() * 5, rng.random() * 5)
         place = Matrix.LocRotScale(Vector(at), Euler(turn), None)
         new = {v: self.bm.verts.new(place @ v.co) for v in part.verts}
-        tint = tint if isinstance(tint, (tuple, list)) else (tint, tint, tint)
+        look_of = tint if callable(tint) else lambda _, same=tint if isinstance(tint, (tuple, list)) else (tint, tint, tint): same
         for f in part.faces:
             try:
                 face = self.bm.faces.new([new[v] for v in f.verts])
@@ -89,8 +90,8 @@ class Piece:
             u = grain if grain != side else (side + 1) % 3
             v = 3 - side - u
             for old, loop in zip(f.loops, face.loops):
-                loop[self.uv].uv = (old.vert.co[u] / UNIT + shift[0], old.vert.co[v] / UNIT + shift[1])
-                loop[self.tint] = (*tint, 1)
+                loop[self.uv].uv = uv(old.vert.co) if uv else (old.vert.co[u] / UNIT + shift[0], old.vert.co[v] / UNIT + shift[1])
+                loop[self.tint] = (*look_of(old.vert.co), 1)
         part.free()
 
     def box(self, look, size, at=(0, 0, 0), turn=(0, 0, 0), bevel=0.008, tint=None, grain=None, segments=2):
@@ -213,7 +214,7 @@ class Piece:
         self.flames.append(Vector(at) + Vector((0, 0, tall)))
 
     def done(self):
-        bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if self.slots[f.material_index] not in ("leaf", "drape", "petal")])
+        bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if self.slots[f.material_index] not in ("leaf", "drape", "petal", "folio")])
         shade(self)
         mesh = bpy.data.meshes.new(self.name)
         bmesh.ops.scale(self.bm, vec=(1 / UNIT,) * 3, verts=self.bm.verts)
@@ -605,6 +606,69 @@ def ladder():
     return p.done()
 
 
+def grid(rows):
+    """A surface through rows of points."""
+    part = bmesh.new()
+    rows = [[part.verts.new(q) for q in row] for row in rows]
+    for low, high in zip(rows, rows[1:]):
+        for k in range(len(low) - 1):
+            part.faces.new((low[k], low[k + 1], high[k + 1], high[k]))
+    return part
+
+
+def open_book(p, at, slant):
+    """Two thick halves that bend down into the fold, written on (Sculpting/folio.py), with a ribbon."""
+    wide, tall, turn = 0.262, 0.36, (slant, 0, 0)
+
+    def high(x):  # of the pages, from the fold outwards
+        t = min(1, abs(x) / wide)
+        return 0.008 + (0.05 if x < 0 else 0.042) * (1 - math.exp(-t * 9)) * (1 - 0.55 * t ** 1.6)
+
+    p.box("leather", (0.555, 0.39, 0.007), at, turn, 0.003, 0.75)
+    for sx in (-1, 1):
+        for sy in (-1, 1):  # metal on the corners of the cover
+            p.box("brass", (0.045, 0.045, 0.0095), Vector(at) + Matrix.Rotation(slant, 3, "X") @ Vector((sx * 0.257, sy * 0.175, -0.001)), turn, 0.002, 0.7)
+    across = [wide * (k / 22) ** 1.5 for k in range(23)]
+    for side in (-1, 1):
+        xs = [side * x for x in across]
+        # Read from the front, so the lines run from left to right
+        order = xs if side > 0 else xs[::-1]
+        p.take(grid([[(x, y, high(x)) for x in order] for y in np.linspace(-tall / 2, tall / 2, 9)]), "folio", at, turn, lit=1.0,
+               uv=lambda q: ((q.x + wide) / (2 * wide), (q.y + tall / 2) / tall), tint=lambda q: (0.45 + 0.55 * min(1, abs(q.x) / 0.035),) * 3)
+        # The cut edges: many sheets, seldom flush
+        sheets = 14
+        for edge in ("out", "low", "up"):
+            rows = []
+            for k in range(sheets + 1):
+                t = k / sheets
+                off = 0 if k == sheets else -0.0012 * (k % 2) + 0.004 * (1 - t) * (edge == "out")
+                if edge == "out":
+                    rows.append([(side * (wide + off), y, 0.007 + (high(wide * side) - 0.007) * t) for y in (-tall / 2, tall / 2)])
+                else:
+                    s = -1 if edge == "low" else 1
+                    rows.append([(x, s * (tall / 2 + off), 0.007 + (high(x) - 0.007) * t) for x in order])
+            p.take(grid(rows), "folio", at, turn, lit=0.8, uv=lambda q: (0.06, 0.5), tint=lambda q, r=random.Random(3): (0.62 + 0.3 * (round(q.z * 2000) % 3 == 0),) * 3)
+    # One sheet does not lie flat
+    p.take(grid([[(x, y, high(x) + 0.03 * math.sin(math.pi * min(1, x / wide) * 0.62) ** 2 * (0.75 + 0.6 * y / tall) + 0.0008) for x in [wide * 0.985 * (k / 16) ** 1.3 for k in range(17)]] for y in np.linspace(-tall / 2 + 0.002, tall / 2 - 0.002, 9)]),
+           "folio", at, turn, lit=1.0, uv=lambda q: ((q.x + wide) / (2 * wide), (q.y + tall / 2) / tall), tint=lambda q: (0.45 + 0.55 * min(1, abs(q.x) / 0.035),) * 3)
+    # The ribbon comes out of the fold, lies over the left page and hangs over the edge
+    line = [Vector((-0.004 - 0.05 * t + 0.012 * math.sin(6 * t), tall / 2 - (tall + 0.012) * t, 0)) for t in np.linspace(0, 1, 26)]
+    line = [Vector((q.x, q.y, high(q.x) + 0.0015)) for q in line] + [line[-1] + Vector((-0.002 * k + 0.004 * math.sin(k), -0.006 - 0.004 * k, high(line[-1].x) - 0.004 - 0.017 * k)) for k in range(1, 9)]
+    band = bmesh.new()
+    rows = []
+    for k, q in enumerate(line):
+        way = (line[min(k + 1, len(line) - 1)] - line[max(k - 1, 0)]).normalized()
+        flat = way.cross(Vector((0, -0.35 if k > 24 else 0, 1))).normalized() * 0.0085
+        thick = flat.cross(way).normalized() * 0.0007
+        rows.append([band.verts.new(q + s * flat + u * thick) for s, u in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    for low, up in zip(rows, rows[1:]):
+        for k in range(4):
+            band.faces.new((low[k], low[(k + 1) % 4], up[(k + 1) % 4], up[k]))
+    band.faces.new(rows[0][::-1])
+    band.faces.new(rows[-1])
+    p.take(band, "wine", at, turn, tint=1.5)
+
+
 def lectern():
     p = Piece("lectern")
     p.box("wood", (0.5, 0.46, 0.06), tint=0.75, bevel=0.02)
@@ -612,12 +676,7 @@ def lectern():
     slant = 0.5
     p.box("wood", (0.62, 0.48, 0.035), (0, 0.02, 1.05), (slant, 0, 0), tint=1.05, bevel=0.012)
     p.box("wood", (0.62, 0.035, 0.05), (0, -0.19, 0.95), (slant, 0, 0), tint=0.9)
-    turn = Matrix.Rotation(slant, 3, "X")
-    for side in (-1, 1):
-        at = Vector((side * 0.125, 0.02, 1.05)) + turn @ Vector((0, 0, 0.055))
-        p.cushion("paper", (0.25, 0.34, 0.035), at, (slant, side * 0.1, 0), puff=0.35, round=0.3, cuts=5)
-    p.box("cover", (0.54, 0.37, 0.01), Vector((0, 0.02, 1.05)) + turn @ Vector((0, 0, 0.036)), (slant, 0, 0), 0.002, (1, 0.4, 0.3))
-    p.box("cover", (0.02, 0.4, 0.002), Vector((0.03, 0.0, 1.05)) + turn @ Vector((0, -0.03, 0.078)), (slant, 0, 0), 0.0005, (3, 0.3, 0.2))
+    open_book(p, (0, 0.02, 1.086), slant)
     return p.done()
 
 
@@ -1055,19 +1114,35 @@ def bigleaf():
         way = (out + Vector((0, 0, -0.55 + rng.uniform(-0.2, 0.4)))).normalized()
         side = way.cross(Vector((0, 0, 1))).normalized()
         up = side.cross(way)
-        # A heart, cut in from its edge between the ribs
-        part = bmesh.new()
-        spine = [part.verts.new(stem[-1] + way * size * 2 * t + up * 0.12 * size * math.sin(math.pi * t)) for t in [k / 12 for k in range(13)]]
-        for s in (-1, 1):
-            rim = []
-            for k in range(13):
-                t = k / 12
-                w = size * 0.95 * math.sqrt(max(0, math.sin(math.pi * min(1, 0.16 + 0.84 * t)))) * (1 if k in (0, 12) or k % 2 else 0.55)
-                rim.append(part.verts.new(stem[-1] + way * (size * 2 * t - 0.25 * w * (1 - t) + 0.1 * w) + side * s * w - up * w * 0.28 + up * 0.12 * size * math.sin(math.pi * t)))
-            for k in range(12):
-                order = (spine[k], spine[k + 1], rim[k + 1], rim[k])
-                part.faces.new(order if s < 0 else order[::-1])
-        p.take(part, "leaf", tint=tint)
+        # A heart, split between the ribs into fingers with round tips
+        long, half = size * 1.75, size * 0.95
+        hang, roll = rng.uniform(0.25, 0.5), rng.uniform(-0.25, 0.25)
+
+        def on(t, s, sign, puff):  # t along the middle rib, s outwards, 0 to 1
+            w = half * 1.18 * max(0, 1 - t ** 1.5) ** 0.85 * (0.78 + 0.22 * min(1, t * 4))
+            fore = long * (t + s ** 1.3 * (0.3 * min(1, t * 2.2) * (1 - t * 0.6) - 0.24 * (1 - t) ** 4))
+            bend = -hang * size * (fore / long) ** 2 - 0.3 * w * s * s + 0.16 * w * s + puff * size * 0.045 + roll * sign * w * s
+            return stem[-1] + way * fore + side * sign * w * s + up * bend
+
+        fingers = 5
+        for sign in (-1, 1):
+            for f in range(fingers):
+                t0, t1 = 0.94 * f / fingers, 0.94 * (f + 1) / fingers
+                split, far = rng.uniform(0.38, 0.55), rng.uniform(0.93, 1.02)
+                rows = []
+                for k in range(13):
+                    s = far * k / 12
+                    slim = 1 - 0.17 * min(1, max(0, (s - split) / 0.12)) if s < 0.8 * far else 0.83 * math.sqrt(max(0.0004, 1 - ((s / far - 0.8) / 0.2) ** 2))
+                    row = []
+                    for v in (-1, -0.6, -0.1, 0, 0.1, 0.6, 1):
+                        t = (t0 + t1) / 2 + v * slim * (t1 - t0) / 2
+                        row.append(on(t, s, sign, (1 - v * v) * min(1, s * 4) - (0.35 if v == 0 else 0)))
+                    rows.append(row if sign > 0 else row[::-1])
+                near = [r_[3].copy() for r_ in rows]
+                p.take(grid(rows), "leaf", tint=lambda q, near=near, tint=tint: tuple(c * (1 + 0.55 * max(0, 1 - min((q - n).length for n in near) / 0.006)) for c in tint))
+            tip = [[on(t, s, sign, 0.0) for t in (0.94, 0.965, 0.985, 1.0)] for s in (0, 0.35, 0.7, 1)]
+            p.take(grid(tip if sign > 0 else tip[::-1]), "leaf", tint=tint)
+        p.tube("leaf", [on(t, 0, 1, -0.2) for t in np.linspace(0, 0.98, 9)], [0.0055 * (1 - 0.8 * k / 9) for k in range(9)], sides=5, tint=(0.95, 1.0, 0.6))
     return p.done()
 
 

@@ -142,7 +142,7 @@ public partial class Main
     {
         page.QueueFree();
         diaryPage = null;
-        effects.Play("book_slide");
+        effects.Vary("book_slide");
         OpenMenu(Menu.Page.Pause); // stops the game
         menu.OpenDiary(Diary.Find(options), found: true);
     }

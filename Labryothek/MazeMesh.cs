@@ -22,6 +22,11 @@ public partial class MazeMesh
 
     private static readonly (int dx, int dz)[] Directions = { (0, -1), (1, 0), (0, 1), (-1, 0) };
     public static readonly StandardMaterial3D Wood = Photographed("dark_wood", new Color(0.85f, 1.05f, 1.1f), 0.9f);
+    // Not everything is made of the same tree: walls, floors, handrails and beams (the quiet grain comes from tools/calm_wood.py)
+    private static readonly StandardMaterial3D Panel = Photographed("dark_wood", new Color("664c3c"), 1.1f, 0.5f, color: "calm_wood");
+    private static readonly StandardMaterial3D Oak = Photographed("dark_wood", new Color("b8935f"), 1.3f, 0.7f, color: "calm_wood");
+    private static readonly StandardMaterial3D Polished = Photographed("dark_wood", new Color("4a1c14"), 2.6f, 0.3f, 0.55f, "calm_wood");
+    private static readonly StandardMaterial3D Timbers = Photographed("dark_wood", new Color(0.62f, 0.82f, 1), 1.4f, 1.5f);
     public static readonly StandardMaterial3D Stone = Photographed("stone_tiles_02", new Color(0.88f, 0.83f, 0.76f), 0.75f, 1.2f, 0.7f);
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("b08a3c"), Metallic = 0.9f, Roughness = 0.35f };
 
@@ -347,7 +352,7 @@ public partial class MazeMesh
         {
             Masonry(at, left, end);
             if (random.Next(100) < 60)
-                Painting(at, (left + end) / 2, !low);
+                Painting(at, left, end, !low);
             return;
         }
         bool niche = low && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) && side == (dx, dz);
@@ -442,7 +447,8 @@ public partial class MazeMesh
     /// <summary>
     /// A painting in a heavy frame, seldom straight; the ones high up are larger. None comes twice before all of them were there.
     /// </summary>
-    private void Painting(Transform3D at, float x, bool high)
+    /// <param name="left">Its piece of the wall reaches from here to <paramref name="right"/>; the frame stays well inside.</param>
+    private void Painting(Transform3D at, float left, float right, bool high)
     {
         const int upright = 12; // four portraits the shader paints, then the eight upright ones of gemaelde.png and its four lying ones
         order ??= Enumerable.Range(0, upright + 4).OrderBy(_ => random.Next()).ToArray();
@@ -451,8 +457,13 @@ public partial class MazeMesh
         float tall = (high ? Between(0.8f, 1.05f) : Between(0.5f, 0.66f)) * (lies ? 0.8f : 1), w = tall * (lies ? 0.667f : 0.375f), h = tall / 2, rim = 0.045f;
         if (lies && !high && w > 0.24f)
             (w, h) = (0.24f, 0.18f); // the pieces of a wall are not much wider
+        float turn = Between(-0.05f, 0.05f), room = (right - left) / 2 - 0.1f - rim - h * Mathf.Abs(turn);
+        if (w > room)
+            (w, h) = (room, h * room / w);
+        if (h < 0.12f)
+            return; // too small to be one
         tall = 2 * h;
-        var hung = at * new Transform3D(new Basis(Vector3.Back, Between(-0.07f, 0.07f)), new Vector3(x, high ? Between(0.85f, 1) : Between(1.05f, 1.15f), 0.012f));
+        var hung = at * new Transform3D(new Basis(Vector3.Back, turn), new Vector3((left + right) / 2, high ? Between(0.85f, 1) : Between(1.05f, 1.15f), 0.012f));
         foreach (int side in new[] { -1, 1 })
         {
             var (low, up) = (Math.Min(side * w, side * (w + rim)), Math.Max(side * w, side * (w + rim)));
@@ -472,7 +483,13 @@ public partial class MazeMesh
         canvas.SetInstanceShaderParameter("kind", (float)kind);
         canvas.SetInstanceShaderParameter("own", random.NextSingle());
         level.AddChild(canvas);
+        Paintings.Add(hung);
     }
+
+    /// <summary>
+    /// Where the paintings hang, for the check.
+    /// </summary>
+    public List<Transform3D> Paintings { get; } = new();
 
     private static readonly ShaderMaterial Portrait = PaintingsLook();
     private int painted;
@@ -614,14 +631,14 @@ public partial class MazeMesh
     private void Panelling(Transform3D at, float left, float right, float shade)
     {
         const float rail = 0.09f, middle = 0.75f;
-        carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, Top, -0.035f), 1, shade * 0.8f, 0.001f);
-        carpenter.Box(Wood, at, new(left, Plinth, -0.05f), new(left + rail, Top, 0), 1, shade);
-        carpenter.Box(Wood, at, new(right - rail, Plinth, -0.05f), new(right, Top, 0), 1, shade);
+        carpenter.Box(Panel, at, new(left, 0, -0.06f), new(right, Top, -0.035f), 1, shade * 0.8f, 0.001f);
+        carpenter.Box(Panel, at, new(left, Plinth, -0.05f), new(left + rail, Top, 0), 1, shade);
+        carpenter.Box(Panel, at, new(right - rail, Plinth, -0.05f), new(right, Top, 0), 1, shade);
         foreach (var (bottom, top) in new[] { (Plinth, middle), (middle, Top) })
         {
-            carpenter.Box(Wood, at, new(left + rail, bottom, -0.05f), new(right - rail, bottom + rail / 2, -0.002f), 0, shade);
-            carpenter.Box(Wood, at, new(left + rail, top - rail / 2, -0.05f), new(right - rail, top, -0.002f), 0, shade);
-            carpenter.Box(Wood, at, new(left + rail + 0.03f, bottom + 0.08f, -0.05f), new(right - rail - 0.03f, top - 0.08f, -0.008f), 1, shade * 1.1f, 0.008f);
+            carpenter.Box(Panel, at, new(left + rail, bottom, -0.05f), new(right - rail, bottom + rail / 2, -0.002f), 0, shade);
+            carpenter.Box(Panel, at, new(left + rail, top - rail / 2, -0.05f), new(right - rail, top, -0.002f), 0, shade);
+            carpenter.Box(Panel, at, new(left + rail + 0.03f, bottom + 0.08f, -0.05f), new(right - rail - 0.03f, top - 0.08f, -0.008f), 1, shade * 1.1f, 0.008f);
         }
     }
 
@@ -650,7 +667,7 @@ public partial class MazeMesh
         var at = new Transform3D(Basis.Identity, new Vector3(cell.X, game.TopOf(cell) * Height, cell.Y));
         const int planks = 5;
         for (int i = 0; i < planks; i++)
-            carpenter.Box(Wood, at, new(0, Between(0, 0.008f), i / (float)planks + 0.002f), new(1, 0.04f, (i + 1) / (float)planks - 0.002f),
+            carpenter.Box(Timbers, at, new(0, Between(0, 0.008f), i / (float)planks + 0.002f), new(1, 0.04f, (i + 1) / (float)planks - 0.002f),
                           0, Between(0.5f, 0.75f), 0.005f);
 
         // A beam across every passage to the next cell; on the edge of a hall it lies lower and carries the wall above
@@ -663,9 +680,9 @@ public partial class MazeMesh
             return top > Math.Max(cell.Level, cells[(x, y)].Level);
         }
         if (Beam(cell.X + 1, cell.Y))
-            carpenter.Box(Wood, at, new(0.93f, -0.13f, 0), new(1.07f, 0.02f, 1), 2, Between(0.6f, 0.8f), 0.012f);
+            carpenter.Box(Timbers, at, new(0.93f, -0.13f, 0), new(1.07f, 0.02f, 1), 2, Between(0.6f, 0.8f), 0.012f);
         if (Beam(cell.X, cell.Y + 1))
-            carpenter.Box(Wood, at, new(0, -0.13f, 0.93f), new(1, 0.02f, 1.07f), 0, Between(0.6f, 0.8f), 0.012f);
+            carpenter.Box(Timbers, at, new(0, -0.13f, 0.93f), new(1, 0.02f, 1.07f), 0, Between(0.6f, 0.8f), 0.012f);
     }
 
     // ---- Stairs and railings ----
@@ -692,7 +709,7 @@ public partial class MazeMesh
                 continue;
             }
             carpenter.Box(Stone, at, new(-0.5f, -0.1f, i * deep), new(0.5f, top - 0.02f, (i + 1) * deep + 0.02f), 0, Between(0.6f, 0.85f), 0.006f);
-            carpenter.Box(Wood, at, new(-0.5f, top - 0.022f, i * deep - nose), new(0.5f, top, (i + 1) * deep + 0.004f), 0, Between(0.8f, 1.05f), 0.006f);
+            carpenter.Box(Oak, at, new(-0.5f, top - 0.022f, i * deep - nose), new(0.5f, top, (i + 1) * deep + 0.004f), 0, Between(0.8f, 1.05f), 0.006f);
         }
         // The last riser below the floor up there
         if (part == Cell.StairCells - 1 && !model)
@@ -713,8 +730,8 @@ public partial class MazeMesh
             carpenter.Box(Wood, at, new(x - half, bottom, middle - half), new(x + half, top, middle + half), 1, shade, bevel);
         float tint = Between(0.85f, 1.05f);
         carpenter.Box(Wood, at, new(0, 0, 0.004f), new(1, 0.035f, 0.115f), 0, tint * 0.8f, 0.008f);
-        carpenter.Box(Wood, at, new(0, RailHeight - 0.035f, middle - 0.036f), new(1, RailHeight, middle + 0.036f), 0, tint * 1.1f, 0.014f);
-        carpenter.Box(Wood, at, new(0, RailHeight - 0.055f, middle - 0.018f), new(1, RailHeight - 0.03f, middle + 0.018f), 0, tint * 0.9f);
+        carpenter.Box(Polished, at, new(0, RailHeight - 0.035f, middle - 0.036f), new(1, RailHeight, middle + 0.036f), 0, tint * 1.1f, 0.014f);
+        carpenter.Box(Polished, at, new(0, RailHeight - 0.055f, middle - 0.018f), new(1, RailHeight - 0.03f, middle + 0.018f), 0, tint * 0.9f);
         foreach (float end in new[] { 0.035f, 0.965f })
         {
             Bar(end, 0.033f, 0, RailHeight + 0.03f, tint, 0.008f);

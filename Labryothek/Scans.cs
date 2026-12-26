@@ -7,7 +7,7 @@ namespace Labryothek;
 /// </summary>
 public partial class MazeMesh
 {
-    /// <param name="map">color, normal, or surface: shade of the hollows in red, roughness in green.</param>
+    /// <param name="map">color, normal, height, or surface: shade of the hollows in red, roughness in green.</param>
     private static Texture2D Photo(string asset, string map)
     {
         var image = new Image();
@@ -18,16 +18,26 @@ public partial class MazeMesh
 
     /// <param name="tint">Above 1 makes it lighter.</param>
     /// <param name="scale">Repeats per cell.</param>
-    private static StandardMaterial3D Photographed(string asset, Color tint, float scale, float relief = 1, float roughness = 1)
+    private static StandardMaterial3D Photographed(string asset, Color tint, float scale, float relief = 1, float roughness = 1, string? color = null)
     {
         var surface = Photo(asset, "surface");
         return new StandardMaterial3D
         {
-            AlbedoColor = tint, AlbedoTexture = Photo(asset, "color"), NormalEnabled = true, NormalTexture = Photo(asset, "normal"), NormalScale = relief,
+            AlbedoColor = tint, AlbedoTexture = Photo(color ?? asset, "color"), NormalEnabled = true, NormalTexture = Photo(asset, "normal"), NormalScale = relief,
             RoughnessTexture = surface, RoughnessTextureChannel = BaseMaterial3D.TextureChannel.Green, Roughness = roughness,
             AOEnabled = true, AOTexture = surface, AOTextureChannel = BaseMaterial3D.TextureChannel.Red, AOLightAffect = 0.5f,
             Uv1Scale = new Vector3(scale, scale, 1), VertexColorUseAsAlbedo = true, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
+    }
+
+    /// <summary>
+    /// The stones hide the joints behind them when one walks past (parallax occlusion mapping).
+    /// </summary>
+    public static void Deepen(bool on)
+    {
+        if (on)
+            (Stone.HeightmapTexture, Stone.HeightmapScale, Stone.HeightmapDeepParallax, Stone.HeightmapMinLayers, Stone.HeightmapMaxLayers) = (Stone.HeightmapTexture ?? Photo("stone_tiles_02", "height"), 2, true, 8, 24);
+        Stone.HeightmapEnabled = on;
     }
 
     /// <summary>

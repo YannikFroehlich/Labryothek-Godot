@@ -342,6 +342,23 @@ namespace Labryothek.Core
             return from a in new[] { -1, -0.5, 0, 0.5, 1 } from b in new[] { -1, 0, 1 } select block.At + aside * (a * block.Wide) + way * (b * block.Deep);
         }
 
+        // What one wants to look at from the front
+        private static readonly HashSet<string> Shown = new() { "clock", "cabinet", "bust", "lectern", "fireplace", "globe" };
+
+        /// <summary>
+        /// Whether the leaves of a plant grow into another piece or stand before it.
+        /// </summary>
+        public static bool Hides(Thing plant, Thing other)
+        {
+            if (!Leaves.TryGetValue(plant.Kind, out double leaves) || other.Block is not { } block || Leaves.ContainsKey(other.Kind))
+                return false;
+            if (block.Distance(plant.At) < leaves * 0.9)
+                return true;
+            Spot off = plant.At - block.At;
+            double before = off.Dot(block.Way), aside = Math.Abs(off.Dot(new Spot(-block.Way.Z, block.Way.X)));
+            return Shown.Contains(other.Kind) && before > 0 && before < block.Deep + 1.1 && aside < block.Wide + leaves * 0.8;
+        }
+
         /// <summary>
         /// Puts pieces that belong together, if there is space for all of them and everybody still gets past.
         /// </summary>
@@ -356,6 +373,7 @@ namespace Labryothek.Core
                 double size = Math.Max(block.Wide, block.Deep);
                 if (OnStairs(block.At, 0.7 + size) || (block.At - Start).Length < 1.1 + size || (block.At - Goal).Length < 0.9 + size || Keys.Any(k => (k.At - block.At).Length < 0.75 + size) || Nooks.Any(n => (n.Front - block.At).Length < 0.4 + size)
                     || Doors.Concat(Shelves.Values).Any(d => (d.At - block.At).Length < 1.3) || Pillars.Any(p => p.Distance(block.At) < size + 0.05)
+                    || things.Any(t => t.Block == block && Things.Concat(things).Any(o => Hides(t, o) || Hides(o, t)))
                     || Wardrobes.Any(w => (w.At + w.Way * 0.55 - block.At).Length < 0.55 + size) || !Rim(block).All(p => Distance(p.X, p.Z) < -0.02) || ThingsNear(block.At.X, block.At.Z)?.Any(t => Rim(t).Any(p => block.Distance(p) < 0.02)) == true)
                     return false;
             }

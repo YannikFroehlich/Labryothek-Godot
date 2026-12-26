@@ -285,6 +285,135 @@ public partial class Main
     }
 
     /// <summary>
+    /// In the main menu of a tower nobody stands in the stairs. Needs "--plan=any --tower=1".
+    /// </summary>
+    private async Task CheckBackdrop()
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            options["difficulty"] = i % 3;
+            NewMaze();
+            Expect(plan!.Flights.Count > 0, "a tower");
+            ShowBackdrop();
+            await Wait(0.5f);
+            foreach (var (who, at) in new[] { ("player", hero.Position), ("ghost", figure!.Position) })
+                Expect(Mathf.Abs(FloorAt(at.X, at.Z) - at.Y) < 0.1f, $"tower {i}: the {who} stands on the floor, not {FloorAt(at.X, at.Z) - at.Y:0.00} in it");
+            await Shot($"backdrop{i}");
+            menu.Visible = false;
+            var flight = plan.Flights[0];
+            (x, z, yaw, pitch) = ((float)(flight.At.X - flight.Way.X * 2.6), (float)(flight.At.Z - flight.Way.Z * 2.6), Mathf.Atan2((float)flight.Way.X, -(float)flight.Way.Z), 0.1f);
+            backdrop = false;
+            await Wait(0.8f);
+            await Shot($"stairs_from_below{i}");
+        }
+    }
+
+    /// <summary>
+    /// Pictures of some paintings that hang close to each other, high ones too. Needs "--plan=any" and a window.
+    /// </summary>
+    private async Task CheckPaintings()
+    {
+        options["difficulty"] = 1;
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        var all = maze.Paintings;
+        Expect(all.Count > 3, "paintings hang on the walls");
+        int n = 0;
+        foreach (var hung in all.OrderBy(a => all.Where(b => b != a).Min(b => b.Origin.DistanceTo(a.Origin))).Take(5))
+        {
+            var stand = new[] { 1.1f, 0.8f, 0.6f }.SelectMany(far => new[] { 0, 0.6f, -0.6f }.Select(a => hung.Origin + hung.Basis.Z.Rotated(Vector3.Up, a) * far)).Where(p => Free(p.X, p.Z)).DefaultIfEmpty(hung.Origin).First();
+            (x, z) = (stand.X, stand.Z);
+            await Wait(0.2f); // the eyes follow the stairs
+            var way = hung.Origin - camera.GlobalPosition;
+            (yaw, pitch) = (Mathf.Atan2(way.X, -way.Z), Mathf.Atan2(way.Y, new Vector2(way.X, way.Z).Length()));
+            notice.Stop();
+            await Wait(0.8f);
+            await Shot($"painting{++n}");
+        }
+    }
+
+    /// <summary>
+    /// The fire in a fireplace and on the torch from picture to picture: it moves, but it does not leap. Needs "--plan=any" and a window.
+    /// </summary>
+    private async Task CheckFire()
+    {
+        (options["difficulty"], options["film"]) = (1, 0); // no grain
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        var thing = plan!.Things.First(t => t.Kind == "fireplace");
+        var (at, way) = (new Vector2((float)thing.At.X, (float)thing.At.Z), Vector2.Right.Rotated((float)thing.Turn));
+        (x, z) = (at.X + way.X * 0.9f, at.Y + way.Y * 0.9f);
+        (yaw, pitch) = (Mathf.Atan2(-way.X, way.Y), -0.55f);
+        notice.Stop();
+        await Wait(2);
+        var frames = new List<Image>();
+        for (int i = 0; i < 24; i++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var seen = GetViewport().GetTexture().GetImage();
+            if (i % 3 == 0)
+                seen.SavePng(Path.Combine(checkFolder!, $"fire{i:00}.png"));
+            seen.Resize(160, 90, Image.Interpolation.Bilinear);
+            frames.Add(seen);
+            await Wait(0.05f);
+        }
+        var changes = frames.Zip(frames.Skip(1), (a, b) => Enumerable.Range(0, 160 * 90).Average(i => Math.Abs(a.GetPixel(i % 160, i / 160).Luminance - b.GetPixel(i % 160, i / 160).Luminance))).ToList();
+        GD.Print($"fire: {changes.Average():0.0000} from picture to picture, {changes.Max():0.0000} at most");
+        Expect(changes.Average() > 0.0005 && changes.Max() < 2.7 * changes.Average(), "the fire moves without leaps");
+    }
+
+    /// <summary>
+    /// Without the torch no clock shines in the dark: neither its brass nor its enamel. Needs "--plan=any" and a window.
+    /// </summary>
+    private async Task CheckMetal()
+    {
+        options["difficulty"] = 1;
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        figure!.Visible = false;
+        options.Preset = 3;
+        int n = 0;
+        foreach (var thing in plan!.Things.Where(t => t.Kind == "clock").Take(3))
+        {
+            var at = new Vector2((float)thing.At.X, (float)thing.At.Z);
+            var stand = new[] { 0.4f, -0.4f, 0, 0.9f, -0.9f }.Select(turn => at + Vector2.Right.Rotated((float)thing.Turn + turn)).Where(p => Free(p.X, p.Y)).DefaultIfEmpty(at).First();
+            (x, z, yaw, pitch) = (stand.X, stand.Y, Mathf.Atan2(at.X - stand.X, stand.Y - at.Y), -0.05f);
+            n++;
+            foreach (bool dark in new[] { false, true })
+            {
+                fuel = dark ? 0 : BurnSeconds;
+                notice.Stop();
+                await Wait(3.5f);
+                await Shot($"metal{n}_{(dark ? "dark" : "torch")}");
+                var seen = GetViewport().GetTexture().GetImage();
+                var (wide, high) = (seen.GetWidth(), seen.GetHeight());
+                var bright = Enumerable.Range(0, 100 * 100).Select(i => seen.GetPixel(wide * (40 + i % 100 / 5) / 100, high * (7 + i / 100 * 45 / 100) / 100).Luminance).Order().ElementAt(9900);
+                GD.Print($"clock {n} {(dark ? "in the dark" : "by the torch")}: {bright:0.00}");
+                Expect(!dark || bright < 0.2f, $"clock {n} shines in the dark: {bright:0.00}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// What is heard again and again has all its recordings and changes; every sound of the game can be read.
+    /// </summary>
+    private async Task CheckVariedSounds()
+    {
+        foreach (var (name, takes) in new[] { ("bump", 0), ("creak", 3), ("step_walk", 5), ("step_run", 5), ("step_sneak", 5), ("splash", 3), ("drip", 3), ("ghost_crack", 4), ("ghost_step", 3), ("book_fall", 3) })
+        {
+            var sound = Sounds.Varied(name, takes);
+            var takesOf = Enumerable.Range(0, sound.StreamsCount).Select(sound.GetStream).ToHashSet();
+            Expect(takesOf.Count == Math.Max(1, takes) && !takesOf.Contains(null!) && sound.RandomPitch > 1 && sound.RandomVolumeOffsetDb > 0, $"{name} changes with {takes} recordings");
+        }
+        await Wait(0);
+    }
+
+    /// <summary>
     /// Records what really comes out while a door is unlocked and opens, on the way through all volumes and effects.
     /// </summary>
     private async Task CheckDoorSound()
@@ -515,7 +644,7 @@ public partial class Main
             }
             return all.ToArray();
         }
-        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=1", "ssil=0", "reflect=0", "glow=0", "film=0,blur=0", "", "high", "" })
+        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=1", "ssil=0", "reflect=0", "relief=0", "glow=0", "film=0,blur=0", "", "high", "" })
         {
             options.Preset = set == "high" ? 2 : 3;
             options.Reset("fsr", "scale");
@@ -903,7 +1032,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1398,7 +1527,7 @@ public partial class Main
         await Until(() => !locks.Busy, 5, "unlocks");
         effects.Play("bump");
         await Wait(0.3f);
-        Expect(doorSound.Playing && doorSound.Stream == Sounds.Get("door_open"), "the door can be heard, whatever comes after it");
+        Expect(doorSound.Playing && doorSound.Stream == Sounds.Varied("door_open"), "the door can be heard, whatever comes after it");
         await Wait(1);
         await Go(13.5f, 3.5f);
         await Next(Lesson.Hide);
@@ -1688,11 +1817,11 @@ public partial class Main
         Expect(Bus(Sounds.Ghost) > 0.99f, "audio defaults");
         await Click("Graphics");
         await Click("Low");
-        Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f && !environment.SdfgiEnabled && !environment.SsrEnabled, "preset low");
+        Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f && !environment.SdfgiEnabled && !environment.SsrEnabled && !MazeMesh.Stone.HeightmapEnabled, "preset low");
         await Click("Normal"); // the fog
         Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
         await Click("Ultra");
-        Expect(options.Preset == 3 && environment.SsilEnabled && environment.SdfgiEnabled && environment.SsrEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
+        Expect(options.Preset == 3 && environment.SsilEnabled && environment.SdfgiEnabled && environment.SsrEnabled && MazeMesh.Stone.HeightmapEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
         options["aa"] = 5;
         Expect(GetViewport().UseTaa && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "TAA");
         await Shot("settings_custom");
