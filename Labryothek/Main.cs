@@ -465,7 +465,7 @@ public partial class Main : Node3D
         environment.AdjustmentBrightness = options["brightness"];
         environment.AdjustmentContrast = options["contrast"];
         environment.AdjustmentSaturation = options["saturation"];
-        var vsync = options["vsync"] switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
+        var vsync = (Argument("hidden") != null ? 0 : options["vsync"]) switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
         if (DisplayServer.WindowGetVsyncMode() != vsync)
             DisplayServer.WindowSetVsyncMode(vsync);
         Engine.MaxFps = Options.FpsLimits[(int)options["fpslimit"]];
@@ -482,6 +482,7 @@ public partial class Main : Node3D
         environment.GlowEnabled = options["glow"] > 0;
         environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
         environment.SsrEnabled = options["reflect"] > 0;
+        MazeMesh.Deepen(options["relief"] > 0);
         int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
@@ -515,6 +516,13 @@ public partial class Main : Node3D
 
     private void ApplyWindow()
     {
+        if (Argument("hidden") != null) // a check beside other work: off the screen, as fast as it can
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(new(1600, 900));
+            DisplayServer.WindowSetPosition(new(-20000, -20000));
+            return;
+        }
         int screen = (int)options["screen"];
         if (screen < 0 || screen >= DisplayServer.GetScreenCount())
             screen = DisplayServer.GetPrimaryScreen();

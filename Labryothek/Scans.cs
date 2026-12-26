@@ -7,7 +7,7 @@ namespace Labryothek;
 /// </summary>
 public partial class MazeMesh
 {
-    /// <param name="map">color, normal, or surface: shade of the hollows in red, roughness in green.</param>
+    /// <param name="map">color, normal, height, or surface: shade of the hollows in red, roughness in green.</param>
     private static Texture2D Photo(string asset, string map)
     {
         var image = new Image();
@@ -28,6 +28,16 @@ public partial class MazeMesh
             AOEnabled = true, AOTexture = surface, AOTextureChannel = BaseMaterial3D.TextureChannel.Red, AOLightAffect = 0.5f,
             Uv1Scale = new Vector3(scale, scale, 1), VertexColorUseAsAlbedo = true, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
+    }
+
+    /// <summary>
+    /// The stones hide the joints behind them when one walks past (parallax occlusion mapping).
+    /// </summary>
+    public static void Deepen(bool on)
+    {
+        if (on)
+            (Stone.HeightmapTexture, Stone.HeightmapScale, Stone.HeightmapDeepParallax, Stone.HeightmapMinLayers, Stone.HeightmapMaxLayers) = (Stone.HeightmapTexture ?? Photo("stone_tiles_02", "height"), 2, true, 8, 24);
+        Stone.HeightmapEnabled = on;
     }
 
     /// <summary>
