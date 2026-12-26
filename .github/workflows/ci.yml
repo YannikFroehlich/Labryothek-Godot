@@ -79,7 +79,7 @@ jobs:
           & $godot --headless --path Labryothek --export-release Windows "$PWD/publish/Labryothek.exe"
           if ($LASTEXITCODE -or -not (Test-Path publish/Labryothek.exe)) { exit 1 }
 
-      # Without a graphics card, but until the first maze stands: all files are in it. Not earlier: ended in the middle of loading, the game crashes now and then
+      # Without a graphics card, but until the first maze stands: all files are in it
       - name: Start it once
         shell: pwsh
         run: |
@@ -88,6 +88,10 @@ jobs:
           Get-Content start.log
           Write-Host "Exit code $($game.ExitCode)"
           if ($game.ExitCode -or (Select-String -Path start.log -Pattern 'Exception|Cannot instantiate' -Quiet)) { exit 1 }
+          foreach ($time in 1..12) { # ended while it loads: whatever is left over then crashes it now and then
+              $game = Start-Process "$PWD/publish/Labryothek.exe" '--headless --quit-after 200' -PassThru
+              if (-not $game.WaitForExit(60000) -or $game.ExitCode) { throw "Ended while loading: $($game.ExitCode)" }
+          }
 
       # YFAppCenter runs it with --silent as well. Installs, starts and removes it once, on this throw-away machine.
       - name: Build and try the installer

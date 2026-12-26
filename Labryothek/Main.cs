@@ -728,9 +728,11 @@ public partial class Main : Node3D
         discord?.Dispose();
         if (!counted && game != null)
             CountRun(won: false);
-        foreach (var one in new[] { ghostFigure, secondGhostFigure })
-            if (one?.GetParent() == null)
-                one?.Free();
+        // Lights and meshes outside of the tree: one left over, and Godot crashes now and then while it takes the renderer down
+        making?.Dispose();
+        foreach (var one in new Node?[] { ghostFigure, secondGhostFigure, level, partner.Light, partner.Figure })
+            if (IsInstanceValid(one) && one!.GetParent() == null)
+                one.Free();
     }
 
     public override void _UnhandledInput(InputEvent input)

@@ -31,8 +31,16 @@ public partial class Main
         foreach (var cell in hidden)
             cell.Type = CellType.Door; // panelled like at a door: no candles in there, no shelves
         var built = plan != null ? new MazeMesh(plan, level) { Realm = Realm } : new MazeMesh(game, cells, level, lighter: learning ? Tutorial.Lighter : null);
-        foreach (int part in built.Build())
-            yield return part;
+        try
+        {
+            foreach (int part in built.Build())
+                yield return part;
+        }
+        finally
+        {
+            if (built.Decor.GetParent() == null) // the game ends before the maze is done
+                built.Decor.Free();
+        }
         foreach (var cell in hidden)
         {
             cell.Type = CellType.Wall;
