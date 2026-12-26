@@ -177,6 +177,11 @@ public partial class Main : Node3D
                 TonemapMode = Godot.Environment.ToneMapper.Agx,
                 GlowEnabled = true,
                 SsaoEnabled = true,
+                SdfgiCascades = 4,
+                SdfgiMinCellSize = 0.08f,
+                SdfgiUseOcclusion = true,
+                SsrFadeIn = 0.15f,
+                SsrFadeOut = 2,
                 VolumetricFogEnabled = true,
                 VolumetricFogDensity = Mist,
                 VolumetricFogLength = 14
@@ -475,6 +480,8 @@ public partial class Main : Node3D
         RenderingServer.EnvironmentSetSsaoQuality(fine ? RenderingServer.EnvironmentSsaoQuality.High : RenderingServer.EnvironmentSsaoQuality.Medium, !fine, 0.5f, 2, 50, 300);
         environment.SsilEnabled = options["ssil"] > 0; // light that comes back from what it falls on
         environment.GlowEnabled = options["glow"] > 0;
+        environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
+        environment.SsrEnabled = options["reflect"] > 0;
         int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch

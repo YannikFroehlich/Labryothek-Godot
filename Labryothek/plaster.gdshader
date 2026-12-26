@@ -4,6 +4,8 @@ shader_type spatial;
 #include "fire.gdshaderinc"
 
 instance uniform float own = 0.0;
+uniform sampler2D photo : source_color, repeat_enable, filter_linear_mipmap_anisotropic; // of stone: its grain and fine cracks
+uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec2 at;
 
 float height(vec2 p) {
@@ -31,9 +33,14 @@ void fragment() {
 	float mortar = smoothstep(0.006, 0.002, min(joint.x, joint.y));
 	vec3 wall = mix(vec3(0.21, 0.075, 0.045), vec3(0.30, 0.13, 0.08), fire_hash(vec3(floor(brick), own))) * (0.6 + 0.6 * here);
 	wall = mix(wall, vec3(0.22, 0.19, 0.15), mortar);
+	vec2 on = p * 0.45 + own * 7.0, fine = p.yx * 1.9 + own * 3.0;
+	float grain = (0.8 + 0.2 * texture(photo, on).g / 0.19) * (0.75 + 0.25 * texture(photo, fine).g / 0.19);
+	vec2 rough = (texture(relief, on).xy * 2.0 - 1.0) * 0.2 + (texture(relief, fine).xy * 2.0 - 1.0) * 0.4;
+	lime *= grain * vec3(0.9, 0.92, 0.95);
+	wall *= grain;
 	ALBEDO = mix(lime * (1.0 + 0.25 * rim), wall * 0.75, gone);
 	ROUGHNESS = mix(0.95, 0.6, 0.5 * damp);
 	SPECULAR = 0.3;
-	vec3 bent = normalize(vec3(-slope * mix(0.016, 0.02, gone) - vec2(0.0, 0.7) * rim, 1.0));
+	vec3 bent = normalize(vec3(-slope * mix(0.016, 0.02, gone) - vec2(0.0, 0.7) * rim + rough, 1.0));
 	NORMAL = normalize(TANGENT * bent.x + BINORMAL * bent.y + NORMAL * bent.z);
 }

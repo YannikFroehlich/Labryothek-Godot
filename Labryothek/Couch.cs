@@ -8,7 +8,7 @@ namespace Labryothek;
 /// </summary>
 public partial class MazeMesh
 {
-    private static readonly StandardMaterial3D Velvet = Grained("16301f", "1f4029", "2a5135", new Vector3(3, 3, 1), 0.05f, 0.95f, 1.2f);
+    private static readonly StandardMaterial3D Velvet = Photographed("velour_velvet", new Color("2f6a42"), 3);
 
     /// <summary>
     /// The floor space of each couch with its table, by its cell. One can walk past in front of it.

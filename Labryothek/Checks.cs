@@ -515,7 +515,7 @@ public partial class Main
             }
             return all.ToArray();
         }
-        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=0", "glow=0", "film=0,blur=0", "", "high", "" })
+        foreach (string set in new[] { "", "aa=4", "aa=2", "shadows=3", "shadows=0", "fog=1", "fog=0", "ssao=1", "ssao=0", "ssil=1", "ssil=0", "reflect=0", "glow=0", "film=0,blur=0", "", "high", "" })
         {
             options.Preset = set == "high" ? 2 : 3;
             options.Reset("fsr", "scale");
@@ -1688,11 +1688,11 @@ public partial class Main
         Expect(Bus(Sounds.Ghost) > 0.99f, "audio defaults");
         await Click("Graphics");
         await Click("Low");
-        Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f, "preset low");
+        Expect(options.Preset == 0 && options["aa"] == 0 && GetViewport().Scaling3DScale < 0.7f && !environment.SdfgiEnabled && !environment.SsrEnabled, "preset low");
         await Click("Normal"); // the fog
         Expect(options.Preset == -1 && environment.VolumetricFogEnabled, "own mixture");
         await Click("Ultra");
-        Expect(options.Preset == 3 && environment.SsilEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
+        Expect(options.Preset == 3 && environment.SsilEnabled && environment.SdfgiEnabled && environment.SsrEnabled && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "preset ultra");
         options["aa"] = 5;
         Expect(GetViewport().UseTaa && GetViewport().Msaa3D == Viewport.Msaa.Disabled, "TAA");
         await Shot("settings_custom");

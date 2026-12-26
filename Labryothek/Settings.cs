@@ -181,9 +181,10 @@ public partial class Menu
                 });
                 Choice("Fog", "fog", new[] { "Off", "Normal", "Fine" }, Compare);
                 Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
-                Choice("Indirect light", "ssil", OffOn, Compare);
+                Choice("Indirect light", "ssil", new[] { "Off", "Normal", "Fine" }, Compare);
+                Choice("Reflections", "reflect", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
-                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "glow");
+                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "glow");
                 break;
             case "Audio":
                 Volumes();
