@@ -14,9 +14,9 @@ void vertex() {
 
 void fragment() {
 	float y = 1.0 - UV.y;
-	float sway = (sin(TIME * 5.0 + own) + 0.6 * sin(TIME * 11.3 + own * 2.0)) * 0.07 * y * y;
+	float sway = (sin(TIME * 2.1 + own) + 0.5 * sin(TIME * 4.7 + own * 2.0)) * 0.06 * y * y;
 	float x = abs(UV.x - 0.5 - sway) * 2.0;
-	float high = 0.86 + 0.1 * sin(TIME * 8.0 + own * 3.0);
+	float high = 0.88 + 0.07 * sin(TIME * 3.1 + own * 3.0);
 	float half_width = 0.62 * sqrt(clamp(y * 6.0, 0.0, 1.0)) * pow(clamp(1.0 - y / high, 0.0, 1.0), 0.7);
 	float flame = 1.0 - smoothstep(half_width * 0.5, half_width + 0.02, x);
 	flame *= step(0.001, half_width);

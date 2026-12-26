@@ -265,6 +265,7 @@ public partial class Main
         float dark = 1 - Mathf.SmoothStep(0, 0.45f, Strength);
         eyes = Mathf.MoveToward(eyes, dark, dt * (dark > eyes ? 0.4f : 2));
         environment.AmbientLightEnergy = Mathf.Lerp(Ambient, DarkAmbient, eyes);
+        lantern.LightSpecular = heroLight.LightSpecular = 0.5f * (1 - eyes); // what is left helps the eyes, no metal may mirror it
         environment.VolumetricFogDensity = Mathf.Lerp(Mist, DarkMist, eyes); // moonlight in the mist would light up whole corridors
     }
 }

@@ -90,6 +90,8 @@ namespace Labryothek.Test
                         Assert.IsTrue(Rim(thing.Block!).All(p => block.Distance(p) > -0.015), $"{which}: {thing.Kind} in a {what} at {thing.At}");
                     Assert.IsTrue(Rim(thing.Block!).All(p => plan.Bare(p.X, p.Z) < 0.02), $"{which}: {thing.Kind} in a wall at {thing.At}");
                 }
+                foreach (var plant in things)
+                    Assert.IsFalse(things.Any(o => o != plant && Plan.Hides(plant, o)), $"{which}: the {plant.Kind} at {plant.At} hides something");
                 foreach (var table in things.Where(t => t.Kind == "roundtable"))
                     Assert.IsTrue(Enumerable.Range(0, 4).Select(i => table.Turn + i * Math.PI / 2).Count(a => new[] { 0.74, 0.82, 0.9, 1 }.Any(far => plan.Distance(table.At.X + Math.Cos(a) * far, table.At.Z + Math.Sin(a) * far) < -0.3)) >= 2, $"{which}: nobody gets under the table at {table.At}");
                 foreach (var wardrobe in plan.Wardrobes)

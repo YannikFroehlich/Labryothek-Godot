@@ -347,7 +347,7 @@ public partial class MazeMesh
         {
             Masonry(at, left, end);
             if (random.Next(100) < 60)
-                Painting(at, (left + end) / 2, !low);
+                Painting(at, left, end, !low);
             return;
         }
         bool niche = low && game.HidingSpots.TryGetValue((cell.X, cell.Y), out var side) && side == (dx, dz);
@@ -442,7 +442,8 @@ public partial class MazeMesh
     /// <summary>
     /// A painting in a heavy frame, seldom straight; the ones high up are larger. None comes twice before all of them were there.
     /// </summary>
-    private void Painting(Transform3D at, float x, bool high)
+    /// <param name="left">Its piece of the wall reaches from here to <paramref name="right"/>; the frame stays well inside.</param>
+    private void Painting(Transform3D at, float left, float right, bool high)
     {
         const int upright = 12; // four portraits the shader paints, then the eight upright ones of gemaelde.png and its four lying ones
         order ??= Enumerable.Range(0, upright + 4).OrderBy(_ => random.Next()).ToArray();
@@ -451,8 +452,13 @@ public partial class MazeMesh
         float tall = (high ? Between(0.8f, 1.05f) : Between(0.5f, 0.66f)) * (lies ? 0.8f : 1), w = tall * (lies ? 0.667f : 0.375f), h = tall / 2, rim = 0.045f;
         if (lies && !high && w > 0.24f)
             (w, h) = (0.24f, 0.18f); // the pieces of a wall are not much wider
+        float turn = Between(-0.05f, 0.05f), room = (right - left) / 2 - 0.1f - rim - h * Mathf.Abs(turn);
+        if (w > room)
+            (w, h) = (room, h * room / w);
+        if (h < 0.12f)
+            return; // too small to be one
         tall = 2 * h;
-        var hung = at * new Transform3D(new Basis(Vector3.Back, Between(-0.07f, 0.07f)), new Vector3(x, high ? Between(0.85f, 1) : Between(1.05f, 1.15f), 0.012f));
+        var hung = at * new Transform3D(new Basis(Vector3.Back, turn), new Vector3((left + right) / 2, high ? Between(0.85f, 1) : Between(1.05f, 1.15f), 0.012f));
         foreach (int side in new[] { -1, 1 })
         {
             var (low, up) = (Math.Min(side * w, side * (w + rim)), Math.Max(side * w, side * (w + rim)));
@@ -472,7 +478,13 @@ public partial class MazeMesh
         canvas.SetInstanceShaderParameter("kind", (float)kind);
         canvas.SetInstanceShaderParameter("own", random.NextSingle());
         level.AddChild(canvas);
+        Paintings.Add(hung);
     }
+
+    /// <summary>
+    /// Where the paintings hang, for the check.
+    /// </summary>
+    public List<Transform3D> Paintings { get; } = new();
 
     private static readonly ShaderMaterial Portrait = PaintingsLook();
     private int painted;

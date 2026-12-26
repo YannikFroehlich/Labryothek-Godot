@@ -949,7 +949,7 @@ public partial class Main : Node3D
             RaiseCloth(dt);
         AnimateMood(dt, figure == null || backdrop ? 0 : Mathf.Clamp(1 - Distance(Closest!) / 6, 0, 1));
         lantern.LightEnergy += Ember * eyes; // glows on without a flame
-        lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 5), unrest.GetNoise1D(time * 6 + 100), unrest.GetNoise1D(time * 5 + 200)); // the shadows dance
+        lantern.Position += 0.012f * new Vector3(unrest.GetNoise1D(time * 2.2f), unrest.GetNoise1D(time * 2.6f + 100), unrest.GetNoise1D(time * 2.2f + 200)); // the shadows dance
 
         if (playing)
             maze.Decor.Animate(dt, new Vector3(x, ground, z), new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), Closest?.Position, InSight);
@@ -1007,8 +1007,8 @@ public partial class Main : Node3D
     /// <summary>
     /// How bright the fire of the torch is, around 1: never still, and now and then a draught gets it.
     /// </summary>
-    private float Flicker(float time) => Math.Max(0.4f, 1 + 0.5f * unrest.GetNoise1D(time * 2.4f) + 0.42f * unrest.GetNoise1D(time * 8 + 300))
-                             * (1 - 0.45f * Mathf.SmoothStep(0.35f, 0.65f, unrest.GetNoise1D(time * 0.8f + 700)));
+    private float Flicker(float time) => Math.Max(0.4f, 1 + 0.42f * unrest.GetNoise1D(time * 1.2f) + 0.22f * unrest.GetNoise1D(time * 3.4f + 300))
+                             * (1 - 0.45f * Mathf.SmoothStep(0.35f, 0.65f, unrest.GetNoise1D(time * 0.45f + 700)));
 
     /// <summary>
     /// The torch is held out to the right, so corners throw visible shadows. Where there is no room it is drawn in at once,

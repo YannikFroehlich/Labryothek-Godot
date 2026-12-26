@@ -289,7 +289,7 @@ public partial class MazeMesh
             else
                 Panelling(at, left, right, shade);
             if (!low && wide > 0.7f && random.Next(100) < 45)
-                Painting(at, (left + right) / 2, true);
+                Painting(at, left, right, true);
             return;
         }
         var place = new Spot(piece.Middle.X, piece.Middle.Y);
@@ -320,7 +320,7 @@ public partial class MazeMesh
             else if (kind < 70)
                 Ivy(at, left, right);
             else if (kind < 78)
-                Painting(at, (left + right) / 2, !low);
+                Painting(at, left, right, !low);
             return;
         }
         if (piece.Look is Look.Timber or Look.Paper && !nook)
@@ -334,7 +334,7 @@ public partial class MazeMesh
             if (kind < 14 && low)
                 TorchHolder(at);
             else if (kind < (piece.Look == Look.Paper ? 60 : 34))
-                Painting(at, (left + right) / 2, !low);
+                Painting(at, left, right, !low);
             return;
         }
         carpenter.Box(Wood, at, new(left, 0, -0.06f), new(right, Plinth, 0.015f), 0, shade * 0.9f);
@@ -352,7 +352,7 @@ public partial class MazeMesh
             if (wide > 0.7f && kind < 12)
                 Tapestry(at, (left + right) / 2);
             else if (wide > 0.6f && kind < 34)
-                Painting(at, (left + right) / 2, !low);
+                Painting(at, left, right, !low);
         }
         else if (wide > 0.7f && kind > 95)
             Charts(at, left, right, shade);

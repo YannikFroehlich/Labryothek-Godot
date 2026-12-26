@@ -46,7 +46,7 @@ public partial class MazeMesh
                 return Shown("ivy");
             }
             if (with >= 85)
-                Painting(at, (left + end) / 2, !low);
+                Painting(at, left, end, !low);
             return Shown(with < 85 ? "crack" : "stone");
         }
 
@@ -59,7 +59,7 @@ public partial class MazeMesh
         {
             Paper(at, left, end, shade, wall.x % 3);
             if (random.Next(100) < 50)
-                Painting(at, (left + end) / 2, !low);
+                Painting(at, left, end, !low);
             return Shown("paper");
         }
 
@@ -77,7 +77,7 @@ public partial class MazeMesh
             if (cloth)
                 Tapestry(at, (left + end) / 2);
             else if (random.Next(100) < 70)
-                Painting(at, (left + end) / 2, !low);
+                Painting(at, left, end, !low);
             return Shown(cloth ? "tapestry" : "panels");
         }
 

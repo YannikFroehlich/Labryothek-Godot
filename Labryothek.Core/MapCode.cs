@@ -8,7 +8,7 @@ namespace Labryothek.Core
         /// <summary>
         /// Count up (0 to 15) whenever the generators make something else of the same seed; <c>MapCodeTests</c> notices it.
         /// </summary>
-        public const int Version = 2;
+        public const int Version = 3;
 
         public const int Seeds = 1 << 28;
 

@@ -55,8 +55,8 @@ namespace Labryothek.Test
         /// and put the new numbers here.
         /// </summary>
         [TestMethod]
-        [DataRow(false, "v2 26x26 3 34 3 39 1601.4 23.9 9.3 18.9")]
-        [DataRow(true, "v2 44x44 10 69 11 125 10387.4 17.9 29.5 1.9")]
+        [DataRow(false, "v3 26x26 3 34 3 39 1561.9 23.9 9.3 18.9")]
+        [DataRow(true, "v3 44x44 10 69 11 124 10316.3 17.9 29.5 1.9")]
         public void TheSameCodeStillMeansTheSameMaze(bool tower, string expected)
         {
             var plan = tower ? PlanGenerator.GenerateTower(3, 20, 1, new Random(2026)) : PlanGenerator.Generate(26, new Random(2026), keys: 1);

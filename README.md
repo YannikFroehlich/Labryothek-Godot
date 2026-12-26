@@ -49,7 +49,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Labryothek.Test/`: unit tests of the core, and hand-made mazes for the checks
 - `Leaderboard/`: the server for the list of the daily maze (Python, no packages); `python Leaderboard/server.py --selftest` checks it
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
-  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
+  furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
