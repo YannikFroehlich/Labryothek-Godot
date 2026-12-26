@@ -114,7 +114,7 @@ public partial class Main
 
     private void ReadNote()
     {
-        effects.Play("book_slide");
+        effects.Vary("book_slide");
         OpenMenu(Menu.Page.Pause); // stops the game
         menu.OpenNote(plan!.Riddle!.Books.Select(b => b.Sign).ToArray());
     }
@@ -130,7 +130,7 @@ public partial class Main
     {
         var riddle = plan!.Riddle!;
         bool right = riddle.Pull(sign);
-        effects.Play("book_slide");
+        effects.Vary("book_slide");
         foreach (var (other, book) in signBooks)
         {
             bool isOut = riddle.IsOut(other);
@@ -143,7 +143,7 @@ public partial class Main
         }
         if (!right)
         {
-            GetTree().CreateTimer(0.5).Timeout += () => effects.Play("book_fall1");
+            GetTree().CreateTimer(0.5).Timeout += () => effects.Vary("book_fall", 3);
             Noise(atX, atZ, Ghost.DoorNoise);
             notice.Show("The books slide back", "That was not their order", no: true);
         }

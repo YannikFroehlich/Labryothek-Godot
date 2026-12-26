@@ -152,7 +152,6 @@ public partial class Main : Node3D
     private string? checkFolder;
     private bool autopilot;    // the check that walks by itself (not the one of the menus or the maps)
     private int shotAgo;
-    private int lastStep; // which of the step sounds
     private float doorAt = -1;    // when the last door began to open
     private bool keyShot, lockHolds, hintFollows = true;
     private int hintsShown, goalShot, doorsOpened;
@@ -632,13 +631,13 @@ public partial class Main : Node3D
         level.AddChild(locks);
         locks.DoorOpens += place =>
         {
-            doorSound.Play("door_open"); // of its own: a bump or a key right after it would cut it off
+            doorSound.Vary("door_open"); // of its own: a bump or a key right after it would cut it off
             Rumble(0.3f, 0.2f);
             ShowHint(hintWay != null); // the map shows the open door
             TellDoor(plan?.Doors.MinBy(d => (d.At - new Spot(place.X, place.Z)).Length));
             Noise(place.X, place.Z, Ghost.DoorNoise);
         };
-        locks.KeyTurns += () => effects.Play("door_unlock");
+        locks.KeyTurns += () => effects.Vary("door_unlock");
         game.KeyCollected += color =>
         {
             locks.Take(color);
@@ -1151,7 +1150,7 @@ public partial class Main : Node3D
         bool blocked = plan != null ? new Vector2(x - oldX, z - oldZ).Length() < 0.15f * step.Length() : x == oldX && z == oldZ;
         if (blocked && !wasBlocked)
         {
-            effects.Play("bump");
+            effects.Vary("bump");
             Noise(x, z, Ghost.BumpNoise);
         }
         wasBlocked = blocked;
@@ -1172,9 +1171,7 @@ public partial class Main : Node3D
         stepPhase += Mathf.Tau * new Vector2(x - oldX, z - oldZ).Length() / gait.Round; // as many steps as the way takes, or the feet would slide
         if ((int)(stepPhase / Mathf.Pi) != before)
         {
-            lastStep = (lastStep + GD.RandRange(1, 4)) % 5; // never the same twice in a row
-            steps.PitchScale = (float)GD.RandRange(0.95, 1.05);
-            steps.Play($"step_{(sprinting ? "run" : sneaking ? "sneak" : "walk")}{lastStep + 1}");
+            steps.Vary(sprinting ? "step_run" : sneaking ? "step_sneak" : "step_walk", 5);
             Noise(x, z, (sprinting ? Ghost.SprintNoise : sneaking ? Ghost.SneakNoise : Ghost.WalkNoise) * Realm.Steps());
             Splash();
         }
@@ -1372,7 +1369,7 @@ public partial class Main : Node3D
 
     private void SayLocked(Cell door)
     {
-        effects.Play("door_locked");
+        effects.Vary("door_locked");
         notice.Show("Locked", $"You need the {ColorName(door.KeyColor)} key", Picture($"key_{ColorName(door.KeyColor)}"), no: true);
     }
 
@@ -1476,7 +1473,7 @@ public partial class Main : Node3D
         if (doors.Open == open)
             return;
         doors.Open = open;
-        effects.Play(open ? "wardrobe_open" : "wardrobe_close");
+        effects.Vary(open ? "wardrobe_open" : "wardrobe_close");
     }
 
     /// <summary>
@@ -1550,7 +1547,7 @@ public partial class Main : Node3D
         crawlRound += was.DistanceTo(at) / PlayerFigure.CrawlRound * (crawl > 0.5f ? 1 : 0) + Mathf.Abs(Mathf.AngleDifference(yawWas, yaw)) * 0.3f * crawl;
         (sneaking, bob) = (false, 0);
         if ((int)(roundWas * 2) != (int)(crawlRound * 2)) // a hand comes down
-            steps.Play($"step_sneak{GD.RandRange(1, 5)}");
+            steps.Vary("step_sneak", 5);
         if (hideTime < (climbingIn ? 2.2f : 1.7f))
             return;
         hideTime = -1;

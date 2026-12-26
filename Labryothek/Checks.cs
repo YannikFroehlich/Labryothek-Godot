@@ -285,6 +285,20 @@ public partial class Main
     }
 
     /// <summary>
+    /// What is heard again and again has all its recordings and changes; every sound of the game can be read.
+    /// </summary>
+    private async Task CheckVariedSounds()
+    {
+        foreach (var (name, takes) in new[] { ("bump", 0), ("creak", 3), ("step_walk", 5), ("step_run", 5), ("step_sneak", 5), ("splash", 3), ("drip", 3), ("ghost_crack", 4), ("ghost_step", 3), ("book_fall", 3) })
+        {
+            var sound = Sounds.Varied(name, takes);
+            var takesOf = Enumerable.Range(0, sound.StreamsCount).Select(sound.GetStream).ToHashSet();
+            Expect(takesOf.Count == Math.Max(1, takes) && !takesOf.Contains(null!) && sound.RandomPitch > 1 && sound.RandomVolumeOffsetDb > 0, $"{name} changes with {takes} recordings");
+        }
+        await Wait(0);
+    }
+
+    /// <summary>
     /// Records what really comes out while a door is unlocked and opens, on the way through all volumes and effects.
     /// </summary>
     private async Task CheckDoorSound()
@@ -903,7 +917,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1398,7 +1412,7 @@ public partial class Main
         await Until(() => !locks.Busy, 5, "unlocks");
         effects.Play("bump");
         await Wait(0.3f);
-        Expect(doorSound.Playing && doorSound.Stream == Sounds.Get("door_open"), "the door can be heard, whatever comes after it");
+        Expect(doorSound.Playing && doorSound.Stream == Sounds.Varied("door_open"), "the door can be heard, whatever comes after it");
         await Wait(1);
         await Go(13.5f, 3.5f);
         await Next(Lesson.Hide);

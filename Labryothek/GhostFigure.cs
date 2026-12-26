@@ -159,7 +159,7 @@ public partial class GhostFigure : Figure
         time += dt;
         bool hunting = mood == GhostMood.Hunting;
         if (mood != lastMood)
-            cracks.Play($"ghost_crack{GD.RandRange(1, 4)}", 0.8f); // it pulls itself together
+            cracks.Vary("ghost_crack", 4, 0.8f); // it pulls itself together
         lastMood = mood;
         float screamed = (1 - alarm) * alarmSeconds;
         alarm = Mathf.MoveToward(alarm, 0, dt / alarmSeconds);
@@ -184,7 +184,7 @@ public partial class GhostFigure : Figure
         stride += running ? Math.Max(went, 0.8f * dt) / StepHunt : went / StepWalk;
         if (running && (int)(stride * 2) != (int)(before * 2))
         {
-            feet.Play($"ghost_step{GD.RandRange(1, 3)}", (float)GD.RandRange(0.9, 1.1));
+            feet.Vary("ghost_step", 3);
             Stepped?.Invoke(0.3f);
         }
         whisper.VolumeDb = 6 - 20 * rage;
@@ -307,7 +307,7 @@ public partial class GhostFigure : Figure
             bool hard = GD.Randf() < 0.3f;
             twitch = new Vector3((float)GD.RandRange(-0.1, 0.1), (float)GD.RandRange(-0.25, 0.25), (float)GD.RandRange(-1.0, 1.0) * (hard ? 0.5f : 0.15f) * (1 - 0.5f * rage));
             if (hard || rage < 0.5f && GD.Randf() < 0.5f)
-                cracks.Play($"ghost_crack{GD.RandRange(1, 4)}", (float)GD.RandRange(0.85, 1.15));
+                cracks.Vary("ghost_crack", 4, (float)GD.RandRange(0.85, 1.15));
             twitchIn = (float)GD.RandRange(0.6, 1.4) * Mathf.Lerp(3, 1.2f, rage);
         }
         headTurn = headTurn.Lerp(exact ? Vector3.Zero : twitch, Math.Min(1, Mathf.Lerp(2.5f, 6, rage) * dt));
