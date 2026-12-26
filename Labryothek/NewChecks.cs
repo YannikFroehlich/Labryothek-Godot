@@ -274,10 +274,12 @@ public partial class Main
     /// </summary>
     private async Task CheckScores()
     {
-        Menu.ScoreServer = Argument("scores") ?? "http://127.0.0.1:1";
         Engine.TimeScale = 4;
         testMaze = null;
         (options["own"], options["difficulty"], options["ghost"]) = (3, 0, 1);
+        menu.Open(Menu.Page.NewGame);
+        Expect(!menu.FindChildren("*", "Button", true, false).Cast<Button>().Any(b => b.Text == "Today's best" && b.IsVisibleInTree()), "no list without a server");
+        Menu.ScoreServer = Argument("scores") ?? "http://127.0.0.1:1";
         string Shown() => string.Join("|", menu.FindChildren("*", "Label", true, false).Cast<Label>().Where(l => l.IsVisibleInTree()).Select(l => l.Text));
         async Task PlayToday()
         {
@@ -316,6 +318,7 @@ public partial class Main
     {
         GetWindow().Size = new Vector2I(1600, 900);
         await Wait(0.3f);
+        Menu.ScoreServer = "http://127.0.0.1:1"; // the list and its button are measured too
         var screen = GetViewport().GetVisibleRect();
         Expect(screen.Size.Y <= 900, $"measured at {screen.Size}");
         foreach (string language in new[] { "en", "de", "es", "fr", "pt_BR", "ru", "zh_CN" })

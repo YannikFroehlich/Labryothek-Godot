@@ -12,9 +12,9 @@ namespace Labryothek;
 public partial class Menu
 {
     /// <summary>
-    /// Where the list is; the checks bring their own.
+    /// Where the list is, like "https://labryothek.yfserver.de"; empty: no list, and the times stay on this computer. The checks bring their own.
     /// </summary>
-    public static string ScoreServer { get; set; } = "https://labryothek.yfserver.de";
+    public static string ScoreServer { get; set; } = "";
 
     private Label? placed; // on the page of the victory
 
@@ -55,7 +55,7 @@ public partial class Menu
     /// </summary>
     public void SendScore(DateOnly day, int difficulty, Haunting ghosts, double seconds)
     {
-        if (ScoreName == "")
+        if (ScoreServer == "" || ScoreName == "")
             return;
         if (options.Text("scores", "player") is not { Length: >= 16 } player)
             options.SetText("scores", "player", player = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));

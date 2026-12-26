@@ -229,7 +229,7 @@ public partial class Menu : Control
         var result = Ink(lines, Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
             : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "9a5a00" : "5b4326");
         Earned(lines);
-        placed = options["own"] == 3 && !Together && !Testing && ScoreName != "" ? Ink(lines, "One moment …", 28, "9a5a00") : null;
+        placed = options["own"] == 3 && !Together && !Testing && ScoreServer != "" && ScoreName != "" ? Ink(lines, "One moment …", 28, "9a5a00") : null;
         Gap(14);
         var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         facts.AddThemeConstantOverride("separation", 44);
@@ -440,7 +440,7 @@ public partial class Menu : Control
             into = row;
         }
         start = Button("Start game", () => Start?.Invoke());
-        if (daily)
+        if (daily && ScoreServer != "")
             Button("Today's best", () => Open(Page.Scores));
         if (custom)
             foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
