@@ -1834,6 +1834,8 @@ public partial class Main
         await Shot("settings_fsr");
         await Click("FSR 1");
         Expect(GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "FSR 1");
+        await Click("Simple");
+        Expect(GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear && GetViewport().Scaling3DScale < 0.7f && GetViewport().Msaa3D == Viewport.Msaa.Msaa4X, "simple upscaling");
         await Click("Ultra");
         Expect(options.Preset == 3 && GetViewport().Scaling3DScale < 0.7f, "a preset leaves the upscaling alone");
         await Click("High");

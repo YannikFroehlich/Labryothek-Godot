@@ -200,6 +200,7 @@
 "Low": ["Niedrig", "Bajo", "Bas", "Baixo", "Низко", "低"],
 "High": ["Hoch", "Alto", "Élevé", "Alto", "Высоко", "高"],
 "Ultra": ["Ultra", "Ultra", "Ultra", "Ultra", "Ультра", "极高"],
+"Simple": ["Einfach", "Simple", "Simple", "Simples", "Простой", "简单"],
 "Upscaling": ["Hochskalierung", "Escalado", "Mise à l'échelle", "Upscaling", "Апскейлинг", "超分辨率"],
 "Render scale": ["Renderauflösung", "Escala de render", "Échelle de rendu", "Escala de render", "Масштаб рендера", "渲染比例"],
 "Sharpness": ["Schärfe", "Nitidez", "Netteté", "Nitidez", "Резкость", "锐度"],

@@ -46,6 +46,7 @@ public partial class Main
         var shader = detail ? LensShader : LightLens;
         if (lens.Shader != shader)
             lens.Shader = shader;
+        Figure.Refine(GetTree(), detail);
         view.AnisotropicFilteringLevel = detail ? Viewport.AnisotropicFiltering.Anisotropy4X : Viewport.AnisotropicFiltering.Anisotropy2X;
         view.PositionalShadowAtlasSize = detail ? 4096 : 2048;
         if (options["adapt"] == 0)

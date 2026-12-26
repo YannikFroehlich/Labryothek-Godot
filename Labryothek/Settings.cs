@@ -154,22 +154,24 @@ public partial class Menu
                 row.AddChild(own = new Label());
                 Compare();
                 int fsr = (int)options["fsr"];
-                Choice("Upscaling", new[] { "Off", "FSR 1", "FSR 2" }, fsr, value =>
+                var ways = new[] { "Off", "FSR 1", "FSR 2", "Simple" };
+                Choice("Upscaling", ways, fsr, value =>
                 {
                     if (value > 0 && options["scale"] == 1)
                         options["scale"] = 0.65f; // or nothing would happen
                     options["fsr"] = value;
                     Open(Page.Settings); // there are other parts now
-                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == $"FSR {Math.Max(1, value)}").GrabFocus();
+                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == ways[Math.Max(1, value)]).GrabFocus();
                 });
                 if (fsr > 0)
                 {
                     Slider("Render scale", "scale", Percent, Compare);
                     Choice("Adaptive resolution", "adapt", OffOn, Compare);
-                    Slider("Sharpness", "sharp", Percent);
+                    if (fsr < 3)
+                        Slider("Sharpness", "sharp", Percent);
                 }
                 var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" };
-                if (fsr < 2) // that one smooths the edges itself
+                if (fsr != 2) // that one smooths the edges itself
                     Cycle("Anti-aliasing", smooth, (int)options["aa"], value =>
                 {
                     options["aa"] = value;
