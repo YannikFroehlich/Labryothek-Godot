@@ -163,6 +163,7 @@ public partial class Main : Node3D
         checkFolder = Argument("check");
         autopilot = checkFolder != null && new[] { "menu", "maps", "editor", "settings", "icons", "examples", "only" }.All(c => Argument(c) == null);
         Sounds.CreateBuses();
+        Dice();
 
         AddChild(new WorldEnvironment
         {
@@ -481,11 +482,12 @@ public partial class Main : Node3D
         lens.SetShaderParameter("film", options["film"]);
         lens.SetShaderParameter("gamma", options["gamma"]);
         environment.VolumetricFogEnabled = mistPlace.Visible = options["fog"] > 0;
-        int cells = options["fog"] > 1 ? 128 : 64; // finer shafts of light
+        int cells = options["fog"] > 1 ? 96 : 64; // finer shafts of light
         RenderingServer.EnvironmentSetVolumetricFogVolumeSize(cells, cells);
         environment.SsaoEnabled = options["ssao"] > 0;
-        bool fine = options["ssao"] > 1;
-        RenderingServer.EnvironmentSetSsaoQuality(fine ? RenderingServer.EnvironmentSsaoQuality.High : RenderingServer.EnvironmentSsaoQuality.Medium, !fine, 0.5f, 2, 50, 300);
+        // In half the size: next to the textures nobody sees the difference, and it takes less than half the time
+        RenderingServer.EnvironmentSetSsaoQuality(options["ssao"] > 1 ? RenderingServer.EnvironmentSsaoQuality.High : RenderingServer.EnvironmentSsaoQuality.Medium, true, 0.5f, 2, 50, 300);
+        RenderingServer.GISetUseHalfResolution(true);
         environment.SsilEnabled = options["ssil"] > 0; // light that comes back from what it falls on
         environment.GlowEnabled = options["glow"] > 0;
         environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
@@ -527,7 +529,9 @@ public partial class Main : Node3D
         if (Argument("hidden") != null) // a check beside other work: off the screen, as fast as it can
         {
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-            DisplayServer.WindowSetSize(new(1600, 900));
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true); // or it cannot be larger than the screen
+            int tall = int.Parse(Argument("tall") ?? "900");
+            DisplayServer.WindowSetSize(new(tall * 16 / 9, tall));
             DisplayServer.WindowSetPosition(new(-20000, -20000));
             return;
         }

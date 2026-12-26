@@ -36,7 +36,7 @@ public partial class MazeMesh
     public static void Deepen(bool on)
     {
         if (on)
-            (Stone.HeightmapTexture, Stone.HeightmapScale, Stone.HeightmapDeepParallax, Stone.HeightmapMinLayers, Stone.HeightmapMaxLayers) = (Stone.HeightmapTexture ?? Photo("stone_tiles_02", "height"), 2, true, 8, 24);
+            (Stone.HeightmapTexture, Stone.HeightmapScale, Stone.HeightmapDeepParallax, Stone.HeightmapMinLayers, Stone.HeightmapMaxLayers) = (Stone.HeightmapTexture ?? Photo("stone_tiles_02", "height"), 2, true, 4, 16);
         Stone.HeightmapEnabled = on;
     }
 

@@ -296,7 +296,7 @@ public partial class Main
     }
 
     /// <summary>
-    /// How fast the game is with little: the presets, or "--sets=aa=1;shadows=0,fog=1" on top of low. In five rooms and corridors, without the ghost; "--frames=40" for each.
+    /// How fast the game is with little: the presets, or "--sets=aa=1;shadows=0,fog=1" on top of low, or of "--base=3". "--tall=1440" for a larger picture. In five rooms and corridors, without the ghost; "--frames=40" for each.
     /// A weak PC on a strong one: --rendering-driver d3d12 --gpu-index 1 paints with the processor (WARP), and "start /affinity 3" leaves two threads.
     /// </summary>
     private async Task CheckWeak()
@@ -337,6 +337,7 @@ public partial class Main
             GD.Print($"WEAK {name,-26} frame {Mean(0):0.0} ms, GPU {Mean(1):0.00} ({string.Join(" ", lines.Select(l => $"{l[1]:0.0}"))}), CPU for drawing {Mean(2):0.00}, game {Mean(3):0.00}, {Mean(4):0} draws, {Mean(5):0} k triangles, {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB");
         }
         await Wait(0.5f);
+        int under = int.Parse(Argument("base") ?? "0");
         if (Argument("sets") is not { } sets)
             foreach (int preset in new[] { 0, 1, 2, 3 })
             {
@@ -346,10 +347,11 @@ public partial class Main
         else
             foreach (string set in sets.Split(';'))
             {
-                options.Preset = 0;
+                options.Preset = under;
+                options.Reset("film", "blur");
                 foreach (string part in set.Split(',').Where(p => p.Contains('=')))
                     options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
-                await Measure(set == "" ? "Low" : set);
+                await Measure(set == "" ? Menu.Presets[under] : set);
             }
     }
 

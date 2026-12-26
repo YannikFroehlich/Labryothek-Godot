@@ -11,6 +11,29 @@ public partial class Main
     private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
         LightLens = new() { Code = LensShader.Code.Replace("shader_type canvas_item;", "shader_type canvas_item;\n#define LIGHT") };
 
+    // Everything that includes fire.gdshaderinc
+    private static readonly Shader[] Noisy = new[] { "book", "drape", "embers", "foliage", "loading", "moonbeam", "plaster", "rags", "torch", "wallpaper" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToArray();
+
+    /// <summary>
+    /// Random numbers for the noise in the shaders: to look them up is far cheaper than to work them out for every pixel, above all in the fire.
+    /// </summary>
+    private static void Dice()
+    {
+        const int Side = 64;
+        var random = new Random(1);
+        var layers = new Godot.Collections.Array<Image>();
+        for (int i = 0; i < Side; i++)
+        {
+            var bytes = new byte[Side * Side];
+            random.NextBytes(bytes);
+            layers.Add(Image.CreateFromData(Side, Side, false, Image.Format.R8, bytes));
+        }
+        var dice = new ImageTexture3D();
+        dice.Create(Image.Format.R8, Side, Side, Side, false, layers);
+        foreach (var shader in Noisy)
+            shader.SetDefaultTextureParameter("fire_dice", dice);
+    }
+
     private float share = 1;       // of the render scale, while the graphics card is too slow for all of it
     private float slowFor, idleFor; // seconds
     private readonly List<double> drawn = new(); // ms per picture, while a preset is tried
