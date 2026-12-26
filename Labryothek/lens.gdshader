@@ -73,8 +73,10 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
 		streak += weight * (max(textureLod(screen, uv + vec2(off, 0.0), 4.0).rgb - 0.62, 0.0) + max(textureLod(screen, uv - vec2(off, 0.0), 4.0).rgb - 0.62, 0.0));
 	}
 	halo += streak * vec3(0.16, 0.15, 0.20);
-	float smear = pow(noise(page * vec2(5.0, 9.0) + 1.8 * noise(page * 4.0)), 2.0) * 0.6 + smoothstep(0.80, 0.95, noise(page * 46.0)) * 0.12;
-	halo += smear * max(wider - 0.25, 0.0) * 0.35 * vec3(1.0, 0.86, 0.72);
+	if (max(wider.r, max(wider.g, wider.b)) > 0.25) { // nowhere near a flame there is nothing to smear
+		float smear = pow(noise(page * vec2(5.0, 9.0) + 1.8 * noise(page * 4.0)), 2.0) * 0.6 + smoothstep(0.80, 0.95, noise(page * 46.0)) * 0.12;
+		halo += smear * max(wider - 0.25, 0.0) * 0.35 * vec3(1.0, 0.86, 0.72);
+	}
 	color = 1.0 - (1.0 - min(color, vec3(1.0))) * (1.0 - min(halo, vec3(1.0)));
 #else
 	color *= 1.12; // as bright as with the halo

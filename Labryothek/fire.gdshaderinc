@@ -7,11 +7,11 @@ float fire_hash(vec3 p) {
 	return fract((p.x + p.y) * p.z);
 }
 
+uniform sampler3D fire_dice : repeat_enable, filter_linear; // 64 random numbers each way, from Dice in Speed.cs: one look instead of eight sums
+
 float fire_noise(vec3 p) {
-	vec3 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(fire_hash(i), fire_hash(i + vec3(1, 0, 0)), f.x), mix(fire_hash(i + vec3(0, 1, 0)), fire_hash(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(fire_hash(i + vec3(0, 0, 1)), fire_hash(i + vec3(1, 0, 1)), f.x), mix(fire_hash(i + vec3(0, 1, 1)), fire_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+	vec3 i = floor(p), f = p - i;
+	return textureLod(fire_dice, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0, 0.0).r;
 }
 
 float fire_heat(vec3 q, float t, float own) {
@@ -45,7 +45,7 @@ float fire_heat(vec3 q, float t, float own) {
 // trail: where the fire of each fifth of its height is blown to
 // sight: how far one sees
 vec4 fire_seen(vec3 from, vec3 way, float sight, float t, float own, vec3 trail[5]) {
-	const int steps = 26;
+	const int steps = 20;
 	// Only where it can be: a slanting column round the trail
 	float reach = 0.0; // turning whirls it round, so the middle can be further off than the tip
 	for (int i = 0; i < 5; i++) {
