@@ -18,6 +18,42 @@ public abstract partial class Figure : Node3D
     protected int hips;
 
     private const int ShadowTriangles = 40_000; // instead of 100 to 330 thousand: the lantern draws a shadow for up to six sides
+    private const int FewTriangles = 80_000;    // for weak graphics cards: what is seen of it needs more than its shadow
+    private const float ColorDepth = 0.3f;      // m between black and white, for the engine when it looks for triangles to leave out
+    private const string Group = "figures";
+
+    private static bool fine = true;
+    private readonly List<(MeshInstance3D Part, ArrayMesh Full)> large = new();
+    private readonly Dictionary<MeshInstance3D, ArrayMesh> simple = new(); // only made once they are needed
+
+    protected Figure() => AddToGroup(Group);
+
+    public override void _EnterTree() => ShowDetail();
+
+    /// <summary>
+    /// All figures with every triangle, or with few of them.
+    /// </summary>
+    public static void Refine(SceneTree tree, bool detail)
+    {
+        if (fine == detail)
+            return;
+        fine = detail;
+        foreach (var figure in tree.GetNodesInGroup(Group).Cast<Figure>()) // the others when they come in
+            figure.ShowDetail();
+    }
+
+    private void ShowDetail()
+    {
+        foreach (var (part, full) in large)
+            part.Mesh = fine ? full : simple.TryGetValue(part, out var made) ? made : simple[part] = Simple(full);
+    }
+
+    /// <summary>
+    /// How many triangles are drawn of its large parts, without the shadow. For the checks.
+    /// </summary>
+    public int Triangles => large.Sum(l => Count(l.Part.Mesh));
+
+    private static int Count(Mesh mesh) => Enumerable.Range(0, mesh.GetSurfaceCount()).Sum(((ArrayMesh)mesh).SurfaceGetArrayIndexLen) / 3;
 
     protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
     {
@@ -37,6 +73,8 @@ public abstract partial class Figure : Node3D
                 }
             if (Rough((ArrayMesh)part.Mesh) is not { } rough)
                 continue;
+            if (Count(part.Mesh) > 2 * FewTriangles) // not the player's head: little to save, and not seen while playing
+                large.Add((part, (ArrayMesh)part.Mesh));
             part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             part.AddChild(new MeshInstance3D
             {
@@ -91,6 +129,35 @@ public abstract partial class Figure : Node3D
         var rough = new ArrayMesh();
         rough.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, Arrays(Kept(few)));
         return rough;
+    }
+
+    /// <summary>
+    /// The shape with few triangles, with its colours and materials. The parts of the mesh stay as they are, unlike in <see cref="Rough"/>.
+    /// </summary>
+    private static ArrayMesh Simple(ArrayMesh mesh)
+    {
+        var simple = new ArrayMesh();
+        float share = (float)FewTriangles / Count(mesh);
+        for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+        {
+            var (tool, arrays) = (new SurfaceTool(), mesh.SurfaceGetArrays(i));
+            // It only looks at the shape and would smear what is painted on smooth cloth: so every colour lies a little elsewhere for it
+            var (points, colors) = (arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array(), arrays[(int)Mesh.ArrayType.Color].AsColorArray());
+            arrays[(int)Mesh.ArrayType.Vertex] = points.Select((point, p) => colors.Length == 0 ? point : point + new Vector3(colors[p].R, colors[p].G, colors[p].B) * ColorDepth).ToArray();
+            tool.CreateFromArrays(arrays);
+            arrays[(int)Mesh.ArrayType.Vertex] = points;
+#pragma warning disable CS0618 // it only leaves triangles out: the points that stay keep their normals and UVs
+            var few = tool.GenerateLod(1, (int)(mesh.SurfaceGetArrayIndexLen(i) * share) / 3 * 3);
+#pragma warning restore CS0618
+            if (few.Length > 0)
+                arrays[(int)Mesh.ArrayType.Index] = few;
+            tool.CreateFromArrays(arrays);
+            tool.Deindex(); // and back: without the points nobody needs now, or they would follow the bones all the same
+            tool.Index();
+            tool.SetMaterial(mesh.SurfaceGetMaterial(i));
+            tool.Commit(simple);
+        }
+        return simple;
     }
 
     protected void Rig(Node3D model)

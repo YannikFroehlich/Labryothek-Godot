@@ -264,6 +264,12 @@ public partial class Main
             Expect(trying < 0, "comes to an end");
             return options.Preset;
         }
+        options.Preset = 3;
+        int all = hero.Triangles;
+        options.Preset = 0;
+        Expect(hero.Triangles < all / 2 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear, $"low: a simple figure ({hero.Triangles} of {all} triangles), simple upscaling");
+        options.Preset = 1;
+        Expect(hero.Triangles == all, "medium: all of it");
         Expect(First(1, own: true) == 2 && First(2, own: true) == 1 && First(5, own: true) == 0, "a card of its own: high, medium or low");
         Expect(First(1, own: false) == 1 && First(4, own: false) == 0, "one in the processor: medium or low");
         (options.Preset, trying) = (2, 2);
