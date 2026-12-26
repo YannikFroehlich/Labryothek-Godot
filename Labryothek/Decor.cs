@@ -345,11 +345,11 @@ public partial class Decor : Node3D
         return new Basis(new Quaternion(up, up.Y >= 0 ? Vector3.Up : Vector3.Down)) * turn;
     }
 
-    private void Sound(Vector3 at, string name)
+    private void Sound(Vector3 at, string name, int takes = 0)
     {
         var free = thuds.FirstOrDefault(t => !t.Playing) ?? thuds[0];
         free.Position = at;
-        free.Play(name, (float)GD.RandRange(0.88, 1.1));
+        free.Vary(name, takes);
     }
 
     private const float SlideSeconds = 0.7f, SlideFar = 0.15f, HopSeconds = 0.16f;
@@ -399,7 +399,7 @@ public partial class Decor : Node3D
             if (!fall.Hit && fall.Age > SlideSeconds + fall.Drop - 0.02f)
             {
                 fall.Hit = true;
-                Sound(fall.Land, $"book_fall{GD.RandRange(1, 3)}");
+                Sound(fall.Land, "book_fall", 3);
             }
             Show(fall);
             if (fall.Age > SlideSeconds + fall.Drop + HopSeconds)

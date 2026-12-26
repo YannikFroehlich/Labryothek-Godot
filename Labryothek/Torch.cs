@@ -147,7 +147,7 @@ public partial class Main
     private void TakeLighter(Node3D lighter)
     {
         (relight, taken, takenFrom) = (0, lighter, lighter.Position);
-        effects.Play("torch_light");
+        effects.Vary("torch_light");
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public partial class Main
             fuel = Math.Max(0, fuel - dt);
             if (burnt && fuel <= 0)
             {
-                effects.Play("torch_out");
+                effects.Vary("torch_out");
                 notice.Show("Your torch went out", "The dark hides you a little. Find a lighter");
             }
         }

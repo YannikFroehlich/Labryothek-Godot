@@ -68,4 +68,34 @@ public static class Sounds
         player.PitchScale = pitch;
         player.Play();
     }
+
+    private static readonly Dictionary<string, AudioStreamRandomizer> varied = new();
+
+    /// <summary>
+    /// A sound that is heard again and again: a little higher or lower, louder or softer each time, and never the same
+    /// recording twice in a row. Not for melodies, they would be out of tune.
+    /// </summary>
+    /// <param name="takes">How many recordings there are ("creak" with 3: creak1 to creak3); 0 = one, without a number.</param>
+    public static AudioStreamRandomizer Varied(string name, int takes = 0)
+    {
+        if (varied.TryGetValue(name, out var sound))
+            return sound;
+        sound = new AudioStreamRandomizer { PlaybackMode = AudioStreamRandomizer.PlaybackModeEnum.RandomNoRepeats, RandomPitch = 1.07f, RandomVolumeOffsetDb = 1.5f };
+        for (int take = Math.Min(1, takes); take <= takes; take++)
+            sound.AddStream(-1, Get(take == 0 ? name : $"{name}{take}"));
+        return varied[name] = sound;
+    }
+
+    public static void Vary(this AudioStreamPlayer player, string name, int takes = 0)
+    {
+        player.Stream = Varied(name, takes);
+        player.Play();
+    }
+
+    public static void Vary(this AudioStreamPlayer3D player, string name, int takes = 0, float pitch = 1)
+    {
+        player.Stream = Varied(name, takes);
+        player.PitchScale = pitch;
+        player.Play();
+    }
 }
