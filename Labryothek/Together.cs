@@ -4,7 +4,7 @@ using Labryothek.Core;
 namespace Labryothek;
 
 /// <summary>
-/// Two players in one maze, over the network. The one who opens the game (the host) chooses the maze, leads the ghosts and moves the shelves; everybody walks for themself
+/// Two players in one maze, in the same network or over the internet (Online.cs). The one who opens the game (the host) chooses the maze, leads the ghosts and moves the shelves; everybody walks for themself
 /// and tells the other one what they do. Both make the maze from its code, so only that is sent.
 /// </summary>
 public partial class Main
@@ -44,12 +44,32 @@ public partial class Main
                 BeginTogether();
         };
         Multiplayer.PeerDisconnected += _ => PartnerLeft();
-        Multiplayer.ServerDisconnected += PartnerLeft;
+        Multiplayer.ServerDisconnected += () =>
+        {
+            if (Together || Multiplayer.MultiplayerPeer is not OnlinePeer { Problem: var problem })
+                PartnerLeft();
+            else // nobody had come yet
+            {
+                Disconnect();
+                menu.Waiting(problem);
+            }
+        };
         Multiplayer.ConnectionFailed += () =>
         {
+            string problem = Multiplayer.MultiplayerPeer is OnlinePeer online ? online.Problem : "Nobody answers at this address";
             Disconnect();
-            menu.Waiting("Nobody answers at this address");
+            menu.Waiting(problem);
         };
+        void Call(string? code)
+        {
+            Disconnect();
+            var peer = new OnlinePeer(code);
+            peer.Opened += its => menu.Waiting("Waiting for your partner …", its, online: true);
+            guest = code != null;
+            menu.Waiting("Connecting …");
+            Multiplayer.MultiplayerPeer = peer;
+        }
+        menu.HostOnline += () => Call(null);
         menu.Host += () =>
         {
             Disconnect();
@@ -65,6 +85,11 @@ public partial class Main
         };
         menu.Join += address =>
         {
+            if (OnlinePeer.CodeIn(address) is { } code)
+            {
+                Call(code);
+                return;
+            }
             Disconnect();
             var peer = new ENetMultiplayerPeer();
             if (address == "" || peer.CreateClient(address, Port) != Error.Ok)
@@ -93,7 +118,7 @@ public partial class Main
         if (partner.Figure != null)
             partner.Figure.Visible = partner.Light.Visible = false;
         minimap.Mate = null;
-        if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer peer)
+        if (Multiplayer.MultiplayerPeer is { } peer and (ENetMultiplayerPeer or OnlinePeer))
         {
             peer.Close();
             Multiplayer.MultiplayerPeer = null;
@@ -338,7 +363,7 @@ public partial class Main
 
 public partial class Menu
 {
-    public event Action? Host, LeaveTogether;
+    public event Action? Host, HostOnline, LeaveTogether;
     public event Action<string>? Join;
 
     /// <summary>
@@ -353,13 +378,15 @@ public partial class Menu
     public bool Guest { get; set; }
 
     private string waitingFor = "", waitingAt = "";
+    private bool waitingOnline;
 
     /// <summary>
     /// Says on the page for two players how it goes.
     /// </summary>
-    public void Waiting(string what, string where = "")
+    /// <param name="where">What the partner has to type: the code of the room, or the addresses in the same network.</param>
+    public void Waiting(string what, string where = "", bool online = false)
     {
-        (waitingFor, waitingAt) = (what, where);
+        (waitingFor, waitingAt, waitingOnline) = (what, where, online);
         Visible = true;
         Open(Page.Together);
     }
@@ -378,18 +405,19 @@ public partial class Menu
             if (picked < 3)
                 options["realm"] = picked;
         });
-        Button("Open the game", () => Host?.Invoke());
+        Pair(410, ("Open over the internet", () => HostOnline?.Invoke()), ("Open in this network", () => Host?.Invoke()));
         Gap(12);
         Text("The other one joins", 34, Wheat);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 16);
         column.AddChild(row);
-        var field = new LineEdit { Name = "address", MaxLength = 60, PlaceholderText = "192.168.…", Text = options.Text("together", "address") ?? "", CustomMinimumSize = new Vector2(420, 62), ContextMenuEnabled = false, AutoTranslateMode = AutoTranslateModeEnum.Disabled };
+        var field = new LineEdit { Name = "address", MaxLength = 60, PlaceholderText = "ABC-DEF / 192.168.…", Text = options.Text("together", "address") ?? "", CustomMinimumSize = new Vector2(420, 62), ContextMenuEnabled = false, AutoTranslateMode = AutoTranslateModeEnum.Disabled };
         row.AddChild(field);
         into = row;
         void Enter()
         {
-            options.SetText("together", "address", field.Text.Trim());
+            if (OnlinePeer.CodeIn(field.Text) == null) // a code is good only once
+                options.SetText("together", "address", field.Text.Trim());
             Join?.Invoke(field.Text.Trim());
         }
         field.TextSubmitted += _ => Enter();
@@ -406,7 +434,7 @@ public partial class Menu
         if (waitingAt != "")
         {
             Text(waitingAt, 34, Wheat).AutoTranslateMode = AutoTranslateModeEnum.Disabled;
-            Text(Languages.Say("Your partner types one of these addresses. Over the internet port {0} (UDP) has to be open.", Main.Port), 20, Frame);
+            Text(waitingOnline ? "Your partner types this code" : Languages.Say("Your partner types one of these addresses. Over the internet port {0} (UDP) has to be open.", Main.Port), 20, Frame);
         }
     }
 }

@@ -19,6 +19,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: dotnet test Labryothek.sln
+      - run: python3 Relay/server.py --selftest && python3 Leaderboard/server.py --selftest
 
   release:
     needs: test

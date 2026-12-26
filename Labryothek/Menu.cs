@@ -655,9 +655,11 @@ public partial class Menu : Control
     }
 
     /// <summary>
-    /// Two buttons side by side, together as wide as one.
+    /// Two buttons side by side, together as wide as one, or each of them <paramref name="wide"/>.
     /// </summary>
-    private void Pair(params (string Text, Action Pressed)[] both)
+    private void Pair(params (string Text, Action Pressed)[] both) => Pair(203, both);
+
+    private void Pair(float wide, params (string Text, Action Pressed)[] both)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 14);
@@ -665,7 +667,7 @@ public partial class Menu : Control
         var outside = into;
         into = row;
         foreach (var (text, pressed) in both)
-            Button(text, pressed).CustomMinimumSize = new Vector2(203, 62);
+            Button(text, pressed).CustomMinimumSize = new Vector2(wide, 62);
         into = outside;
     }
 

@@ -141,8 +141,31 @@ public partial class Main
         options["difficulty"] = 1;
         menu.Open(Menu.Page.Main);
         await Click("Together");
-        if (host)
-            await Click("Open the game");
+        // "--room=file --relay=ws://127.0.0.1:8197": over the relay; the host leaves the code in the file for the guest
+        string? room = Argument("room");
+        OnlinePeer.Server = Argument("relay") ?? OnlinePeer.Server;
+        if (room != null && host)
+        {
+            await Click("Open over the internet");
+            string? Code() => menu.FindChildren("*", "Label", true, false).Cast<Label>().Select(l => OnlinePeer.CodeIn(l.Text)).FirstOrDefault(c => c != null);
+            await UntilDone(() => Code() != null, 20, "a room with a code");
+            await Shot("room");
+            File.WriteAllText(room, Code());
+        }
+        else if (room != null)
+        {
+            async Task Enter(string code)
+            {
+                ((LineEdit)menu.FindChild("address", true, false)).Text = code;
+                await Click("Join");
+            }
+            await Enter("222-222");
+            await UntilDone(() => menu.FindChildren("*", "Label", true, false).Cast<Label>().Any(l => l.Text == "There is no open game with this code"), 15, "a wrong code is refused");
+            await UntilDone(() => File.Exists(room), 40, "the code of the host");
+            await Enter(File.ReadAllText(room).ToLowerInvariant());
+        }
+        else if (host)
+            await Click("Open in this network");
         else
         {
             ((LineEdit)menu.FindChild("address", true, false)).Text = "127.0.0.1";
@@ -203,6 +226,28 @@ public partial class Main
         }
         await UntilDone(() => !Together, 15, "the partner leaves");
         Expect(host == !InMenu || !host, "the other one goes on");
+    }
+
+    /// <summary>
+    /// The host when the line fails: "--relay=ws://127.0.0.1:9" for a server that is not there; with "--room=file" a guest ("--only=join") comes in and is killed from outside.
+    /// </summary>
+    private async Task CheckLeft()
+    {
+        OnlinePeer.Server = Argument("relay") ?? OnlinePeer.Server;
+        bool Says(string text) => menu.FindChildren("*", "Label", true, false).Cast<Label>().Any(l => l.Text == text);
+        menu.Open(Menu.Page.Together);
+        await Click("Open over the internet");
+        if (Argument("room") is not { } room)
+        {
+            await UntilDone(() => Says("The server cannot be reached"), 15, "no server");
+            return;
+        }
+        string? Code() => menu.FindChildren("*", "Label", true, false).Cast<Label>().Select(l => OnlinePeer.CodeIn(l.Text)).FirstOrDefault(c => c != null);
+        await UntilDone(() => Code() != null, 20, "a room with a code");
+        File.WriteAllText(room, Code());
+        await UntilDone(() => PartnerPlays, 40, "both are there");
+        await UntilDone(() => !Together, 60, "the partner is gone");
+        Expect(!InMenu && partner.Figure is not { Visible: true }, "the host goes on alone");
     }
 
     private async Task CheckBuilder()
@@ -342,6 +387,8 @@ public partial class Main
             }
             menu.Waiting("Waiting for your partner …", "192.168.178.100   10.0.0.100");
             await Look("waiting");
+            menu.Waiting("Too many games are open. Try again later", "ABC-DEF", online: true);
+            await Look("room");
             for (int i = 0; i < Story.Chapters.Length; i++)
             {
                 menu.OpenChapter(i);
