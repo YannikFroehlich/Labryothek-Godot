@@ -30,7 +30,14 @@ void fragment() {
 	float high = (at.y - FOOT) / HEAD, grain = fire_noise(at * vec3(170.0, 90.0, 170.0)), rough = fire_noise(at * 55.0);
 	// The rim of the coal, ragged
 	float coal = smoothstep(-0.1, 0.1, high - (left * 1.15 - 0.28) + (rough - 0.5) * 0.5);
-	vec3 cloth = mix(vec3(0.17, 0.10, 0.045), vec3(0.42, 0.29, 0.15), grain) * mix(0.75, 1.0, rough);
+	// Strips of sackcloth wound round it, one over the other, with threads that show
+	float turn = atan(at.x, at.z) / TAU, wound = high * 6.5 + turn + (rough - 0.5) * 0.5, strip = fract(wound);
+	vec2 thread = vec2(turn * 150.0, at.y * 950.0);
+	float near = 1.0 - clamp(max(fwidth(thread.y), fwidth(at.x) * 900.0), 0.0, 1.0);
+	float woven = mix(0.5, 0.5 + 0.25 * (sin(thread.x * TAU) * sin(thread.y * PI) + sin(thread.y * TAU)), near);
+	float over = smoothstep(0.0, 0.13, strip) * (1.0 - 0.35 * smoothstep(0.85, 1.0, strip));
+	vec3 cloth = mix(vec3(0.13, 0.08, 0.038), vec3(0.36, 0.25, 0.135), 0.35 * grain + 0.65 * woven) * mix(0.55, 1.0, rough) * mix(0.25, 1.0, over);
+	cloth *= mix(1.0, 0.45, smoothstep(0.55, 0.8, fire_noise(at * vec3(40.0, 25.0, 40.0) + 5.0))); // pitch
 	ALBEDO = mix(cloth, mix(vec3(0.008), vec3(0.09, 0.085, 0.08), smoothstep(0.55, 0.9, grain) * (1.0 - left)), coal);
 	ROUGHNESS = mix(0.8, 1.0, coal);
 	// Cracks that glow, and a glowing seam where it eats on

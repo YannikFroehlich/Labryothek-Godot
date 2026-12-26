@@ -37,7 +37,12 @@ void fragment() {
 	float grain = (0.8 + 0.2 * texture(photo, on).g / 0.19) * (0.75 + 0.25 * texture(photo, fine).g / 0.19);
 	vec2 rough = (texture(relief, on).xy * 2.0 - 1.0) * 0.2 + (texture(relief, fine).xy * 2.0 - 1.0) * 0.4;
 	lime *= grain * vec3(0.9, 0.92, 0.95);
-	wall *= grain;
+	// Rounded bricks, some chipped; the lime above them is thick enough for a shadow
+	vec2 in_brick = fract(brick) - 0.5, reach = 0.5 - abs(in_brick);
+	vec2 round_ = sign(in_brick) * smoothstep(vec2(0.011), vec2(0.003), reach * vec2(0.14, 0.045)) * (1.0 - mortar);
+	float pits = texture(photo, p * 1.7 + floor(brick) * 0.37).g / 0.19;
+	wall *= mix(0.45, 1.15, clamp(pits * 0.7, 0.0, 1.0)) * (1.0 - 0.6 * smoothstep(0.70, 0.668, big));
+	rough = mix(rough, (texture(relief, p * 1.7 + floor(brick) * 0.37).xy * 2.0 - 1.0) * 1.1 + round_ * 0.8, gone);
 	ALBEDO = mix(lime * (1.0 + 0.25 * rim), wall * 0.75, gone);
 	ROUGHNESS = mix(0.95, 0.6, 0.5 * damp);
 	SPECULAR = 0.3;
