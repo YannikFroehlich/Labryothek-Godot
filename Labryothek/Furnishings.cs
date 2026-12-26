@@ -17,14 +17,11 @@ public partial class MazeMesh
     // Made when they are needed: the surfaces of the walls are not there yet when this class is set up
     private static Dictionary<string, Material> Surfaces() => new()
     {
-        ["wood"] = Wood, ["stone"] = Stone, ["cloth"] = Velvet, ["wine"] = Grained("3d0f13", "511419", "691d22", new Vector3(3, 3, 1), 0.05f, 0.95f, 1.2f), ["brass"] = Plain("b08a3c", 0.35f, 0.9f), ["iron"] = Plain("242323", 0.6f, 0.7f),
-        ["leather"] = Grained("3a100e", "54191a", "6b2622", new Vector3(3, 3, 1), 0.05f, 0.4f, 1.6f), ["marble"] = Grained("8d887d", "aca798", "bdb8a8", new Vector3(2, 2, 1), 0.02f, 0.45f, 0.3f),
+        ["wood"] = Wood, ["stone"] = Stone, ["cloth"] = Velvet, ["wine"] = Photographed("velour_velvet", new Color("8a1c26"), 3), ["brass"] = Plain("b08a3c", 0.35f, 0.9f), ["iron"] = Plain("242323", 0.6f, 0.7f),
+        ["leather"] = Photographed("leather_red_03", Colors.White, 2, 1.3f, 0.7f), ["marble"] = Grained("8d887d", "aca798", "bdb8a8", new Vector3(2, 2, 1), 0.02f, 0.45f, 0.3f),
         ["clay"] = Grained("5e3320", "7d4529", "935a38", new Vector3(2, 2, 1), 0.03f, 0.85f, 1), ["soil"] = Grained("120c08", "20160e", "2c2016", new Vector3(8, 8, 1), 0.08f, 1, 5),
-        ["paper"] = Plain("b5a47e", 0.9f), ["cover"] = Plain("5c2f26", 0.6f), ["wax"] = Plain("b7a37a", 0.5f), ["globe"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://globe.gdshader") },
-        ["leaf"] = new StandardMaterial3D
-        {
-            AlbedoColor = new Color("3d6a2c"), Roughness = 0.5f, VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled, BacklightEnabled = true, Backlight = new Color(0.1f, 0.16f, 0.04f)
-        },
+        ["paper"] = Plain("94845f", 0.9f), ["cover"] = Plain("5c2f26", 0.6f), ["wax"] = Plain("b7a37a", 0.5f), ["globe"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://globe.gdshader") },
+        ["leaf"] = Leaves(0), ["dry"] = Leaves(1),
         ["glow"] = new StandardMaterial3D { AlbedoColor = new Color("2a0c04"), VertexColorUseAsAlbedo = true, EmissionEnabled = true, Emission = new Color(1, 0.22f, 0.03f), EmissionEnergyMultiplier = 1.6f },
         ["brick"] = Grained("2a0f0a", "4d2116", "6d3524", new Vector3(3, 3, 1), 0.04f, 0.9f, 3), ["steel"] = Plain("8f8c86", 0.32f, 0.9f), ["bone"] = Grained("6f5f42", "a08d68", "bcab86", new Vector3(5, 5, 1), 0.05f, 0.6f, 1),
         ["drape"] = new ShaderMaterial { Shader = GD.Load<Shader>("res://drape.gdshader") },
@@ -38,6 +35,13 @@ public partial class MazeMesh
     {
         AlbedoColor = new Color(0.55f, 0.66f, 0.6f, 0.13f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.06f, MetallicSpecular = 0.9f
     };
+
+    private static ShaderMaterial Leaves(float dry)
+    {
+        var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://foliage.gdshader") };
+        look.SetShaderParameter("dry", dry);
+        return look;
+    }
 
     private static ShaderMaterial Embers(float ash)
     {
@@ -69,10 +73,13 @@ public partial class MazeMesh
         foreach (var part in all.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
         {
             for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
-                part.Mesh.SurfaceSetMaterial(i, surfaces[part.Mesh.SurfaceGetMaterial(i).ResourceName]);
+                part.Mesh.SurfaceSetMaterial(i, surfaces[part.Mesh.SurfaceGetMaterial(i).ResourceName is var name && name == "leaf" && part.Name == "withered" ? "dry" : name]);
             pieces[part.Name] = (part.Mesh, part.GetChildren().OfType<Node3D>().Select(f => f.Position).ToList());
         }
         all.Free();
+        pieces["clock"] = (Scanned("vintage_grandfather_clock_01", pieces["clock"].Mesh.GetAabb()), new());
+        pieces["bust"] = (Bust(pieces["bust"].Mesh, surfaces["marble"]), new());
+        pieces["cupboard"] = (Scanned("GothicCabinet_01", pieces["cabinet"].Mesh.GetAabb(), wide: true), new()); // instead of a cabinet in a study
         return pieces;
     }
 
@@ -84,6 +91,7 @@ public partial class MazeMesh
             return known;
         var look = new ShaderMaterial { Shader = GD.Load<Shader>("res://carpet.gdshader") };
         look.SetShaderParameter("size", (float)size);
+        look.SetShaderParameter("pile", Velvet.NormalTexture);
         return carpets[size] = new PlaneMesh { Size = Vector2.One * (float)size, Material = look };
     }
 
@@ -96,7 +104,7 @@ public partial class MazeMesh
             return;
         }
         bool flat = thing.Kind == "carpet";
-        var (mesh, flames) = flat ? (CarpetOf(Math.Round(thing.Size, 1)), new()) : Pieces()[thing.Kind];
+        var (mesh, flames) = flat ? (CarpetOf(Math.Round(thing.Size, 1)), new()) : Pieces()[thing.Kind == "cabinet" && plan!.RoomAt(thing.At.X, thing.At.Z) is { } room && plan.Themes.GetValueOrDefault(room) == RoomTheme.Study ? "cupboard" : thing.Kind];
         if (flat)
             at.Origin.Y += 0.006f + random.NextSingle() * 0.002f;
         if (thing.Kind == "column" && !tall)

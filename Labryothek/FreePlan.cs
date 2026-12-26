@@ -177,6 +177,8 @@ public partial class Main
     private bool hid, hidBefore, underTable;
     private readonly HashSet<Room> seenRooms = new();
 
+    private readonly List<double> roomTimes = new(); // for the graphics card, in the rooms
+
     /// <summary>
     /// With "--rooms=1": a picture of every room from its edge and of one piece of furniture of each kind, then the end.
     /// </summary>
@@ -187,6 +189,9 @@ public partial class Main
         game.Ghost = null;
         figure!.Visible = false;
         notice.Stop();
+        RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
+        if (shotAgo is > 15 and < 40 && planShots > 0 && planShots <= rooms.Count)
+            roomTimes.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid()));
         if (shotAgo == 40 && planShots > 0) // the eyes got used to it
         {
             _ = Shot(planShots <= rooms.Count ? $"room{planShots:00}_{plan.Themes[rooms[planShots - 1]]}" : $"thing_{things[planShots - rooms.Count - 1].Kind}");
@@ -207,6 +212,8 @@ public partial class Main
         }
         if (planShots == rooms.Count + things.Count)
         {
+            planShots++; // once
+            GD.Print($"GPU {roomTimes.Average():0.00} ms on average, {roomTimes.Max():0.00} at most");
             GetTree().CreateTimer(0.3).Timeout += () => GetTree().Quit();
             return;
         }
@@ -223,6 +230,8 @@ public partial class Main
             GetTree().CreateTimer(0.6).Timeout += () => _ = Shot(name);
             return;
         }
+        if (planShots > rooms.Count + things.Count)
+            return;
         var room = rooms[planShots++];
         var middle = new Vector2((float)room.Middle.X, (float)room.Middle.Z);
         var from = Enumerable.Range(0, 32).SelectMany(i => Enumerable.Range(0, 12).Select(far => middle + Vector2.Up.Rotated(i * Mathf.Tau / 32) * (0.8f + 0.3f * far)))

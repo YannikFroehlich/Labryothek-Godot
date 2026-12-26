@@ -39,6 +39,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 
 - Godot logo (`Pictures/godot.svg`): © Andrea Calabró, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Key in the lock: [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin (BigSoundBank), CC0.
+- Surfaces and scans (`Labryothek/Looks/`), all CC0 from [Poly Haven](https://polyhaven.com): dark_wood, stone_tiles_02, leather_red_03, velour_velvet, GothicCabinet_01, marble_bust_01, vintage_grandfather_clock_01; made smaller.
 - Footsteps: three recordings from the first version of the game; their author is not known any more. If they are yours, please open an issue.
 
 ## Folders

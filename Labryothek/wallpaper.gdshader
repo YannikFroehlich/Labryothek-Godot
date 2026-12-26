@@ -6,6 +6,8 @@ shader_type spatial;
 instance uniform float own = 0.0;
 instance uniform float shade = 0.0; // which of the three colours
 varying vec2 at;
+uniform sampler2D photo : source_color, repeat_enable, filter_linear_mipmap_anisotropic; // of stone, for the wall behind
+uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 
 float petal(vec2 p, vec2 from, float turn, vec2 size) {
 	p -= from;
@@ -45,11 +47,15 @@ void fragment() {
 	float wet = smoothstep(0.80, 0.84, ran);
 	paper = mix(paper, paper * vec3(0.62, 0.52, 0.38), wet) * (1.0 - 0.5 * smoothstep(0.03, 0.0, abs(ran - 0.81)));
 	// Torn off: what is behind it is grey, its rim is pale
-	float tear = fire_noise(vec3(p.x * 2.3, p.y * 1.3, own * 33.0)) * 0.7 + fire_noise(vec3(p * 9.0, own * 33.0)) * 0.3;
-	float off = smoothstep(0.735, 0.742, tear), rim = smoothstep(0.715, 0.735, tear) * (1.0 - off);
+	float tear = fire_noise(vec3(p.x * 2.3, p.y * 1.3, own * 33.0)) * 0.7 + fire_noise(vec3(p * 9.0, own * 33.0)) * 0.24 + fire_noise(vec3(p * 41.0, own * 33.0)) * 0.06;
+	float off = smoothstep(0.735, 0.742, tear), rim = smoothstep(0.727, 0.735, tear) * (1.0 - off);
 	float seam = smoothstep(0.0035, 0.0, abs(fract(p.x / 0.44 + 0.25) - 0.5) * 0.44);
-	paper = mix(paper, vec3(0.42, 0.37, 0.28), rim * 0.8) * (1.0 - 0.45 * seam);
-	ALBEDO = mix(paper, mix(vec3(0.17, 0.145, 0.11), vec3(0.25, 0.22, 0.17), worn) * (0.8 + 0.4 * fine), off);
+	paper = mix(paper, vec3(0.42, 0.37, 0.28), rim * 0.55) * (1.0 - 0.45 * seam);
+	vec3 behind = mix(vec3(0.17, 0.145, 0.11), vec3(0.25, 0.22, 0.17), worn) * texture(photo, p * 0.8 + own).g / 0.19;
+	behind *= 1.0 - 0.55 * smoothstep(0.765, 0.742, tear); // the paper throws a shadow on it
+	ALBEDO = mix(paper, behind, off);
+	vec2 bent = (texture(relief, p * mix(0.35, 0.8, off) + own).xy * 2.0 - 1.0) * mix(0.25, 0.9, off);
+	NORMAL = normalize(TANGENT * bent.x + BINORMAL * bent.y + NORMAL);
 	ROUGHNESS = mix(0.9, 0.5, woven * (1.0 - worn) * (1.0 - off));
 	SPECULAR = 0.35;
 }

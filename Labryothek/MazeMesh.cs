@@ -21,8 +21,8 @@ public partial class MazeMesh
     private const float SetIn = 0.19f; // of the wardrobe into the wall; more, and who hides in it would stand in the next cell
 
     private static readonly (int dx, int dz)[] Directions = { (0, -1), (1, 0), (0, 1), (-1, 0) };
-    public static readonly StandardMaterial3D Wood = Grained("2b1a10", "55361f", "6f4a2c", new Vector3(0.22f, 4.5f, 1), 0.02f, 0.55f, 1.5f);
-    public static readonly StandardMaterial3D Stone = Grained("4a4744", "68645f", "7d7871", new Vector3(1.1f, 1.1f, 1), 0.012f, 0.8f, 5);
+    public static readonly StandardMaterial3D Wood = Photographed("dark_wood", new Color(0.85f, 1.05f, 1.1f), 0.9f);
+    public static readonly StandardMaterial3D Stone = Photographed("stone_tiles_02", new Color(0.88f, 0.83f, 0.76f), 0.75f, 1.2f, 0.7f);
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("b08a3c"), Metallic = 0.9f, Roughness = 0.35f };
 
     private readonly Dictionary<(int, int), Cell> cells;

@@ -108,7 +108,12 @@ public partial class MazeMesh
     private MeshInstance3D Quad(Transform3D at, Vector2 size, Vector3 middle, string shader, int parts = 0)
     {
         if (!looks.TryGetValue(shader, out var look))
+        {
             looks[shader] = look = new ShaderMaterial { Shader = GD.Load<Shader>($"res://{shader}.gdshader") };
+            if (shader is "plaster" or "wallpaper")
+                foreach (var (name, texture) in new[] { ("photo", Stone.AlbedoTexture), ("relief", Stone.NormalTexture) })
+                    look.SetShaderParameter(name, texture);
+        }
         var quad = new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = size, Orientation = PlaneMesh.OrientationEnum.Z, SubdivideWidth = parts, SubdivideDepth = parts, Material = look },

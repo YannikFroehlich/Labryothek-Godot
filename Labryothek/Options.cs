@@ -15,8 +15,8 @@ public class Options
 
     // What low, medium, high and ultra mean. 8x MSAA and "Soft, high" shadows are only for the player to choose: they made ultra a fifth
     // slower and cannot be told from ultra without them ("--only=cost")
-    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "glow" };
-    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 2, 2, 1, 1 } };
+    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "glow" };
+    private static readonly float[][] Presets = { new[] { 1, 0.65f, 0, 0, 0, 0, 0, 0, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 0, 1 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1, 1 }, new[] { 0, 1f, 3, 2, 2, 2, 2, 1, 1 } };
     private static readonly string[] Upscaling = { "fsr", "scale" };
 
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
@@ -33,7 +33,7 @@ public class Options
         ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, 0),
         ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2
-        ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 1, 1, 0), ["glow"] = (0, 1, 1, 1),
+        ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 2, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 2, 1, 0), ["reflect"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1),
         // Audio
         ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["music"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };
