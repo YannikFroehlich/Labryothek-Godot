@@ -1,0 +1,21 @@
+# Joins two players over the internet, reached through the tunnel only
+name: labryothek-relay
+services:
+  relay:
+    image: python:3.13-alpine
+    command: python /app/server.py
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 32
+    restart: unless-stopped
+    environment:
+      RELAY_HOST: 0.0.0.0
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./server.py:/app/server.py:ro
+    ports:
+      - "127.0.0.1:8197:8197"
