@@ -10,6 +10,6 @@ rm -rf "$data" addons/shaders/ready
 printf '%s\n' '[application]' 'config/use_custom_user_dir=true' 'config/custom_user_dir_name="labryothek-shaders"' \
     '[display]' 'window/size/mode=1' 'window/size/no_focus=true' '[audio]' 'driver/driver="Dummy"' \
     '[rendering]' 'reflections/sky_reflections/texture_array_reflections=false' 'shading/overrides/force_lambert_over_burley=true' > override.cfg
-"$1" --path . --rendering-method mobile --rendering-driver vulkan -- --hidden=1 --quality=0 --check="$data" --only=story || exit 1
+"$1" --path . --rendering-method mobile --rendering-driver vulkan -- --hidden=1 --quality=0 --tall=225 --check="$data" --only=story || exit 1
 mv "$data/shader_cache" addons/shaders/ready && touch addons/shaders/ready/.gdignore
 echo "$(find addons/shaders/ready -name '*.vulkan.cache' | wc -l) shaders are ready"

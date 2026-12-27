@@ -13,4 +13,11 @@
     <ProjectReference Include="..\Labryothek.Core\Labryothek.Core.csproj" />
   </ItemGroup>
 
+  <!-- .NET brings its libraries for linking as well, the phone has no use for them: 57 MB less -->
+  <Target Name="LeaveOutStaticLibraries" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(GodotTargetPlatform)' == 'android'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.a'" />
+    </ItemGroup>
+  </Target>
+
 </Project>
