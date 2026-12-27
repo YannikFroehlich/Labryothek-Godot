@@ -496,5 +496,27 @@
 
 "Deep stone": ["Plastischer Stein", "Piedra con relieve", "Pierre en relief", "Pedra em relevo", "Рельефный камень", "立体石材"],
 "Fine details": ["Feine Details", "Detalles finos", "Détails fins", "Detalhes finos", "Мелкие детали", "精细细节"],
-"Adaptive resolution": ["Auflösung anpassen", "Resolución adaptable", "Résolution adaptative", "Resolução adaptável", "Подстройка разрешения", "自适应分辨率"]
+"Adaptive resolution": ["Auflösung anpassen", "Resolución adaptable", "Résolution adaptative", "Resolução adaptável", "Подстройка разрешения", "自适应分辨率"],
+
+"Mods": ["Mods", "Mods", "Mods", "Mods", "Моды", "模组"],
+"Discover": ["Entdecken", "Descubrir", "Découvrir", "Descobrir", "Обзор", "发现"],
+"Installed": ["Installiert", "Instalado", "Installé", "Instalado", "Установлено", "已安装"],
+"Install": ["Installieren", "Instalar", "Installer", "Instalar", "Установить", "安装"],
+"Update": ["Aktualisieren", "Actualizar", "Mettre à jour", "Atualizar", "Обновить", "更新"],
+"Remove": ["Entfernen", "Quitar", "Supprimer", "Remover", "Удалить", "移除"],
+"Restart now": ["Neu starten", "Reiniciar", "Redémarrer", "Reiniciar", "Перезапустить", "立即重启"],
+"Sound": ["Klang", "Sonido", "Son", "Som", "Звук", "音效"],
+"Look": ["Aussehen", "Aspecto", "Apparence", "Aparência", "Вид", "外观"],
+"Version {0}": ["Version {0}", "Versión {0}", "Version {0}", "Versão {0}", "Версия {0}", "版本 {0}"],
+"{0} MB": ["{0} MB", "{0} MB", "{0} Mo", "{0} MB", "{0} МБ", "{0} MB"],
+"There are no mods yet": ["Es gibt noch keine Mods", "Todavía no hay mods", "Il n'y a pas encore de mods", "Ainda não há mods", "Модов пока нет", "暂时还没有模组"],
+"No mods yet. You find some under Discover.": ["Noch keine Mods. Unter Entdecken findest du welche.", "Aún no tienes mods. Los encuentras en Descubrir.", "Pas encore de mods. Tu en trouveras sous Découvrir.", "Nenhum mod ainda. Você encontra alguns em Descobrir.", "Модов пока нет. Ищи их в разделе «Обзор».", "还没有模组，可在“发现”中查找。"],
+"The game did not end properly last time, so all mods are off": ["Das Spiel wurde zuletzt nicht richtig beendet, alle Mods sind jetzt aus", "El juego no se cerró bien la última vez: los mods están desactivados", "Le jeu s'est mal terminé la dernière fois : les mods sont désactivés", "O jogo não foi encerrado direito da última vez: os mods estão desativados", "В прошлый раз игра завершилась неправильно: все моды выключены", "上次游戏未正常退出，所有模组已关闭"],
+"It cannot be used: {0}": ["Nicht nutzbar: {0}", "No se puede usar: {0}", "Inutilisable : {0}", "Não pode ser usado: {0}", "Не подходит: {0}", "无法使用：{0}"],
+"Not used: {0}": ["Nicht benutzt: {0}", "Sin usar: {0}", "Non utilisé : {0}", "Não usado: {0}", "Не используется: {0}", "未使用：{0}"],
+"Sounds and looks change with the next start of the game": ["Klang und Aussehen ändern sich beim nächsten Start des Spiels", "El sonido y el aspecto cambian la próxima vez que inicies el juego", "Le son et l'apparence changeront au prochain démarrage du jeu", "O som e a aparência mudam na próxima vez que o jogo for iniciado", "Звук и внешний вид изменятся при следующем запуске игры", "声音和外观将在下次启动游戏时改变"],
+"You find the mazes under Play > Custom": ["Die Labyrinthe findest du unter Spielen > Eigene", "Los laberintos están en Jugar > Propio", "Les labyrinthes se trouvent sous Jouer > Perso", "Os labirintos estão em Jogar > Próprio", "Лабиринты ищи в разделе Играть > Свои", "迷宫位于“开始游戏 > 自定义”"],
+"The download did not work": ["Der Download hat nicht geklappt", "La descarga ha fallado", "Le téléchargement a échoué", "O download falhou", "Не удалось скачать", "下载失败"],
+"This file is not a mod the game can use.": ["Diese Datei ist kein Mod, den das Spiel nutzen kann.", "Este archivo no es un mod que el juego pueda usar.", "Ce fichier n'est pas un mod utilisable par le jeu.", "Este arquivo não é um mod que o jogo possa usar.", "Этот файл не подходит игре как мод.", "此文件不是游戏可用的模组。"],
+"Make your own": ["Selbst einen bauen", "Crea el tuyo", "Crée le tien", "Crie o seu", "Сделать свой", "自己制作"]
 }

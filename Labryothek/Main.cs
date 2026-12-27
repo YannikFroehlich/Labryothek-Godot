@@ -272,8 +272,6 @@ public partial class Main : Node3D
                 ApplyWindow();
         };
 
-        // "false": on Android a folder of the game itself; in the shared one it would not see what others put there
-        Editor.Folder = Path.Combine(checkFolder ?? OS.GetSystemDir(OS.SystemDir.Documents, false), checkFolder != null ? "maps" : "Labryothek");
         try
         {
             Directory.CreateDirectory(Editor.Folder);
@@ -612,7 +610,10 @@ public partial class Main : Node3D
         {
             Interrupt();
             slowFor = -2; // afterwards the pictures per second are wrong for a moment
+            Mods.Watch(false);
         }
+        else if (what == NotificationApplicationResumed)
+            Mods.Watch(true);
     }
 
     /// <param name="strength">0 to 1.</param>
@@ -809,6 +810,7 @@ public partial class Main : Node3D
 
     public override void _ExitTree()
     {
+        Mods.Watch(false);
         discord?.Dispose();
         if (!counted && game != null)
             CountRun(won: false);

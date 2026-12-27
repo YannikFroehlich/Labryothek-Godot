@@ -43,6 +43,7 @@ public partial class Main
             menu.Open(page);
             await Look($"{page}".ToLowerInvariant());
         }
+        await LookAtMods(Look);
         menu.OpenChapter(0);
         await Look("chapter");
         for (int own = 0; own < 5; own++)
@@ -635,7 +636,6 @@ public partial class Main
         menu.Open(Menu.Page.NewGame);
         Expect(!menu.FindChildren("*", "Button", true, false).Cast<Button>().Any(b => b.Text == "Today's best" && b.IsVisibleInTree()), "no list without a server");
         Menu.ScoreServer = Argument("scores") ?? "http://127.0.0.1:1";
-        string Shown() => string.Join("|", menu.FindChildren("*", "Label", true, false).Cast<Label>().Where(l => l.IsVisibleInTree()).Select(l => l.Text));
         async Task PlayToday()
         {
             menu.Open(Menu.Page.NewGame);
@@ -667,6 +667,136 @@ public partial class Main
     }
 
     /// <summary>
+    /// Both sides of their page: with a server given by "--mods" there is something on it.
+    /// </summary>
+    private async Task LookAtMods(Func<string, Task> look)
+    {
+        menu.OpenMods();
+        await UntilDone(() => !Shown().Contains("One moment"), 12, "the mods");
+        await Wait(Argument("mods") == null ? 0 : 1); // the pictures
+        await look("mods");
+        if (menu.FindChildren("get_*", "Button", true, false).Cast<Button>().FirstOrDefault() is { Disabled: false } get)
+        {
+            get.EmitSignal(BaseButton.SignalName.Pressed);
+            await UntilDone(() => Mods.All().Count > 0, 60, "a mod");
+        }
+        await Click("Installed");
+        await look("mods_installed");
+        await Click("Discover");
+    }
+
+    private Button? ModButton(string name) => menu.FindChild(name, true, false) as Button;
+
+    private string Shown() => string.Join("|", menu.FindChildren("*", "Label", true, false).Cast<Label>().Where(l => l.IsVisibleInTree()).Select(l => l.Text));
+
+    /// <summary>
+    /// Mods from a list, in three starts with the same folder (tools/check_mods.sh does all of it): installs the three examples from "--mods=http://127.0.0.1:8100".
+    /// </summary>
+    private async Task CheckMods()
+    {
+        string[] ids = { "moonlit-library", "rainy-night", "three-old-plans" };
+        testMaze = null;
+        ShowMainMenu();
+        await Click("Mods");
+        await UntilDone(() => ids.All(id => ModButton($"get_{id}") != null), 10, $"the list: {Shown()}");
+        await Wait(1.5f); // the pictures
+        await Shot("mods_discover");
+        Expect(ids.All(id => menu.FindChild($"picture_{id}", true, false) is TextureRect { Texture: not null }), "every mod has a picture");
+        Expect(!Directory.Exists($"{checkFolder}/mods"), "nothing is there before somebody wants it");
+        foreach (string id in ids) // all at once
+            ModButton($"get_{id}")!.EmitSignal(BaseButton.SignalName.Pressed);
+        await UntilDone(() => ids.All(id => ModButton($"get_{id}") is { Text: "Installed", Disabled: true }), 60, $"all are installed: {Shown()}");
+        Expect(Mods.All() is { Count: 3 } all && all.All(m => m.On && m.Problem == "") && Mods.Read("Sounds/drip1.wav") == null, "there and on, but sounds wait for the next start");
+        Expect(Shown().Contains("Sounds and looks change"), $"the page says so: {Shown()}");
+        Expect(menu.FindChild("restart", true, false) != null == (Argument("finger") == null), "a PC can start it again");
+        await Click("Installed");
+        await Wait(0.3f);
+        await Shot("mods_installed");
+
+        options["own"] = 1;
+        menu.Open(Menu.Page.NewGame);
+        await Wait(0.3f);
+        await Shot("mods_mazes");
+        await Click("Rota");
+        await Click("Start game");
+        await UntilDone(() => !InMenu, 30, "a maze of a mod begins");
+        Expect(plan?.Style == "own" && mapFile?.EndsWith("Rota.json") == true && plan.Keys.Count == 3, $"it is the wheel: {mapFile}");
+        await Wait(0.5f);
+        await Shot("mods_rota");
+        string? chosen = menu.OwnFile;
+        Expect(chosen == mapFile, "it is remembered");
+
+        Pause();
+        await Click("Main menu");
+        menu.OpenMods();
+        await Click("Installed");
+        await Click("on_three-old-plans");
+        Expect(menu.OwnFile == null && Mods.Mazes().Length == 0 && ModButton("on_three-old-plans") is { Text: "Off", ButtonPressed: false }, "off: its mazes are gone");
+        await Click("on_three-old-plans");
+        Expect(menu.OwnFile == chosen, "and on again");
+        await Click("remove_moonlit-library");
+        Expect(Mods.All().Count == 2 && ModButton("on_moonlit-library") == null, "taken away");
+
+        // What somebody makes themself; a phone has no such folder
+        if (Mods.Workshop != null)
+        {
+            foreach (var (name, about) in new[] { ("broken", "{ \"format\": 1 }"), ("mine", """{ "format": 1, "id": "rainy-night", "name": "My rain", "version": 3, "author": "Me", "text": { "en": "Better" } }""") })
+            {
+                Directory.CreateDirectory(Path.Combine(Mods.Workshop, name, "Mazes"));
+                File.WriteAllText(Path.Combine(Mods.Workshop, name, "mod.json"), about);
+            }
+            File.Copy(chosen!, Path.Combine(Mods.Workshop, "mine", "Mazes", "Größe 1.json"));
+            File.WriteAllText(Path.Combine(Mods.Workshop, "mine", "Idea.txt"), "");
+            menu.Notification((int)NotificationApplicationFocusIn);
+            Expect(Mods.All().Single(m => m.Id == "rainy-night") is { Mine: true, Its: null } && Shown().Contains("there is no preview.png"), $"it says what is missing: {Shown()}");
+            File.WriteAllBytes(Path.Combine(Mods.Workshop, "mine", "preview.png"), Sounds.Asset("Pictures/maze0.png"));
+            menu.Notification((int)NotificationApplicationFocusIn);
+            await Wait(0.3f);
+            await Shot("mods_workshop");
+            Expect(Shown().Contains("My rain") && Shown().Contains("Not used: Idea.txt") && ModButton("remove_rainy-night") == null && Shown().Contains("It cannot be used"), $"one's own: {Shown()}");
+            Directory.Delete(Mods.Workshop, true);
+        }
+        await Click("Discover");
+        await Click("get_moonlit-library");
+        await UntilDone(() => ModButton("get_moonlit-library")?.Text == "Installed", 60, "for the next start");
+    }
+
+    /// <summary>
+    /// The next start after <see cref="CheckMods"/>: the game sounds and looks different.
+    /// </summary>
+    private async Task CheckModded()
+    {
+        Expect(!Mods.Fell && File.Exists($"{checkFolder}/mods/running"), "it is watched");
+        Expect(Mods.Read("Sounds/drip1.wav") is { } drip && Sounds.Get("drip1").Data.Length is var size && size < drip.Length && size > drip.Length - 200, "the drops of the mod");
+        Expect(Sounds.Get("bump").Data.Length > 0 && Mods.Read("Sounds/bump.wav") == null, "the others stay");
+        using var stone = Photos.All["stone_tiles_02_color.webp"].Result.GetImage();
+        var look = stone.GetPixel(300, 300);
+        Expect(stone.GetWidth() == 1024 && look.B > look.R * 1.1f, $"the stone of the mod: {stone.GetWidth()}, {look}");
+        Expect(!Mods.Waiting(Mods.All()), "nothing waits for another start");
+        testMaze = null;
+        ShowMainMenu();
+        menu.Visible = false;
+        await Wait(1.5f);
+        await Shot("modded");
+    }
+
+    /// <summary>
+    /// And the start after one that never came to its end: without mods, and it says so.
+    /// </summary>
+    private async Task CheckFallen()
+    {
+        ShowMainMenu();
+        Expect(Mods.Fell && Mods.All() is { Count: 3 } all && all.All(m => !m.On) && Mods.Read("Sounds/drip1.wav") == null && Mods.Mazes().Length == 0, "all mods are off");
+        Expect(!File.Exists($"{checkFolder}/mods/running") && Shown().Contains("did not end properly"), $"it says so: {Shown()}");
+        await Shot("mods_fallen");
+        await Click("Mods");
+        await UntilDone(() => Shown().Contains("cannot be reached"), 12, $"no server: {Shown()}");
+        await Click("Installed");
+        await Click("on_rainy-night");
+        Expect(Shown().Contains("Sounds and looks change"), "on again, from the next start");
+    }
+
+    /// <summary>
     /// Every new page fits on the screen, in every language.
     /// </summary>
     private async Task CheckPages()
@@ -695,6 +825,7 @@ public partial class Main
                 menu.Open(page);
                 await Look(page.ToString());
             }
+            await LookAtMods(Look);
             menu.Waiting("Waiting for your partner …", "192.168.178.100   10.0.0.100");
             await Look("waiting");
             menu.Waiting("Too many games are open. Try again later", "ABC-DEF", online: true);

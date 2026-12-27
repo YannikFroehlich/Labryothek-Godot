@@ -117,7 +117,15 @@ public partial class Main
             do
             {
                 double before = spent.Elapsed.TotalMilliseconds;
-                bool more = making.MoveNext();
+                bool more;
+                try
+                {
+                    more = making.MoveNext();
+                }
+                catch when (Mods.Blame())
+                {
+                    throw;
+                }
                 if (spent.Elapsed.TotalMilliseconds - before > 40)
                     slowPieces.Add($"{piecesDone}: {spent.Elapsed.TotalMilliseconds - before:0} ms");
                 if (!more)
@@ -175,8 +183,7 @@ public partial class LoadingScreen : ColorRect
         (Material, Visible) = (look, false);
         foreach (var (name, file) in new[] { ("candle1", "kerze1"), ("candle2", "kerze2"), ("moon", "mond"), ("ink", "tinte") })
         {
-            var picture = new Image();
-            picture.LoadWebpFromBuffer(Sounds.Asset($"Pictures/laden_{file}.webp"));
+            var picture = Sounds.Picture($"laden_{file}");
             picture.GenerateMipmaps();
             look.SetShaderParameter(name, ImageTexture.CreateFromImage(picture));
         }

@@ -8,7 +8,7 @@ namespace Labryothek;
 /// </summary>
 public partial class Menu : Control
 {
-    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome, Diary, Story, Chapter, Deeds, Note, Together, Scores }
+    public enum Page { Main, NewGame, Settings, Pause, Victory, Welcome, Diary, Story, Chapter, Deeds, Note, Together, Scores, Mods }
 
     public event Action? Start, Again, Continue, ToMain, Build, Quit;
 
@@ -50,9 +50,14 @@ public partial class Menu : Control
     /// </summary>
     public string? OwnFile
     {
-        get => options.Text("maps", "own") is { } name && Path.Combine(Editor.Folder, name) is var file && File.Exists(file) ? file : null;
-        private set => options.SetText("maps", "own", Path.GetFileName(value));
+        get => Files().FirstOrDefault(f => f.Name == options.Text("maps", "own")).File;
+        private set => options.SetText("maps", "own", Files().FirstOrDefault(f => f.File == value).Name);
     }
+
+    /// <summary>
+    /// The player's own mazes and those of their mods, with the names they are remembered by.
+    /// </summary>
+    private static IEnumerable<(string File, string Name)> Files() => OwnFiles().Select(f => (f, Path.GetFileName(f))).Concat(Mods.Mazes().Select(f => (f, $"{Path.GetFileName(Path.GetDirectoryName(f))}/{Path.GetFileName(f)}")));
 
     /// <summary>
     /// The code of the generated maze that is there now.
@@ -114,7 +119,7 @@ public partial class Menu : Control
         }
         into = column;
         waiting = null;
-        bool wide = page is Page.Settings or Page.NewGame or Page.Scores or Page.Deeds or Page.Together;
+        bool wide = page is Page.Settings or Page.NewGame or Page.Scores or Page.Deeds or Page.Together or Page.Mods;
         bool victory = page == Page.Victory, middle = victory || page is Page.Diary or Page.Chapter or Page.Note;
         (shade.Visible, glory.Visible) = (!victory, victory);
         view.SetAnchorsPreset(LayoutPreset.FullRect); // a finger can push the page from anywhere
@@ -128,7 +133,7 @@ public partial class Menu : Control
         {
             case Page.Main:
                 Text("Labryothek", 96, Wheat);
-                Text("Find the golden book in the dark maze", 28, Frame);
+                Text(Mods.Fell ? "The game did not end properly last time, so all mods are off" : "Find the golden book in the dark maze", 28, Frame);
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
                 if (Phone)
@@ -138,13 +143,16 @@ public partial class Menu : Control
                     Button("Story", () => Open(Page.Story));
                     Button("Together", () => Waiting(""));
                 }
-                if (Finger == 0) // it needs a mouse
-                    Button("Level Builder", () => Build?.Invoke());
+                if (Finger == 0) // the Level Builder needs a mouse
+                    Pair(("Level Builder", () => Build?.Invoke()), ("Mods", OpenMods));
                 int found = Diary.Found(options);
                 Pair(("Achievements", () => Open(Page.Deeds)), ("Diary", () => OpenDiary(found - 1)));
                 column.FindChildren("*", "Button", true, false).Cast<Button>().Last().Disabled = found == 0;
                 Pair(("Tutorial", () => Learn?.Invoke()), ("Settings", () => Open(Page.Settings)));
-                Button("Quit", () => Quit?.Invoke());
+                if (Finger == 0)
+                    Button("Quit", () => Quit?.Invoke());
+                else
+                    Pair(("Mods", OpenMods), ("Quit", () => Quit?.Invoke()));
                 break;
             case Page.NewGame:
                 Tell(-1);
@@ -155,6 +163,9 @@ public partial class Menu : Control
                 return;
             case Page.Welcome:
                 Welcome();
+                return;
+            case Page.Mods:
+                ShowMods();
                 return;
             case Page.Pause:
                 Text("Paused", 64, Wheat);
@@ -380,7 +391,7 @@ public partial class Menu : Control
         if (scroll != null)
         {
             string? chosen = OwnFile;
-            var files = OwnFiles();
+            var files = Files().Select(f => f.File).ToArray();
             // ponytail: reads every file each time; keep the pictures once somebody has hundreds of mazes
             foreach (string file in files)
             {
@@ -591,8 +602,12 @@ public partial class Menu : Control
     /// </summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn && Visible && Current == Page.NewGame && options["own"] == 1 && Listing() != listed)
+        if (what != NotificationApplicationFocusIn || !Visible)
+            return;
+        if (Current == Page.NewGame && options["own"] == 1 && Listing() != listed)
             Open(Page.NewGame);
+        else if (Current == Page.Mods && modTab == 1)
+            FillMods();
     }
 
     /// <summary>
@@ -692,19 +707,22 @@ public partial class Menu : Control
     }
 
     /// <summary>
-    /// Two buttons side by side, together as wide as one, or each of them <paramref name="wide"/>.
+    /// Two buttons side by side, together as wide as one, or each of them <paramref name="wide"/>. A long text takes its room from the other one.
     /// </summary>
     private void Pair(params (string Text, Action Pressed)[] both) => Pair(203, both);
 
     private void Pair(float wide, params (string Text, Action Pressed)[] both)
     {
-        var row = new HBoxContainer();
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(2 * wide + 14, 0), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         row.AddThemeConstantOverride("separation", 14);
         into.AddChild(row);
         var outside = into;
         into = row;
         foreach (var (text, pressed) in both)
-            Button(text, pressed).CustomMinimumSize = new Vector2(wide, 62);
+        {
+            var button = Button(text, pressed);
+            (button.CustomMinimumSize, button.SizeFlagsHorizontal) = (new Vector2(0, 62), SizeFlags.ExpandFill);
+        }
         into = outside;
     }
 
@@ -827,6 +845,7 @@ public partial class Menu : Control
 
     public override void _Process(double delta)
     {
+        Count();
         if (Finger > 0 && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
             Cover(DisplayServer.VirtualKeyboardGetHeight() * Size.Y / DisplayServer.WindowGetSize().Y);
     }

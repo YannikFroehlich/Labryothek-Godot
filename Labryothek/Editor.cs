@@ -14,7 +14,7 @@ public partial class Editor : Control
     /// <summary>
     /// Where the player's own mazes are: every maze file in here is shown under Play > Custom.
     /// </summary>
-    public static string Folder { get; set; } = "";
+    public static readonly string Folder = Main.Argument("check") is { } check ? Path.Combine(check, "maps") : Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents, false), "Labryothek"); // "false": on Android a folder of the game itself; in the shared one it would not see what others put there
 
     private const int DefaultSize = 15; // inner cells; odd sizes give generated mazes the full size
 
@@ -512,10 +512,8 @@ public partial class Editor : Control
         string file = Path.Combine(Folder, (Path.GetFileNameWithoutExtension(name) is { Length: > 0 } own ? own : "Maze") + ".json"), copy = file + ".new";
         try
         {
-            using var source = Godot.FileAccess.Open(picked, Godot.FileAccess.ModeFlags.Read);
-            if (source == null || source.GetLength() > 2_000_000)
+            if (!Copy(picked, copy, 2_000_000))
                 return null;
-            File.WriteAllBytes(copy, source.GetBuffer((long)source.GetLength()));
             if (PlanEditor.Read(copy) != null || LoadMaze(copy, out _) != null)
             {
                 File.Move(copy, file, overwrite: true);
@@ -561,6 +559,21 @@ public partial class Editor : Control
         if (LoadMaze(file, out _) is not { } maze)
             return false;
         builder.SetMaze(maze);
+        return true;
+    }
+
+    /// <summary>
+    /// Copies a file the player picked; on Android that may be one of another app ("content:").
+    /// </summary>
+    /// <returns>False if it cannot be read or is too large.</returns>
+    public static bool Copy(string picked, string to, long most)
+    {
+        using var source = Godot.FileAccess.Open(picked, Godot.FileAccess.ModeFlags.Read);
+        if (source == null || source.GetLength() > (ulong)most)
+            return false;
+        using var copy = File.Create(to);
+        while (source.GetBuffer(1_000_000) is { Length: > 0 } part)
+            copy.Write(part);
         return true;
     }
 

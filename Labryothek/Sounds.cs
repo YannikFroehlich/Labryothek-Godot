@@ -22,7 +22,19 @@ public static class Sounds
     private static readonly Dictionary<string, AudioStreamWav> loaded = new();
 
     public static AudioStreamWav Get(string name) =>
-        loaded.TryGetValue(name, out var sound) ? sound : loaded[name] = AudioStreamWav.LoadFromBuffer(Asset($"Sounds/{name}.wav"));
+        loaded.TryGetValue(name, out var sound) ? sound : loaded[name] = Load($"Sounds/{name}.wav", file =>
+        {
+            var its = AudioStreamWav.LoadFromBuffer(file);
+            if (its != null)
+                its.LoopMode = AudioStreamWav.LoopModeEnum.Disabled; // a recording may say something about that, too
+            return its;
+        });
+
+    /// <summary>
+    /// The file of a mod, if there is one that can be read, else the one of the game.
+    /// </summary>
+    private static T Load<T>(string path, Func<byte[], T?> read) where T : class =>
+        Mods.Read(path) is { } other && read(other) is { } changed ? changed : read(Asset(path)) ?? throw new InvalidDataException($"{path} is damaged");
 
     /// <summary>
     /// The content of a file of the project, in the exported game out of its pack. Sounds, figures, pictures and the font are read
@@ -33,20 +45,22 @@ public static class Sounds
         Godot.FileAccess.GetFileAsBytes("res://" + path) is { Length: > 0 } content ? content : throw new FileNotFoundException("A file of the game is missing", path);
 
     /// <param name="path">Of a .glb file.</param>
-    public static Node3D Model(string path)
+    public static Node3D Model(string path) => Load(path, content =>
     {
         using var file = new GltfDocument();
         using var state = new GltfState(); // holds everything once more
-        if (file.AppendFromBuffer(Asset(path), "", state) != Error.Ok)
-            throw new InvalidDataException($"{path} is damaged");
-        return (Node3D)file.GenerateScene(state);
-    }
+        return file.AppendFromBuffer(content, "", state) == Error.Ok ? file.GenerateScene(state) as Node3D : null;
+    });
 
-    public static Image Picture(string name)
+    public static Image Picture(string name) => Load($"Pictures/{name}{(name.StartsWith("laden_") ? ".webp" : ".png")}", Unpacked);
+
+    /// <summary>
+    /// A PNG, JPEG or WebP picture; null if it is damaged.
+    /// </summary>
+    public static Image? Unpacked(byte[] file)
     {
         var image = new Image();
-        image.LoadPngFromBuffer(Asset($"Pictures/{name}.png"));
-        return image;
+        return (file switch { [0x89, ..] => image.LoadPngFromBuffer(file), [0xff, ..] => image.LoadJpgFromBuffer(file), _ => image.LoadWebpFromBuffer(file) }) == Error.Ok ? image : null;
     }
 
     /// <summary>
@@ -54,7 +68,7 @@ public static class Sounds
     /// </summary>
     public static AudioStreamOggVorbis Song(string name)
     {
-        var song = AudioStreamOggVorbis.LoadFromBuffer(Asset($"Sounds/{name}.ogg"));
+        var song = Load($"Sounds/{name}.ogg", file => AudioStreamOggVorbis.LoadFromBuffer(file));
         song.Loop = true;
         return song;
     }
