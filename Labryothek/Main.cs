@@ -581,7 +581,7 @@ public partial class Main : Node3D
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true); // or it cannot be larger than the screen
             int tall = int.Parse(Argument("tall") ?? "900");
-            DisplayServer.WindowSetSize(new(tall * 16 / 9, tall));
+            DisplayServer.WindowSetSize(new(int.Parse(Argument("wide") ?? $"{tall * 16 / 9}"), tall));
             DisplayServer.WindowSetPosition(new(-20000, -20000));
             return;
         }
@@ -623,7 +623,7 @@ public partial class Main : Node3D
                 Input.StartJoyVibration(pad, strength * options["vibration"], strength * strength * options["vibration"], seconds);
     }
 
-    private static string? Argument(string name) =>
+    public static string? Argument(string name) =>
         OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith($"--{name}="))?[(name.Length + 3)..];
 
     /// <param name="map">The file of a maze; null = whatever is chosen in the menu.</param>

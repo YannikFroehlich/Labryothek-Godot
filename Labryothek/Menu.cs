@@ -16,8 +16,16 @@ public partial class Menu : Control
     private static readonly string[] OffOn = { "Off", "On" };
     private static readonly string[] Levels = { "Easy", "Medium", "Hard" };
 
+    /// <summary>
+    /// How high everything has to be that a finger shall hit, in units of the menu: 48 dp as Android asks for, less on a phone, which has no room for that. 0 = a PC with a mouse.
+    /// </summary>
+    private static readonly float Finger = Main.Argument("finger") is { } asked ? float.Parse(asked) : OS.HasFeature("mobile") && DisplayServer.WindowGetSize() is var glass
+        ? Math.Min(90, 0.3f * DisplayServer.ScreenGetDpi() / Math.Min(Math.Max(glass.X, glass.Y) / 1600f, Math.Min(glass.X, glass.Y) / 900f)) : 0;
+    private static bool Phone => Finger > 80;
+
     private readonly Options options;
-    private readonly VBoxContainer column = new() { Alignment = BoxContainer.AlignmentMode.Center };
+    private readonly ScrollContainer view = new() { FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; // moves only a page that is higher than the screen
+    private readonly VBoxContainer column = new() { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsVertical = SizeFlags.ExpandFill };
     private readonly AudioStreamPlayer sound = new() { VolumeDb = -8, Bus = Sounds.Interface };
     private readonly AudioStreamPlayer sample = new(); // of the volume being set
     private readonly Gradient shadow = new() { Colors = new[] { new Color(0, 0, 0, 0.88f), new Color(0, 0, 0, 0.75f), new Color(0, 0, 0, 0) } };
@@ -89,7 +97,8 @@ public partial class Menu : Control
         AddChild(glory);
 
         column.AddThemeConstantOverride("separation", 14);
-        AddChild(column);
+        AddChild(view);
+        view.AddChild(column);
     }
 
     public void Open(Page page)
@@ -108,9 +117,11 @@ public partial class Menu : Control
         bool wide = page is Page.Settings or Page.NewGame or Page.Scores or Page.Deeds or Page.Together;
         bool victory = page == Page.Victory, middle = victory || page is Page.Diary or Page.Chapter or Page.Note;
         (shade.Visible, glory.Visible) = (!victory, victory);
-        column.SetAnchorsPreset(middle ? LayoutPreset.FullRect : LayoutPreset.LeftWide);
-        (column.OffsetLeft, column.OffsetTop, column.OffsetBottom, column.OffsetRight) = (middle ? 0 : 100, 40, -40, middle ? 0 : wide ? 1080 : page == Page.Welcome ? 860 : 720);
-        (column.Scale, column.Modulate) = (Vector2.One, Colors.White);
+        view.SetAnchorsPreset(LayoutPreset.FullRect); // a finger can push the page from anywhere
+        (view.OffsetLeft, view.OffsetTop, view.OffsetRight, view.OffsetBottom) = (middle ? 0 : 100, Margin, 0, -Math.Max(Margin, covered));
+        column.SizeFlagsHorizontal = middle ? SizeFlags.ExpandFill : SizeFlags.ShrinkBegin;
+        column.CustomMinimumSize = new Vector2(middle ? 0 : wide ? 980 : page == Page.Welcome ? 760 : 620, 0);
+        (view.Scale, view.Modulate, view.ScrollVertical) = (Vector2.One, Colors.White, 0);
         shadow.Offsets = wide ? new[] { 0, 0.6f, 0.85f } : new[] { 0, 0.35f, 0.75f };
 
         switch (page)
@@ -120,9 +131,15 @@ public partial class Menu : Control
                 Text("Find the golden book in the dark maze", 28, Frame);
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
-                Button("Story", () => Open(Page.Story));
-                Button("Together", () => Waiting(""));
-                Button("Level Builder", () => Build?.Invoke());
+                if (Phone)
+                    Pair(("Story", () => Open(Page.Story)), ("Together", () => Waiting("")));
+                else
+                {
+                    Button("Story", () => Open(Page.Story));
+                    Button("Together", () => Waiting(""));
+                }
+                if (Finger == 0) // it needs a mouse
+                    Button("Level Builder", () => Build?.Invoke());
                 int found = Diary.Found(options);
                 Pair(("Achievements", () => Open(Page.Deeds)), ("Diary", () => OpenDiary(found - 1)));
                 column.FindChildren("*", "Button", true, false).Cast<Button>().Last().Disabled = found == 0;
@@ -265,11 +282,11 @@ public partial class Menu : Control
         into = column;
 
         // The page unfolds, the time counts up, fast at first, then the result appears and the seal is pressed on
-        (column.PivotOffset, column.Scale, column.Modulate) = (Size / 2, new Vector2(0.8f, 0.8f), Colors.Transparent);
+        (view.PivotOffset, view.Scale, view.Modulate) = (Size / 2, new Vector2(0.8f, 0.8f), Colors.Transparent);
         result.Modulate = Colors.Transparent;
         var show = lines.CreateTween(); // ends with the page
-        show.TweenProperty(column, "scale", Vector2.One, 0.55).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
-        show.Parallel().TweenProperty(column, "modulate", Colors.White, 0.3);
+        show.TweenProperty(view, "scale", Vector2.One, 0.55).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+        show.Parallel().TweenProperty(view, "modulate", Colors.White, 0.3);
         show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
         show.TweenProperty(result, "modulate", Colors.White, 0.3);
         if (best)
@@ -281,7 +298,8 @@ public partial class Menu : Control
     /// </summary>
     private void NewGame()
     {
-        Text("New game", 64, Wheat);
+        if (!Phone)
+            Text("New game", 64, Wheat);
         bool custom = options["own"] == 1, tower = options["own"] == 2, daily = options["own"] == 3, coded = options["own"] == 4;
         Choice("Mazes", "own", new[] { "Normal", "Custom", "Tower", "Daily", "By code" }, () => Open(Page.NewGame));
         Gap(6);
@@ -331,7 +349,7 @@ public partial class Menu : Control
             Control top = picture != null
                 ? new TextureRect { Texture = picture, TextureFilter = TextureFilterEnum.Nearest, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore }
                 : new Label { Text = "?", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            top.CustomMinimumSize = custom ? new Vector2(180, picture == null ? 90 : problem != "" ? 120 : 170) : new Vector2(196, 196);
+            top.CustomMinimumSize = custom ? new Vector2(180, Phone ? 86 : picture == null ? 90 : problem != "" ? 120 : 170) : Vector2.One * (CardHeight - 178);
             if (picture == null)
             {
                 top.AddThemeFontSizeOverride("font_size", 80);
@@ -406,7 +424,7 @@ public partial class Menu : Control
             {
                 scroll.RemoveChild(cards);
                 cards.QueueFree();
-                var empty = new Label { Text = "No mazes yet. Build one in the Level Builder and save it,\nor put maze files into the folder.", VerticalAlignment = VerticalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+                var empty = new Label { Text = Finger > 0 ? "No mazes yet. Build one in the Level Builder on a PC\nand load its file here." : "No mazes yet. Build one in the Level Builder and save it,\nor put maze files into the folder.", VerticalAlignment = VerticalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
                 empty.AddThemeColorOverride("font_color", Frame);
                 scroll.AddChild(empty);
             }
@@ -432,7 +450,7 @@ public partial class Menu : Control
         }
         into = column;
         Gap(6);
-        if (custom || daily)
+        if (custom || daily || Finger > 0)
         {
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 16);
@@ -443,14 +461,18 @@ public partial class Menu : Control
         if (daily && ScoreServer != "")
             Button("Today's best", () => Open(Page.Scores));
         if (custom)
-            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), OS.HasFeature("mobile") ? ("Load", Fetch) : ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
+            foreach (var (text, action) in Finger > 0 ? new (string, Action)[] { ("Load", Fetch) } : new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
                 Button(text, action).CustomMinimumSize = new Vector2(210, 62);
-        into = column;
+        if (Finger == 0)
+            into = column;
         foreach (string state in new[] { "normal", "hover" })
             start.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button")); // the one that matters
         Describe();
         start.Disabled = custom && OwnFile == null || coded && Fixed == null;
         var back = Button("Back", Back);
+        if (into != column)
+            back.CustomMinimumSize = new Vector2(210, 62);
+        into = column;
         (start.Disabled ? back : start).GrabFocus();
     }
 
@@ -532,7 +554,8 @@ public partial class Menu : Control
             }
     }
 
-    private const float CardHeight = 374;
+    private static float CardHeight => Phone ? 300 : 374;
+    private static float Margin => Finger > 0 ? 24 : 40; // above and below a page
     private string listed = ""; // the mazes of the player's own the page shows
 
     public static string[] OwnFiles()
@@ -651,7 +674,7 @@ public partial class Menu : Control
     private Label Text(string text, int size, Color color)
     {
         var label = new Label { Text = text };
-        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeFontSizeOverride("font_size", Math.Max(size, (int)(Finger * 0.26f))); // small print is too small on a phone
         label.AddThemeColorOverride("font_color", color);
         into.AddChild(label);
         return label;
@@ -687,8 +710,11 @@ public partial class Menu : Control
 
     private void Sounding(Button button)
     {
+        button.MouseFilter = MouseFilterEnum.Pass; // a finger on it can also push the page
         button.MouseEntered += () =>
         {
+            if (Controls.Touching)
+                return;
             sound.PitchScale = (float)GD.RandRange(0.93, 1.07); // never quite the same
             sound.Play("menu_hover");
         };
@@ -709,7 +735,7 @@ public partial class Menu : Control
     }
 
     private HBoxContainer Choice(string text, string option, string[] names, Action? picked = null) =>
-        Choice(text, names, (int)options[option], value =>
+        Choice(text, names, Math.Min((int)options[option], names.Length - 1), value =>
         {
             options[option] = value;
             picked?.Invoke();
@@ -739,7 +765,7 @@ public partial class Menu : Control
         var shown = new Label { Text = names[current], CustomMinimumSize = new Vector2(330, 0), HorizontalAlignment = HorizontalAlignment.Center, ClipText = true };
         Button Arrow(string sign, int step)
         {
-            var button = new Button { Text = sign, CustomMinimumSize = new Vector2(60, 50) };
+            var button = new Button { Text = sign, CustomMinimumSize = new Vector2(Math.Max(60, Finger), 50) };
             Sounding(button);
             button.Pressed += () =>
             {
@@ -758,7 +784,7 @@ public partial class Menu : Control
     {
         var row = Row(text);
         var (min, max, step, _) = Options.Ranges[option];
-        var slider = new HSlider { Name = option, MinValue = min, MaxValue = max, Step = step, Value = options[option], SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        var slider = new Loose { Name = option, MinValue = min, MaxValue = max, Step = step, Value = options[option], CustomMinimumSize = new Vector2(0, Finger * 0.7f), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter };
         var shown = new Label { Text = show(slider.Value), CustomMinimumSize = new Vector2(90, 0), HorizontalAlignment = HorizontalAlignment.Right };
         slider.ValueChanged += value =>
         {
@@ -771,6 +797,55 @@ public partial class Menu : Control
         slider.FocusExited += () => title.RemoveThemeColorOverride("font_color");
         row.AddChild(slider);
         row.AddChild(shown);
+    }
+
+    /// <summary>
+    /// A slider that stays as it was when the finger on it only pushes the page.
+    /// </summary>
+    private partial class Loose : HSlider
+    {
+        private double? before; // while it is held
+        private Vector2 from;
+
+        public Loose()
+        {
+            MouseFilter = MouseFilterEnum.Pass;
+            DragStarted += () => (before, from) = (Value, GetLocalMousePosition());
+            DragEnded += _ => before = null;
+        }
+
+        public override void _Notification(int what)
+        {
+            if (what != NotificationScrollBegin || before is not { } value || GetLocalMousePosition() - from is var way && Math.Abs(way.X) > Math.Abs(way.Y))
+                return;
+            (Editable, before) = (false, null); // lets go
+            (Editable, Value) = (true, value);
+        }
+    }
+
+    private float covered; // from below, by the keyboard of a phone
+
+    public override void _Process(double delta)
+    {
+        if (Finger > 0 && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
+            Cover(DisplayServer.VirtualKeyboardGetHeight() * Size.Y / DisplayServer.WindowGetSize().Y);
+    }
+
+    /// <summary>
+    /// Keeps the page, and in it what is being typed into, above the keyboard.
+    /// </summary>
+    public void Cover(float height)
+    {
+        if (height == covered)
+            return;
+        covered = height;
+        view.OffsetBottom = -Math.Max(Margin, covered);
+        if (GetViewport().GuiGetFocusOwner() is LineEdit field && view.IsAncestorOf(field))
+            Callable.From(() =>
+            {
+                if (IsInstanceValid(field) && view.IsAncestorOf(field))
+                    view.EnsureControlVisible(field);
+            }).CallDeferred(); // when the page has found its new height
     }
 
     private static ImageTexture Lozenge(int half, Color fill, Color rim)
@@ -795,6 +870,7 @@ public partial class Menu : Control
             var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = 20, ContentMarginRight = 20 };
             box.SetBorderWidthAll(2);
             box.SetCornerRadiusAll(6);
+            box.ContentMarginTop = box.ContentMarginBottom = Math.Max(2, (Finger - 34) / 2); // 34 = a line of text
             return box;
         }
 

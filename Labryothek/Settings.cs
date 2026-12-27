@@ -8,7 +8,7 @@ namespace Labryothek;
 public partial class Menu
 {
     public static readonly string[] Presets = { "Low", "Medium", "High", "Ultra" };
-    private static string[] Tabs => new[] { "Game", Controls.Touching || OS.HasFeature("mobile") ? "Touch" : "Controls", "Controller", "Video", "Graphics", "Audio" };
+    private static string[] Tabs => new[] { "Game", Controls.Touching || Finger > 0 ? "Touch" : "Controls", "Controller", "Video", "Graphics", "Audio" };
 
     private int tab;
     private (string action, bool pad)? waiting; // for the key that action shall get
@@ -136,15 +136,18 @@ public partial class Menu
                 Defaults("padlook", "invertpad", "swapsticks", "deadzone", "vibration");
                 break;
             case "Video":
-                Choice("Window", "fullscreen", new[] { "Window", "Borderless", "Fullscreen" });
-                int current = DisplayServer.WindowGetCurrentScreen();
-                var room = DisplayServer.ScreenGetSize(current);
-                var sizes = Options.Sizes.Where((s, i) => i == 0 || (s.X <= room.X && s.Y <= room.Y)).Select(s => $"{s.X} x {s.Y}").ToArray();
-                Cycle("Window size", sizes, Math.Min((int)options["size"], sizes.Length - 1), i => options["size"] = i);
-                int screens = DisplayServer.GetScreenCount();
-                if (screens > 1)
-                    Cycle("Screen", Enumerable.Range(0, screens + 1).Select(i => i == 0 ? "Main screen" : Languages.Say("Screen {0}", i)).ToArray(), Math.Min((int)options["screen"] + 1, screens), i => options["screen"] = i - 1);
-                Choice("VSync", "vsync", new[] { "Off", "On", "Adaptive" });
+                if (Finger == 0) // a phone has no windows
+                {
+                    Choice("Window", "fullscreen", new[] { "Window", "Borderless", "Fullscreen" });
+                    int current = DisplayServer.WindowGetCurrentScreen();
+                    var room = DisplayServer.ScreenGetSize(current);
+                    var sizes = Options.Sizes.Where((s, i) => i == 0 || (s.X <= room.X && s.Y <= room.Y)).Select(s => $"{s.X} x {s.Y}").ToArray();
+                    Cycle("Window size", sizes, Math.Min((int)options["size"], sizes.Length - 1), i => options["size"] = i);
+                    int screens = DisplayServer.GetScreenCount();
+                    if (screens > 1)
+                        Cycle("Screen", Enumerable.Range(0, screens + 1).Select(i => i == 0 ? "Main screen" : Languages.Say("Screen {0}", i)).ToArray(), Math.Min((int)options["screen"] + 1, screens), i => options["screen"] = i - 1);
+                    Choice("VSync", "vsync", new[] { "Off", "On", "Adaptive" });
+                }
                 Cycle("Frame limit", Options.FpsLimits.Select(f => f == 0 ? "None" : $"{f} FPS").ToArray(), (int)options["fpslimit"], i => options["fpslimit"] = i);
                 GammaTest();
                 Slider("Brightness", "brightness", Percent);
@@ -173,14 +176,16 @@ public partial class Menu
                 row.AddChild(own = new Label());
                 Compare();
                 int fsr = (int)options["fsr"];
-                var ways = new[] { "Off", "FSR 1", "FSR 2", "Simple" };
-                Choice("Upscaling", ways, fsr, value =>
+                string renderer = RenderingServer.GetCurrentRenderingMethod();
+                bool all = renderer == "forward_plus"; // the one for phones and the one for very old PCs cannot do everything
+                var ways = new[] { ("Off", 0), ("FSR 1", 1), ("FSR 2", 2), ("Simple", 3) }.Where(way => all || way.Item2 is 0 or 3).ToArray();
+                Choice("Upscaling", ways.Select(way => way.Item1).ToArray(), Array.FindIndex(ways, way => way.Item2 == fsr), picked =>
                 {
-                    if (value > 0 && options["scale"] == 1)
+                    if (picked > 0 && options["scale"] == 1)
                         options["scale"] = 0.65f; // or nothing would happen
-                    options["fsr"] = value;
+                    options["fsr"] = ways[picked].Item2;
                     Open(Page.Settings); // there are other parts now
-                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == ways[Math.Max(1, value)]).GrabFocus();
+                    column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == ways[Math.Max(1, picked)].Item1).GrabFocus();
                 });
                 if (fsr > 0)
                 {
@@ -189,9 +194,9 @@ public partial class Menu
                     if (fsr < 3)
                         Slider("Sharpness", "sharp", Percent);
                 }
-                var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" };
+                var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" }[..(all ? 6 : 5)];
                 if (fsr != 2) // that one smooths the edges itself
-                    Cycle("Anti-aliasing", smooth, (int)options["aa"], value =>
+                    Cycle("Anti-aliasing", smooth, Math.Min((int)options["aa"], smooth.Length - 1), value =>
                 {
                     options["aa"] = value;
                     Compare();
@@ -201,10 +206,14 @@ public partial class Menu
                     options["shadows"] = value;
                     Compare();
                 });
-                Choice("Fog", "fog", new[] { "Off", "Normal", "Fine" }, Compare);
-                Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
-                Choice("Indirect light", "ssil", new[] { "Off", "Normal", "Fine" }, Compare);
-                Choice("Reflections", "reflect", OffOn, Compare);
+                Choice("Fog", "fog", all ? new[] { "Off", "Normal", "Fine" } : new[] { "Off", "Normal" }, Compare);
+                if (renderer != "mobile")
+                    Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
+                if (all)
+                {
+                    Choice("Indirect light", "ssil", new[] { "Off", "Normal", "Fine" }, Compare);
+                    Choice("Reflections", "reflect", OffOn, Compare);
+                }
                 Choice("Deep stone", "relief", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
                 Choice("Fine details", "detail", OffOn, Compare);
@@ -212,9 +221,11 @@ public partial class Menu
                 break;
             case "Audio":
                 Volumes();
-                Choice("In the background", "mute", new[] { "Play on", "Silent" });
+                if (Finger == 0) // a phone is always silent there
+                    Choice("In the background", "mute", new[] { "Play on", "Silent" });
                 var devices = AudioServer.GetOutputDeviceList();
-                Cycle("Output", devices, Math.Max(0, Array.IndexOf(devices, options.Text("audio", "device") ?? "Default")), i =>
+                if (devices.Length > 1)
+                    Cycle("Output", devices, Math.Max(0, Array.IndexOf(devices, options.Text("audio", "device") ?? "Default")), i =>
                 {
                     options.SetText("audio", "device", devices[i]);
                     options["volume"] = options["volume"]; // applies it

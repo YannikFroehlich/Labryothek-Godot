@@ -1034,7 +1034,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1325,7 +1325,7 @@ public partial class Main
                     Expect(at.End.X <= most + 1, $"{code} {page}: too wide by {at.End.X - most:0}: {text}");
                     if (part is Label { ClipText: true } cut)
                         Expect(font.GetStringSize(Tr(text), fontSize: cut.GetThemeFontSize("font_size")).X <= at.Size.X + 1, $"{code} {page}: cut off: {text}");
-                    if (GetScroll(part) == null)
+                    if (GetScroll(part) is not { } list || list.GetParent() == menu) // that one moves whole pages, on a PC it should not have to
                         Expect(at.End.Y <= 901 && at.Position.Y >= -1, $"{code} {page}: too high: {text}");
                 }
                 await Shot($"lang_{code}_{page}");

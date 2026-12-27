@@ -158,6 +158,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
   `--only=weak --plan=any`: what a frame costs in five places on each preset, or with `--sets=aa=1;shadows=0,fog=1` for changes to low (`--base=3`: to ultra; `--tall=1440`: another size of the picture); a weak PC on a strong one: `--rendering-driver d3d12 --gpu-index 1` before the `--` paints with the processor, `start /affinity 3` leaves two threads;
+  `--only=phone --finger=58 --wide=1600 --tall=1000`: the menus as on a tablet, with `--finger=90 --wide=2000` as on a phone (`--finger`: how high a button has to be; `--wide`: how wide the window is);
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
 - Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.

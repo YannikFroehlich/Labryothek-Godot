@@ -156,7 +156,7 @@ public partial class Menu
         foreach (var deed in Deeds.All)
         {
             bool has = Records.Has(options, deed.Id);
-            var lines = new VBoxContainer { CustomMinimumSize = new Vector2(475, 0) };
+            var lines = new VBoxContainer { CustomMinimumSize = new Vector2(Math.Max(475, Finger * 7.2f), 0) }; // larger print needs more room
             lines.AddThemeConstantOverride("separation", -4);
             grid.AddChild(lines);
             into = lines;

@@ -17,6 +17,96 @@ public partial class Main
     }
 
     /// <summary>
+    /// The menu under fingers: all of it is large enough and on the screen, a finger pushes a page that is higher, and nothing is there that only a PC can do.
+    /// Needs "--finger=58 --wide=1600 --tall=1000" (a tablet) or "--finger=90 --wide=2000" (a phone).
+    /// </summary>
+    private async Task CheckPhone()
+    {
+        float finger = float.Parse(Argument("finger")!);
+        async Task Look(string name)
+        {
+            await Wait(0.6f);
+            await Shot($"phone_{name}");
+            var buttons = menu.FindChildren("*", "Button", true, false).Cast<Button>().Where(b => b.IsVisibleInTree()).ToList();
+            Expect(buttons.All(b => b.Size.Y >= finger - 1), $"{name}: too low: {string.Join(", ", buttons.Where(b => b.Size.Y < finger - 1).Select(b => $"{b.Text} {b.Size.Y:0}"))}");
+            Expect(buttons.All(b => b.GetGlobalRect().End.X <= menu.Size.X), $"{name}: too wide");
+            Expect(!buttons.Any(b => b.Text is "Level Builder" or "Open folder" or "Borderless"), $"{name}: only for a PC");
+        }
+        ShowMainMenu();
+        for (int i = 0; i < Menu.WelcomePages; i++)
+        {
+            menu.ShowWelcome(i);
+            await Look($"welcome{i}");
+        }
+        foreach (var page in new[] { Menu.Page.Main, Menu.Page.Story, Menu.Page.Deeds, Menu.Page.Together, Menu.Page.Pause })
+        {
+            menu.Open(page);
+            await Look($"{page}".ToLowerInvariant());
+        }
+        menu.OpenChapter(0);
+        await Look("chapter");
+        for (int own = 0; own < 5; own++)
+        {
+            options["own"] = own;
+            menu.Open(Menu.Page.NewGame);
+            await Look($"new{own}");
+        }
+        Directory.CreateDirectory(Editor.Folder);
+        for (int i = 1; i < 10; i++)
+            File.Copy(TestMap($"Medium/Medium{i}.json"), Path.Combine(Editor.Folder, $"Medium{i}.json"), true);
+        options["own"] = 1;
+        menu.Open(Menu.Page.NewGame);
+        await Look("own");
+        options.Reset("own");
+        for (int i = 0; i < 6; i++)
+        {
+            menu.ShowTab(i);
+            await Look($"settings{i}");
+        }
+
+        Input.EmulateTouchFromMouse = true; // or the engine takes this for a PC without a touch screen
+        var window = GetViewport().GetFinalTransform();
+        async Task Push(Control from, Vector2 by)
+        {
+            var at = from.GetGlobalRect().GetCenter();
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = window * at, Pressed = true });
+            for (int i = 1; i <= 6; i++)
+            {
+                await Wait(0.04f);
+                Input.ParseInputEvent(new InputEventScreenDrag { Position = window * (at + by * i / 6), Relative = window.BasisXform(by / 6) });
+            }
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = window * (at + by), Pressed = false });
+            await Wait(0.5f);
+        }
+        ScrollContainer List() => menu.FindChildren("*", "ScrollContainer", true, false).Cast<ScrollContainer>().Last();
+        menu.ShowTab(0);
+        await Wait(0.3f);
+        await Push(Slider("view"), new Vector2(130, 8));
+        float wider = options["view"];
+        Expect(wider > 78, $"a finger moves a slider: {wider}");
+        await Push(Slider("view"), new Vector2(5, -150));
+        Expect(List().ScrollVertical > 60 && options["view"] == wider, $"and pushes the page from there: {List().ScrollVertical}, {options["view"]}");
+        List().ScrollVertical = 0;
+        await Wait(0.2f);
+        var off = menu.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == "Off");
+        await Push(off, new Vector2(5, -150));
+        Expect(List().ScrollVertical > 60 && !off.ButtonPressed, $"and from a button: {List().ScrollVertical}");
+
+        menu.Waiting("");
+        await Wait(0.3f);
+        var field = (LineEdit)menu.FindChild("address", true, false);
+        field.GrabFocus();
+        menu.Cover(menu.Size.Y * 0.55f);
+        await Wait(0.3f);
+        await Shot("phone_keyboard");
+        Expect(field.GetGlobalRect().End.Y <= menu.Size.Y * 0.45f, $"what is typed stays above the keyboard: {field.GetGlobalRect().End.Y:0} of {menu.Size.Y:0}");
+        menu.Cover(0);
+        menu.OpenVictory(null, 83.2, 90, 1);
+        await Wait(1.5f);
+        await Look("victory");
+    }
+
+    /// <summary>
     /// Plays with fingers: walks and looks round at once, presses the buttons, and nothing is held any more when a menu opens.
     /// </summary>
     private async Task CheckTouch()
