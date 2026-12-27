@@ -64,7 +64,7 @@ public partial class Menu
                 {
                     double fps = Engine.GetFramesPerSecond();
                     bool good = fps >= (Engine.MaxFps is > 0 and < 60 ? Engine.MaxFps : 60) * 0.83;
-                    (speed.Text, verdict.Text) = ($"{fps:0} FPS", good ? "Runs smoothly" : "Choose a lower preset");
+                    (speed.Text, verdict.Text) = ($"{fps:0} FPS", good ? "Runs smoothly" : options.Preset == 0 ? "" : "Choose a lower preset");
                     foreach (var label in new[] { speed, verdict })
                         label.AddThemeColorOverride("font_color", new Color(good ? "a9cf6b" : "ff9a6a"));
                 }
