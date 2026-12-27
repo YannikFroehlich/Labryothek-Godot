@@ -103,11 +103,7 @@ public abstract partial class Figure : Node3D
 
     private static Shape Read(string name)
     {
-        using var file = new GltfDocument();
-        using var state = new GltfState(); // holds everything once more
-        if (file.AppendFromBuffer(Sounds.Asset($"Figures/{name}.glb"), "", state) != Error.Ok)
-            throw new InvalidDataException($"The figure {name} is damaged");
-        var model = (Node3D)file.GenerateScene(state);
+        var model = Sounds.Model($"Figures/{name}.glb");
         Dictionary<Node, Task<ArrayMesh>> Make(int from, Func<ArrayMesh, ArrayMesh> make) =>
             Parts(model).Select(p => (part: p, full: (ArrayMesh)p.Mesh)).Where(p => Count(p.full) > from).ToDictionary(p => (Node)p.part, p => Main.Elsewhere(() => make(p.full)));
         return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(2 * FewTriangles, Simple));

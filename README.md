@@ -111,7 +111,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. The frame rate is shown on a small plate (`FrameRate.cs`), if switched on. Upscaling (`fsr`): off, FSR 1 (fast), FSR 2 (better, smooths the edges itself) or simple (the cheapest, used by low), with the render scale. Without fine details, as on low, the figures have about a quarter of their triangles (`Figure.cs`). Low is meant for laptops without a graphics card of their own.
 - Weak PCs (`Speed.cs`): at the first start the game picks the preset itself, high for a graphics card of its own and low for one inside the processor, and corrects it by what the menu costs. On low, "Adaptive resolution" draws fewer
   pixels while the graphics card is too slow for 60 frames per second and more again later, and without "Fine details" the lens (`lens.gdshader`) leaves out everything that needs a blurred picture. For all presets, shadows come from simpler
-  shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
+  shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). A menu behind another window is drawn only 30 times per second. Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Languages: English, German, Spanish, French, Portuguese (Brazil), Russian and simplified Chinese, chosen under Settings > Game; at first that of the system. The code is written in English,
   `languages.json` has every text in the other languages side by side (`Languages.cs`). `--language=de` starts a check run in another one.
@@ -144,11 +144,13 @@ The first start asks for language, brightness, graphics and the volumes, then of
   Maps keep it as `Level`, `Floor` and `Stairs` per cell; older files without them load as before.
 - There is no 2D view, on purpose.
 - Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with
-  `importer="keep"` beside each of them says so. A new file needs one, too.
+  `importer="keep"` beside each of them says so. A new file needs one, too. Only the photos of the surfaces (`Looks/*.webp`, `Photos` in `Scans.cs`) are
+  imported: packed for the graphics card they take a quarter of the memory and are there at once.
 
 ## Develop
 
-- Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
+- Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`. After a clone, or when a photo in `Looks/` has changed, run `<godot .NET exe> --headless --path Labryothek --import` once (a minute).
+  The game also starts without it and looks the same, but reads the photos raw: slower, and with errors in the log.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),

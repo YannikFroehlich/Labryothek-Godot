@@ -26,10 +26,21 @@ public static class Sounds
 
     /// <summary>
     /// The content of a file of the project, in the exported game out of its pack. Sounds, figures, pictures and the font are read
-    /// as they are, without Godot's import: so the game starts right after a build, without opening the editor first.
+    /// as they are, without Godot's import: so the game starts right after a build, without opening the editor first. (Only the photos in
+    /// Looks/ are imported, see <see cref="Photos"/>.)
     /// </summary>
     public static byte[] Asset(string path) =>
         Godot.FileAccess.GetFileAsBytes("res://" + path) is { Length: > 0 } content ? content : throw new FileNotFoundException("A file of the game is missing", path);
+
+    /// <param name="path">Of a .glb file.</param>
+    public static Node3D Model(string path)
+    {
+        using var file = new GltfDocument();
+        using var state = new GltfState(); // holds everything once more
+        if (file.AppendFromBuffer(Asset(path), "", state) != Error.Ok)
+            throw new InvalidDataException($"{path} is damaged");
+        return (Node3D)file.GenerateScene(state);
+    }
 
     public static Image Picture(string name)
     {

@@ -8,11 +8,12 @@ namespace Labryothek;
 public partial class Main
 {
     private const float Smooth = 60, Least = 0.4f; // pictures per second to reach; the smallest render scale
+    private const int Away = 30; // pictures per second of a menu behind another window: nobody sees more of them, but hears the fan
     private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
         LightLens = new() { Code = LensShader.Code.Replace("shader_type canvas_item;", "shader_type canvas_item;\n#define LIGHT") };
 
     // Everything that includes fire.gdshaderinc
-    private static readonly Shader[] Noisy = new[] { "book", "drape", "embers", "foliage", "loading", "moonbeam", "plaster", "rags", "torch", "wallpaper" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToArray();
+    private static readonly Shader[] Noisy = new[] { "book", "drape", "embers", "foliage", "lens", "loading", "moonbeam", "plaster", "rags", "torch", "wallpaper" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToArray();
 
     /// <summary>
     /// Random numbers for the noise in the shaders: to look them up is far cheaper than to work them out for every pixel, above all in the fire.
@@ -30,7 +31,7 @@ public partial class Main
         }
         var dice = new ImageTexture3D();
         dice.Create(Image.Format.R8, Side, Side, Side, false, layers);
-        foreach (var shader in Noisy)
+        foreach (var shader in Noisy.Append(LightLens))
             shader.SetDefaultTextureParameter("fire_dice", dice);
     }
 
@@ -68,7 +69,13 @@ public partial class Main
 
     private void KeepSpeed(float dt)
     {
-        if (Loading || !DisplayServer.WindowIsFocused() && Argument("hidden") == null)
+        if (Loading)
+            return;
+        bool away = !DisplayServer.WindowIsFocused() && Argument("hidden") == null;
+        int limit = away && InMenu ? Away : Options.FpsLimits[(int)options["fpslimit"]];
+        if (Engine.MaxFps != limit)
+            Engine.MaxFps = limit;
+        if (away)
             return;
         double card = RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid());
         if (trying >= 0)
