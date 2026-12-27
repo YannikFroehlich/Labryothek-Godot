@@ -63,7 +63,7 @@ public static class Sounds
     {
         var sound = Get(name);
         sound.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-        sound.LoopEnd = (int)(sound.GetLength() * sound.MixRate);
+        sound.LoopEnd = (int)(sound.GetLength() * sound.MixRate) - 1; // the last value that is played: one more would be behind the recording, and reading there ends the game on Android
         return sound;
     }
 

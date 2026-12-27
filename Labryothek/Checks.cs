@@ -410,6 +410,8 @@ public partial class Main
             var takesOf = Enumerable.Range(0, sound.StreamsCount).Select(sound.GetStream).ToHashSet();
             Expect(takesOf.Count == Math.Max(1, takes) && !takesOf.Contains(null!) && sound.RandomPitch > 1 && sound.RandomVolumeOffsetDb > 0, $"{name} changes with {takes} recordings");
         }
+        foreach (string name in new[] { "room", "heartbeat", "goal_hum", "ghost_whisper", "ghost_breath" })
+            Expect(Sounds.Loop(name) is var sound && sound.LoopEnd < sound.Data.Length / (sound.Stereo ? 4 : 2), $"{name} repeats within its recording");
         await Wait(0);
     }
 
