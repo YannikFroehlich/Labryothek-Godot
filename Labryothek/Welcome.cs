@@ -27,11 +27,11 @@ public partial class Menu
     {
         welcome = page;
         Open(Page.Welcome);
-        column.Modulate = Colors.Transparent;
-        var show = column.CreateTween();
-        float left = column.OffsetLeft;
-        show.TweenProperty(column, "modulate", Colors.White, 0.4);
-        show.Parallel().TweenProperty(column, "offset_left", left, 0.4).From(left + 40).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        view.Modulate = Colors.Transparent;
+        var show = view.CreateTween();
+        float left = view.OffsetLeft;
+        show.TweenProperty(view, "modulate", Colors.White, 0.4);
+        show.Parallel().TweenProperty(view, "offset_left", left, 0.4).From(left + 40).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
     }
 
     private void Welcome()
@@ -51,7 +51,8 @@ public partial class Menu
                 break;
             case 2:
                 Choice("Preset", Presets, options.Preset, value => options.Preset = value);
-                Choice("Window", "fullscreen", new[] { "Window", "Borderless", "Fullscreen" });
+                if (Finger == 0)
+                    Choice("Window", "fullscreen", new[] { "Window", "Borderless", "Fullscreen" });
                 Gap(4);
                 var row = new HBoxContainer();
                 row.AddThemeConstantOverride("separation", 16);
@@ -62,8 +63,8 @@ public partial class Menu
                 void Measure()
                 {
                     double fps = Engine.GetFramesPerSecond();
-                    bool good = fps >= 50;
-                    (speed.Text, verdict.Text) = ($"{fps:0} FPS", good ? "Runs smoothly" : "Choose a lower preset");
+                    bool good = fps >= (Engine.MaxFps is > 0 and < 60 ? Engine.MaxFps : 60) * 0.83;
+                    (speed.Text, verdict.Text) = ($"{fps:0} FPS", good ? "Runs smoothly" : options.Preset == 0 ? "" : "Choose a lower preset");
                     foreach (var label in new[] { speed, verdict })
                         label.AddThemeColorOverride("font_color", new Color(good ? "a9cf6b" : "ff9a6a"));
                 }
@@ -79,6 +80,13 @@ public partial class Menu
                 break;
         }
         Gap(24);
+        if (Phone)
+        {
+            var ways = new HBoxContainer();
+            ways.AddThemeConstantOverride("separation", 14);
+            column.AddChild(ways);
+            into = ways;
+        }
         var next = Button(last ? "Play the tutorial" : "Continue", () =>
         {
             if (!last)
@@ -99,8 +107,12 @@ public partial class Menu
             });
         if (welcome > 0)
             Button("Back", Back);
-        Gap(20);
-        column.AddChild(new Candles(WelcomePages - 1, welcome + 1));
+        into = column;
+        if (!Phone)
+        {
+            Gap(20);
+            column.AddChild(new Candles(WelcomePages - 1, welcome + 1));
+        }
         next.GrabFocus();
     }
 

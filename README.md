@@ -20,6 +20,9 @@ More pictures: [project page](https://yfserver.de/en/projects/labryothek/)
 Download `Labryothek-Setup.exe` from the [latest release](https://github.com/YannikFroehlich/Labryothek-Godot/releases/latest): it installs the game for the current user, without admin rights.
 Or take `Labryothek.exe` and just start it.
 
+For phones and tablets (Android 7 or later, 64 bit, with Vulkan) there is the [YFAppstore](https://apps.yfserver.de), or `Labryothek-<version>.apk` from the same release:
+left thumb walks, right thumb looks around, the rest are buttons on the screen. A controller works as well.
+
 | Key | |
 |---|---|
 | W A S D, mouse | walk, look around |
@@ -53,6 +56,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
 - `tools/calm_wood.py`: makes the quiet wood of walls, boards and handrails out of the photographed dark one (Python with numpy and Pillow)
+- `tools/shaders.sh`: makes the shaders of the Android version ready on the PC, so its first start takes half as long; the release does it by itself, on your own PC run it before exporting, and again after a change of a shader, a material or the version of Godot
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -110,7 +114,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - (G) or the settings switch the graphics between low, medium, high and ultra; the settings also change each part alone. The frame rate is shown on a small plate (`FrameRate.cs`), if switched on. Upscaling (`fsr`): off, FSR 1 (fast), FSR 2 (better, smooths the edges itself) or simple (the cheapest, used by low), with the render scale. Without fine details, as on low, the figures have about a quarter of their triangles (`Figure.cs`). Low is meant for laptops without a graphics card of their own.
 - Weak PCs (`Speed.cs`): at the first start the game picks the preset itself, high for a graphics card of its own and low for one inside the processor, and corrects it by what the menu costs. On low, "Adaptive resolution" draws fewer
   pixels while the graphics card is too slow for 60 frames per second and more again later, and without "Fine details" the lens (`lens.gdshader`) leaves out everything that needs a blurred picture. For all presets, shadows come from simpler
-  shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
+  shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). A menu behind another window is drawn only 30 times per second. Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Languages: English, German, Spanish, French, Portuguese (Brazil), Russian and simplified Chinese, chosen under Settings > Game; at first that of the system. The code is written in English,
   `languages.json` has every text in the other languages side by side (`Languages.cs`). `--language=de` starts a check run in another one.
@@ -143,11 +147,13 @@ The first start asks for language, brightness, graphics and the volumes, then of
   Maps keep it as `Level`, `Floor` and `Stairs` per cell; older files without them load as before.
 - There is no 2D view, on purpose.
 - Sounds, figures, pictures and the font are read as they are (`Sounds.Asset`), without Godot's import: a `.import` file with
-  `importer="keep"` beside each of them says so. A new file needs one, too.
+  `importer="keep"` beside each of them says so. A new file needs one, too. Only the photos of the surfaces (`Looks/*.webp`, `Photos` in `Scans.cs`) are
+  imported: packed for the graphics card they take a quarter of the memory and are there at once.
 
 ## Develop
 
-- Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`.
+- Start: `dotnet build`, then `<godot .NET exe> --path Labryothek`. After a clone, or when a photo in `Looks/` has changed, run `<godot .NET exe> --headless --path Labryothek --import` once (a minute).
+  The game also starts without it and looks the same, but reads the photos raw: slower, and with errors in the log.
 - Unit tests: `dotnet test`.
 - Check of the game: add `-- --check=<folder>` (and `--seed=<number>`); it walks to the goal by itself, saves screenshots to the folder,
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
@@ -155,6 +161,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
   `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
   `--only=weak --plan=any`: what a frame costs in five places on each preset, or with `--sets=aa=1;shadows=0,fog=1` for changes to low (`--base=3`: to ultra; `--tall=1440`: another size of the picture); a weak PC on a strong one: `--rendering-driver d3d12 --gpu-index 1` before the `--` paints with the processor, `start /affinity 3` leaves two threads;
+  `--only=phone --finger=58 --wide=1600 --tall=1000`: the menus as on a tablet, with `--finger=90 --wide=2000` as on a phone (`--finger`: how high a button has to be; `--wide`: how wide the window is);
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
-- Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
+- Release: every push to `main` creates the next version for Windows and Android (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.

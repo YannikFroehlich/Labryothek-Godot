@@ -14,14 +14,27 @@ config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 window/size/viewport_width=1600
 window/size/viewport_height=900
 window/stretch/mode="canvas_items"
+window/stretch/mode.mobile="viewport"
 window/stretch/aspect="expand"
+window/handheld/orientation=4
 
 [dotnet]
 
 project/assembly_name="Labryothek"
 project/solution_directory=".."
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/shaders/plugin.cfg")
+
+[gui]
+
+common/default_scroll_deadzone=12
+
 [rendering]
 
 anti_aliasing/quality/msaa_3d=2
+environment/glow/upscale_mode=0
 occlusion_culling/use_occlusion_culling=true
+textures/vram_compression/import_etc2_astc=true
+rendering_device/pipeline_cache/save_chunk_size_mb.mobile=0.5

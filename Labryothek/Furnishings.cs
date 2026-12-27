@@ -65,21 +65,25 @@ public partial class MazeMesh
     /// </summary>
     public static MeshInstance3D Model(string name) => new() { Mesh = Pieces()[name].Mesh };
 
-    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>? pieces;
+    private static readonly Task<Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>> pieces = Main.Elsewhere(LoadPieces);
+
+    /// <summary>
+    /// The surfaces and the furniture, the same for all mazes. Whoever asks for this first loads the surfaces.
+    /// </summary>
+    public static Task Loaded => pieces;
 
     /// <summary>
     /// Every piece by its name, with the places where it burns.
     /// </summary>
-    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> Pieces()
+    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> Pieces() => Main.Await(pieces);
+
+    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> LoadPieces()
     {
-        if (pieces != null)
-            return pieces;
-        pieces = new();
+        // All files at once, each on another core
+        var files = new[] { "Figures/einrichtung", "Looks/vintage_grandfather_clock_01", "Looks/marble_bust_01", "Looks/GothicCabinet_01" }.Select(name => Main.Elsewhere(() => Sounds.Model(name + ".glb"))).ToArray();
+        var pieces = new Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>();
         var surfaces = Surfaces();
-        var (file, state) = (new GltfDocument(), new GltfState());
-        if (file.AppendFromBuffer(Sounds.Asset("Figures/einrichtung.glb"), "", state) != Error.Ok)
-            throw new InvalidDataException("The furniture is damaged");
-        var all = file.GenerateScene(state);
+        var all = files[0].Result;
         foreach (var part in all.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
         {
             for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
@@ -87,12 +91,18 @@ public partial class MazeMesh
             pieces[part.Name] = (part.Mesh, part.GetChildren().OfType<Node3D>().Select(f => f.Position).ToList());
         }
         all.Free();
-        pieces["clock"] = (Scanned("vintage_grandfather_clock_01", pieces["clock"].Mesh.GetAabb()), new());
+        Task<ArrayMesh> Scan(int file, string like, bool wide = false)
+        {
+            var room = pieces[like].Mesh.GetAabb();
+            return Main.Elsewhere(() => Scanned(files[file].Result, room, wide));
+        }
+        var (clock, cupboard) = (Scan(1, "clock"), Scan(3, "cabinet", wide: true));
+        pieces["bust"] = (Bust(pieces["bust"].Mesh, surfaces["marble"], files[2].Result), new());
+        pieces["clock"] = (clock.Result, new());
         foreach (int i in Enumerable.Range(0, pieces["clock"].Mesh.GetSurfaceCount())) // its enamel is so white that it shone in the dark
             if (pieces["clock"].Mesh.SurfaceGetMaterial(i) is StandardMaterial3D its && its != Pane)
                 (its.AlbedoColor, its.Metallic) = (new Color("d0b496"), 0.7f);
-        pieces["bust"] = (Bust(pieces["bust"].Mesh, surfaces["marble"]), new());
-        pieces["cupboard"] = (Scanned("GothicCabinet_01", pieces["cabinet"].Mesh.GetAabb(), wide: true), new()); // instead of a cabinet in a study
+        pieces["cupboard"] = (cupboard.Result, new()); // instead of a cabinet in a study
         return pieces;
     }
 

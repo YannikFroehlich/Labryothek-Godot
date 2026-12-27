@@ -6,6 +6,7 @@
 
 "Language": ["Sprache (Language)", "Idioma (Language)", "Langue (Language)", "Idioma (Language)", "Язык (Language)", "语言 (Language)"],
 
+"Only the first time takes this long": ["Nur beim ersten Mal dauert es so lange", "Solo tarda tanto la primera vez", "Ce n'est aussi long que la première fois", "Só demora assim na primeira vez", "Так долго только в первый раз", "只有第一次需要这么久"],
 "The library rearranges itself": ["Die Bibliothek ordnet sich neu", "La biblioteca se reordena", "La bibliothèque se réorganise", "A biblioteca se reorganiza", "Библиотека перестраивается", "图书馆正在重新排列"],
 "Find the golden book in the dark maze": ["Finde das goldene Buch im dunklen Labyrinth", "Encuentra el libro dorado en el laberinto oscuro", "Trouvez le livre d'or dans le labyrinthe obscur", "Encontre o livro dourado no labirinto escuro", "Найди золотую книгу в тёмном лабиринте", "在黑暗的迷宫中找到金色之书"],
 "First time here?": ["Zum ersten Mal hier?", "¿Es tu primera vez aquí?", "Première visite ?", "Primeira vez aqui?", "Впервые здесь?", "第一次来这里？"],
@@ -83,6 +84,7 @@
 "{0} keys": ["{0} Schlüssel", "{0} llaves", "{0} clés", "{0} chaves", "Ключей: {0}", "{0} 把钥匙"],
 "No time yet": ["Noch keine Zeit", "Sin tiempo aún", "Pas de temps", "Sem tempo ainda", "Пока нет", "暂无成绩"],
 "No mazes yet. Build one in the Level Builder and save it,\nor put maze files into the folder.": ["Noch keine Labyrinthe. Baue eins im Level-Editor und speichere es,\noder lege Labyrinth-Dateien in den Ordner.", "Aún no hay laberintos. Crea uno en el editor de niveles y guárdalo,\no pon archivos de laberintos en la carpeta.", "Aucun labyrinthe. Créez-en un dans l'éditeur et enregistrez-le,\nou placez des fichiers de labyrinthe dans le dossier.", "Nenhum labirinto ainda. Crie um no editor de níveis e salve,\nou coloque arquivos de labirinto na pasta.", "Лабиринтов пока нет. Построй свой в редакторе и сохрани\nили положи файлы лабиринтов в папку.", "还没有迷宫。在关卡编辑器中制作并保存一个，\n或把迷宫文件放进文件夹。"],
+"No mazes yet. Build one in the Level Builder on a PC\nand load its file here.": ["Noch keine Labyrinthe. Baue eins im Level-Editor am PC\nund lade seine Datei hier.", "Aún no hay laberintos. Crea uno en el editor de niveles en un PC\ny carga aquí su archivo.", "Aucun labyrinthe. Créez-en un dans l'éditeur sur un PC\net chargez son fichier ici.", "Nenhum labirinto ainda. Crie um no editor de níveis em um PC\ne carregue o arquivo aqui.", "Лабиринтов пока нет. Построй свой в редакторе на ПК\nи загрузи его файл здесь.", "还没有迷宫。在电脑上用关卡编辑器制作一个，\n然后在这里加载它的文件。"],
 "Ghost": ["Geist", "Fantasma", "Fantôme", "Fantasma", "Призрак", "幽灵"],
 "Asleep": ["Schläft", "Dormido", "Endormi", "Dormindo", "Спит", "沉睡"],
 "Awake": ["Wach", "Despierto", "Éveillé", "Acordado", "Не спит", "苏醒"],
@@ -132,6 +134,9 @@
 "Key help": ["Tastenhilfe", "Ayuda de teclas", "Aide des touches", "Ajuda de teclas", "Подсказка клавиш", "按键提示"],
 "Frame rate": ["Bildrate", "Tasa de fotogramas", "Images/seconde", "Taxa de quadros", "Частота кадров", "帧率"],
 
+"Touch": ["Touch", "Táctil", "Tactile", "Toque", "Касания", "触屏"],
+"Button size": ["Knopfgröße", "Tamaño de botones", "Taille des boutons", "Tamanho dos botões", "Размер кнопок", "按钮大小"],
+"Opacity": ["Deckkraft", "Opacidad", "Opacité", "Opacidade", "Непрозрачность", "不透明度"],
 "Mouse speed": ["Maustempo", "Velocidad del ratón", "Vitesse souris", "Velocidade do mouse", "Скорость мыши", "鼠标速度"],
 "Invert up/down": ["Hoch/runter umkehren", "Invertir eje vertical", "Inverser haut/bas", "Inverter vertical", "Инверсия по верт.", "上下反转"],
 "Hold": ["Halten", "Mantener", "Maintenir", "Segurar", "Удерживать", "按住"],

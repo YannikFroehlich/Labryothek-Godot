@@ -1007,11 +1007,25 @@ public partial class MazeMesh
             DomainWarpEnabled = true, DomainWarpAmplitude = 12, DomainWarpFrequency = 0.008f
         };
         var colors = new Gradient { Offsets = new[] { 0.1f, 0.5f, 0.9f }, Colors = new[] { new Color(dark), new Color(medium), new Color(light) } };
+        var (painted, rough) = (new ImageTexture(), new ImageTexture());
+        Main.Elsewhere(() => // like NoiseTexture2D, but that would hold up the main thread, or the end of the game
+        {
+            const int size = 512;
+            using var grain = noise.GetSeamlessImage(size, size); // a byte for each point
+            var shades = Enumerable.Range(0, 256).Select(i => colors.Sample(i / 255f)).Select(c => new[] { (byte)c.R8, (byte)c.G8, (byte)c.B8 }).ToArray();
+            using var picture = Image.CreateFromData(size, size, false, Image.Format.Rgb8, grain.GetData().SelectMany(point => shades[point]).ToArray());
+            picture.GenerateMipmaps();
+            painted.SetImage(picture);
+            grain.BumpMapToNormalMap(relief);
+            grain.GenerateMipmaps();
+            rough.SetImage(grain);
+            return true;
+        });
         return new StandardMaterial3D
         {
-            AlbedoTexture = new NoiseTexture2D { Noise = noise, Seamless = true, ColorRamp = colors },
+            AlbedoTexture = painted,
             NormalEnabled = true,
-            NormalTexture = new NoiseTexture2D { Noise = noise, Seamless = true, AsNormalMap = true, BumpStrength = relief },
+            NormalTexture = rough,
             Uv1Scale = scale,
             Roughness = roughness,
             VertexColorUseAsAlbedo = true,

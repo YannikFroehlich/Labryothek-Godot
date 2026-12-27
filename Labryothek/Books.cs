@@ -107,6 +107,8 @@ public class Books
 
         cover.SetMaterial(new ShaderMaterial { Shader = GD.Load<Shader>("res://book.gdshader") });
         pages.SetMaterial(new StandardMaterial3D { AlbedoColor = new Color("b9a67c"), Roughness = 0.95f });
+        cover.Index(); // the graphics card then works out each corner once and not for each triangle
+        pages.Index();
         var mesh = new ArrayMesh();
         cover.Commit(mesh);
         pages.Commit(mesh);

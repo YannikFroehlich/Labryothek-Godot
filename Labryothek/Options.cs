@@ -19,6 +19,8 @@ public class Options
     private static readonly float[][] Presets = { new[] { 3, 0.65f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 0, 0, 1, 1, 0 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1, 1, 1, 1, 0 }, new[] { 0, 1f, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0 } };
     private static readonly string[] Upscaling = { "fsr", "scale", "adapt" };
 
+    private static readonly float Mobile = OS.HasFeature("mobile") ? 1 : 0;
+
     public static readonly Dictionary<string, (float min, float max, float step, float standard)> Ranges = new()
     {
         ["own"] = (0, 4, 1, 0), // own = the kind of maze: normal, by the player, tower, daily, by code
@@ -27,10 +29,11 @@ public class Options
         ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
         ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
         // Keyboard, mouse and controller
-        ["mouse"] = (0.25f, 3, 0.05f, 1), ["invertmouse"] = (0, 1, 1, 0), ["sneaktoggle"] = (0, 1, 1, 0), ["sprinttoggle"] = (0, 1, 1, 0),
+        ["mouse"] = (0.25f, 3, 0.05f, 1), ["invertmouse"] = (0, 1, 1, 0), ["sneaktoggle"] = (0, 1, 1, Mobile), ["sprinttoggle"] = (0, 1, 1, Mobile), // the right thumb has to look round
+        ["touchsize"] = (0.6f, 1.5f, 0.05f, 1), ["touchalpha"] = (0.2f, 1, 0.05f, 0.7f),
         ["padlook"] = (0.25f, 3, 0.05f, 1), ["invertpad"] = (0, 1, 1, 0), ["swapsticks"] = (0, 1, 1, 0), ["deadzone"] = (0.05f, 0.5f, 0.01f, 0.2f), ["vibration"] = (0, 1, 0.05f, 1),
         // Video: fullscreen 0 = window, 1 = borderless, 2 = exclusive; screen -1 = the main one; vsync 2 = adaptive
-        ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, 0),
+        ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, Mobile), // 30 FPS there: at 60 it gets hot
         ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2, 3 = simple (the cheapest)
         ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 3, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 2, 1, 0), ["reflect"] = (0, 1, 1, 1), ["relief"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1), ["detail"] = (0, 1, 1, 1), ["adapt"] = (0, 1, 1, 0),

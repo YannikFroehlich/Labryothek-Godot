@@ -18,6 +18,16 @@ uniform float pulse = 0.0;      // the heart
 uniform vec2 pixels = vec2(1920.0, 1080.0); // of the picture
 uniform float gamma = 1.0;      // > 1: the dark parts become brighter, the bright ones hardly
 
+#include "res://fire.gdshaderinc"
+
+// The same for the whole picture: worked out at its corners, not for every pixel
+varying flat float moment;  // which picture of the film
+varying flat float dusty;   // whether this one has a speck of dust
+varying flat vec2 straying; // the film does not run quite straight
+varying flat vec2 fleck;    // where the dust is
+varying flat vec2 scatter;  // where the grain is
+varying flat float glimmer; // the lamp of the projector
+
 #ifdef LIGHT
 const int SAMPLES = 4;
 #else
@@ -32,40 +42,47 @@ vec3 seen(vec2 uv, vec2 apart) {
 	return vec3(textureLod(screen, uv + apart, 0.0).r, textureLod(screen, uv, 0.0).g, textureLod(screen, uv - apart, 0.0).b);
 }
 
-float dice(ivec2 p) { // whole numbers: the same on both sides of an edge
-	int n = p.x * 374761393 + p.y * 668265263;
-	n = (n ^ (n >> 13)) * 1274126177;
-	return float((n ^ (n >> 16)) & 65535) / 65535.0;
-}
-
 float noise(vec2 p) {
-	ivec2 i = ivec2(floor(p));
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(dice(i), dice(i + ivec2(1, 0)), f.x), mix(dice(i + ivec2(0, 1)), dice(i + ivec2(1, 1)), f.x), f.y);
+	return fire_noise(vec3(p, 0.0));
 }
 
-// The picture out of focus, without the squares of the small copies
-vec3 blurred(vec2 uv, float level, vec2 pixel) {
-	vec2 far = pixel * exp2(level) * 0.6;
+// Every 64 steps other random numbers, or one would see them repeat
+float grain(vec2 p) {
+	vec2 tile = floor(p / 64.0);
+	return fire_noise(vec3(p, tile.x * 5.0 + tile.y * 17.0));
+}
+
+void vertex() {
+	moment = floor(mod(TIME, 60.0) * 24.0);
+	straying = film * (vec2(noise(vec2(TIME * 1.7, 3.0)), noise(vec2(TIME * 1.3, 8.0))) - 0.5) * 0.0012;
+	scatter = vec2(hash(vec2(moment, 1.0)), hash(vec2(moment, 2.0))) * 311.0;
+	glimmer = 1.0 + 0.018 * (hash(vec2(moment, 5.0)) - 0.5);
+	float two = floor(moment / 2.0);
+	dusty = step(0.86, hash(vec2(two, 9.0)));
+	fleck = vec2(hash(vec2(two, 11.0)) * 1.7, hash(vec2(two, 12.0)));
+}
+
+// The picture out of focus, without the squares of the small copies. A whole level: between two of them it would have to look into both.
+vec3 blurred(vec2 uv, float level, float apart, vec2 pixel) {
+	vec2 far = pixel * exp2(level) * apart;
 	return (textureLod(screen, uv + far * vec2(0.5, 1.0), level).rgb + textureLod(screen, uv + far * vec2(-1.0, 0.5), level).rgb
 		+ textureLod(screen, uv + far * vec2(-0.5, -1.0), level).rgb + textureLod(screen, uv + far * vec2(1.0, -0.5), level).rgb) * 0.25;
 }
 
 // What a photographer would have made of it
-vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
+vec3 developed(vec3 color, vec2 uv, vec2 place, float far) {
 	vec2 pixel = 1.0 / pixels, page = vec2(place.x * pixel.y / pixel.x, place.y);
 #ifndef LIGHT
 	// An old lens: sharp in the middle, soft towards the corners
-	vec3 around = blurred(uv, 1.6, pixel);
+	vec3 around = blurred(uv, 1.0, 1.3, pixel);
 	color = max(mix(color + (color - around) * 0.35 * (1.0 - far), around, smoothstep(0.35, 1.1, far) * 0.8), vec3(0.0));
 	// Depth in the middle tones: what is darker than its surroundings gets darker still
-	vec3 wide = blurred(uv, 4.6, pixel);
+	vec3 wide = blurred(uv, 5.0, 0.3, pixel);
 	float here = dot(color, vec3(0.2126, 0.7152, 0.0722)), there = dot(wide, vec3(0.2126, 0.7152, 0.0722));
 	color *= clamp(1.0 + 0.55 * (here - there) / (there + 0.12), 0.72, 1.35);
 
 	// Bright light does not stay where it is: a warm halo in the film, a red one further out, a streak across the glass, and the smears of a thumb on it
-	vec3 close = blurred(uv, 3.4, pixel), wider = blurred(uv, 5.6, pixel);
+	vec3 close = blurred(uv, 3.0, 1.05, pixel), wider = blurred(uv, 6.0, 0.3, pixel);
 	vec3 halo = vec3(0.34, 0.17, 0.07) * max(max(close.r, close.g) - 0.5, 0.0) + vec3(0.42, 0.13, 0.045) * max(max(wider.r, wider.g) - 0.4, 0.0) + wider * 0.02;
 	vec3 streak = vec3(0.0);
 	for (int i = 1; i <= 5; i++) {
@@ -89,10 +106,10 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
 	color = mix(color, color * color * (3.0 - 2.0 * color), 0.62) * 1.08;
 	color = mix(color, 0.62 + 0.36 * (1.0 - exp(-(color - 0.62) / 0.36)), step(0.62, color)); // the shoulder
 	color += vec3(0.0025, 0.0065, 0.0125) * (1.0 - light);     // the base of the film is never quite black
-	color *= 1.0 + 0.018 * (hash(vec2(moment, 5.0)) - 0.5);    // the lamp of the projector
+	color *= glimmer;
 	// Now and then a speck of dust or a hair on one picture
-	if (hash(vec2(floor(moment / 2.0), 9.0)) > 0.86) {
-		vec2 speck = page - vec2(hash(vec2(floor(moment / 2.0), 11.0)) * 1.7, hash(vec2(floor(moment / 2.0), 12.0)));
+	if (dusty > 0.0) {
+		vec2 speck = page - fleck;
 		speck.x += 0.012 * sin(speck.y * 90.0);
 		color += 0.10 * smoothstep(0.0011, 0.0004, abs(speck.x)) * smoothstep(0.022, 0.012, abs(speck.y));
 	}
@@ -100,11 +117,12 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far, float moment) {
 }
 
 void fragment() {
-	float moment = floor(mod(TIME, 60.0) * 24.0);
-	vec2 uv = SCREEN_UV + film * (vec2(noise(vec2(TIME * 1.7, 3.0)), noise(vec2(TIME * 1.3, 8.0))) - 0.5) * 0.0012; // the film does not run quite straight
-	float line = floor(uv.y * 70.0);
-	float torn = step(1.0 - 0.09 * smoothstep(0.85, 1.0, amount), hash(vec2(line, moment)));
-	uv.x += torn * (hash(vec2(moment, line)) - 0.5) * 0.06 * amount;
+	vec2 uv = SCREEN_UV + straying;
+	if (amount > 0.85) {
+		float line = floor(uv.y * 70.0);
+		float torn = step(1.0 - 0.09 * smoothstep(0.85, 1.0, amount), hash(vec2(line, moment)));
+		uv.x += torn * (hash(vec2(moment, line)) - 0.5) * 0.06 * amount;
+	}
 
 	vec2 out_there = uv - 0.5;
 	float far = dot(out_there, out_there) * 2.0; // 0 in the middle, 1 in the corners
@@ -124,25 +142,25 @@ void fragment() {
 	}
 
 	if (film > 0.0) {
-		color = mix(color, developed(color, uv, SCREEN_UV, far, moment), film);
+		color = mix(color, developed(color, uv, SCREEN_UV, far), film);
 	}
 	color = mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.45) * vec3(0.68, 0.78, 0.9), chill * 0.8);
 
 	// Grain: soft clumps of silver, strongest in the middle tones, a little of it in colour
 	float light = dot(color, vec3(0.2126, 0.7152, 0.0722)), tones = 0.35 + 2.2 * sqrt(clamp(light, 0.0, 1.0)) * (1.0 - clamp(light, 0.0, 1.0));
-	vec2 speck = FRAGCOORD.xy / 1.7 + vec2(hash(vec2(moment, 1.0)), hash(vec2(moment, 2.0))) * 311.0;
+	vec2 speck = FRAGCOORD.xy / 1.7 + scatter;
 #ifdef LIGHT
-	color += film * tones * (noise(speck) - 0.5) * 0.07;
+	color += film * tones * (grain(speck) - 0.5) * 0.07;
 #else
-	float silver = noise(speck) + 0.6 * noise(speck * 2.1 + 40.0) - 0.8;
-	color += film * tones * (silver * vec3(0.050, 0.046, 0.052) + (vec3(noise(speck * 1.3 + 90.0), noise(speck * 1.3 + 170.0), noise(speck * 1.3 + 250.0)) - 0.5) * 0.014);
+	float silver = grain(speck) + 0.6 * grain(speck * 2.1 + 40.0) - 0.8;
+	color += film * tones * (silver * vec3(0.050, 0.046, 0.052) + (vec3(grain(speck * 1.3 + 90.0), grain(speck * 1.3 + 170.0), grain(speck * 1.3 + 250.0)) - 0.5) * 0.014);
 #endif
-	color += (hash(floor(FRAGCOORD.xy / 2.0) + moment) - 0.5) * 0.09 * amount;
 	// Darker towards the corners, the blue last: they sink into the night instead of into grey
 	color *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), film * smoothstep(0.10, 1.12, far * (0.94 + 0.12 * noise(SCREEN_UV * 3.0))));
-	color *= 1.0 - amount * smoothstep(0.3 - 0.05 * pulse, 0.85, length(out_there));
 	// Ink that runs in from the edges, in veins
-	if (amount > 0.05) {
+	if (amount > 0.0) {
+		color += (hash(floor(FRAGCOORD.xy / 2.0) + moment) - 0.5) * 0.09 * amount;
+		color *= 1.0 - amount * smoothstep(0.3 - 0.05 * pulse, 0.85, length(out_there));
 		vec2 page = vec2(SCREEN_UV.x * SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, SCREEN_UV.y);
 		vec2 bent = page * 4.0 + 1.6 * vec2(noise(page * 3.0 + TIME * 0.11), noise(page * 3.0 + 20.0 - TIME * 0.09));
 		float vein = 1.0 - abs(2.0 * noise(bent * 1.7) - 1.0), blot = noise(bent) * 0.55 + noise(bent * 3.1) * 0.28 + noise(bent * 8.3) * 0.17;
@@ -153,5 +171,5 @@ void fragment() {
 		float wet = ink * (1.0 - ink) * 4.0;
 		color = mix(color, vec3(0.004, 0.005, 0.012), ink * 0.97) + vec3(0.05, 0.06, 0.09) * wet * vein;
 	}
-	COLOR = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / gamma)), 1.0);
+	COLOR = vec4(gamma == 1.0 ? color : pow(max(color, vec3(0.0)), vec3(1.0 / gamma)), 1.0);
 }

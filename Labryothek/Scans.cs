@@ -8,13 +8,7 @@ namespace Labryothek;
 public partial class MazeMesh
 {
     /// <param name="map">color, normal, height, or surface: shade of the hollows in red, roughness in green.</param>
-    private static Texture2D Photo(string asset, string map)
-    {
-        var image = new Image();
-        image.LoadWebpFromBuffer(Sounds.Asset($"Looks/{asset}_{map}.webp"));
-        image.GenerateMipmaps(renormalize: map == "normal");
-        return ImageTexture.CreateFromImage(image);
-    }
+    private static Texture2D Photo(string asset, string map) => Photos.All[$"{asset}_{map}.webp"].Result;
 
     /// <param name="tint">Above 1 makes it lighter.</param>
     /// <param name="scale">Repeats per cell.</param>
@@ -43,14 +37,11 @@ public partial class MazeMesh
     /// <summary>
     /// A scanned piece as one mesh, as high as the one whose place it takes.
     /// </summary>
+    /// <param name="all">What was in its file; not needed any more afterwards.</param>
     /// <param name="wide">As wide instead of as high.</param>
     /// <param name="onto">What it is added to; it then stands where <paramref name="like"/> is.</param>
-    private static ArrayMesh Scanned(string asset, Aabb like, bool wide = false, ArrayMesh? onto = null)
+    private static ArrayMesh Scanned(Node3D all, Aabb like, bool wide = false, ArrayMesh? onto = null)
     {
-        var (file, state) = (new GltfDocument(), new GltfState());
-        if (file.AppendFromBuffer(Sounds.Asset($"Looks/{asset}.glb"), "", state) != Error.Ok)
-            throw new InvalidDataException($"{asset} is damaged");
-        var all = file.GenerateScene(state);
         var parts = all.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         Transform3D Place(Node3D part) => part.GetParent() is Node3D above && above != all ? Place(above) * part.Transform : part.Transform;
         var size = parts.Select(p => Place(p) * p.Mesh.GetAabb()).Aggregate((a, b) => a.Merge(b));
@@ -75,7 +66,7 @@ public partial class MazeMesh
     /// <summary>
     /// The head on the pedestal; the pedestal stays.
     /// </summary>
-    private static ArrayMesh Bust(Mesh old, Material marble)
+    private static ArrayMesh Bust(Mesh old, Material marble, Node3D scan)
     {
         var mesh = new ArrayMesh();
         Aabb head = default;
@@ -91,6 +82,25 @@ public partial class MazeMesh
                 tool.Commit(mesh);
             }
         }
-        return Scanned("marble_bust_01", head, onto: mesh);
+        return Scanned(scan, head, onto: mesh);
+    }
+}
+
+/// <summary>
+/// The photos of the surfaces, all at once and each read on another core. Godot has imported them: packed as the graphics card reads them, a quarter of the memory.
+/// </summary>
+public static class Photos
+{
+    public static readonly Dictionary<string, Task<Texture2D>> All = ResourceLoader.ListDirectory("res://Looks").Where(file => file.EndsWith(".webp")).ToDictionary(file => file, file => Main.Elsewhere(() => Load(file)));
+
+    private static Texture2D Load(string file)
+    {
+        if (GD.Load<Texture2D>("res://Looks/" + file) is { } packed)
+            return packed;
+        // Right after a clone nothing is imported yet: it looks the same
+        using var image = new Image();
+        image.LoadWebpFromBuffer(Sounds.Asset("Looks/" + file));
+        image.GenerateMipmaps(renormalize: file.Contains("_normal"));
+        return ImageTexture.CreateFromImage(image);
     }
 }

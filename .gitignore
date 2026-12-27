@@ -231,3 +231,6 @@ BenchmarkDotNet.Artifacts/
 AppCoverageReport*
 # Rider Settings
 **/.idea/
+
+# Written by tools/shaders.sh
+Labryothek/addons/shaders/ready/

@@ -16,6 +16,204 @@ public partial class Main
         Expect(done(), what);
     }
 
+    /// <summary>
+    /// The menu under fingers: all of it is large enough and on the screen, a finger pushes a page that is higher, and nothing is there that only a PC can do.
+    /// Needs "--finger=58 --wide=1600 --tall=1000" (a tablet) or "--finger=90 --wide=2000" (a phone).
+    /// </summary>
+    private async Task CheckPhone()
+    {
+        float finger = float.Parse(Argument("finger")!);
+        async Task Look(string name)
+        {
+            await Wait(0.6f);
+            await Shot($"phone_{name}");
+            var buttons = menu.FindChildren("*", "Button", true, false).Cast<Button>().Where(b => b.IsVisibleInTree()).ToList();
+            Expect(buttons.All(b => b.Size.Y >= finger - 1), $"{name}: too low: {string.Join(", ", buttons.Where(b => b.Size.Y < finger - 1).Select(b => $"{b.Text} {b.Size.Y:0}"))}");
+            Expect(buttons.All(b => b.GetGlobalRect().End.X <= menu.Size.X), $"{name}: too wide");
+            Expect(!buttons.Any(b => b.Text is "Level Builder" or "Open folder" or "Borderless"), $"{name}: only for a PC");
+        }
+        ShowMainMenu();
+        for (int i = 0; i < Menu.WelcomePages; i++)
+        {
+            menu.ShowWelcome(i);
+            await Look($"welcome{i}");
+        }
+        foreach (var page in new[] { Menu.Page.Main, Menu.Page.Story, Menu.Page.Deeds, Menu.Page.Together, Menu.Page.Pause })
+        {
+            menu.Open(page);
+            await Look($"{page}".ToLowerInvariant());
+        }
+        menu.OpenChapter(0);
+        await Look("chapter");
+        for (int own = 0; own < 5; own++)
+        {
+            options["own"] = own;
+            menu.Open(Menu.Page.NewGame);
+            await Look($"new{own}");
+        }
+        Directory.CreateDirectory(Editor.Folder);
+        for (int i = 1; i < 10; i++)
+            File.Copy(TestMap($"Medium/Medium{i}.json"), Path.Combine(Editor.Folder, $"Medium{i}.json"), true);
+        options["own"] = 1;
+        menu.Open(Menu.Page.NewGame);
+        await Look("own");
+        options.Reset("own");
+        for (int i = 0; i < 6; i++)
+        {
+            menu.ShowTab(i);
+            await Look($"settings{i}");
+        }
+
+        Input.EmulateTouchFromMouse = true; // or the engine takes this for a PC without a touch screen
+        var window = GetViewport().GetFinalTransform();
+        async Task Push(Control from, Vector2 by)
+        {
+            var at = from.GetGlobalRect().GetCenter();
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = window * at, Pressed = true });
+            for (int i = 1; i <= 6; i++)
+            {
+                await Wait(0.04f);
+                Input.ParseInputEvent(new InputEventScreenDrag { Position = window * (at + by * i / 6), Relative = window.BasisXform(by / 6) });
+            }
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = window * (at + by), Pressed = false });
+            await Wait(0.5f);
+        }
+        ScrollContainer List() => menu.FindChildren("*", "ScrollContainer", true, false).Cast<ScrollContainer>().Last();
+        menu.ShowTab(0);
+        await Wait(0.3f);
+        await Push(Slider("view"), new Vector2(130, 8));
+        float wider = options["view"];
+        Expect(wider > 78, $"a finger moves a slider: {wider}");
+        await Push(Slider("view"), new Vector2(5, -150));
+        Expect(List().ScrollVertical > 60 && options["view"] == wider, $"and pushes the page from there: {List().ScrollVertical}, {options["view"]}");
+        List().ScrollVertical = 0;
+        await Wait(0.2f);
+        var off = menu.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == "Off");
+        await Push(off, new Vector2(5, -150));
+        Expect(List().ScrollVertical > 60 && !off.ButtonPressed, $"and from a button: {List().ScrollVertical}");
+
+        menu.Waiting("");
+        await Wait(0.3f);
+        var field = (LineEdit)menu.FindChild("address", true, false);
+        field.GrabFocus();
+        menu.Cover(menu.Size.Y * 0.55f);
+        await Wait(0.3f);
+        await Shot("phone_keyboard");
+        Expect(field.GetGlobalRect().End.Y <= menu.Size.Y * 0.45f, $"what is typed stays above the keyboard: {field.GetGlobalRect().End.Y:0} of {menu.Size.Y:0}");
+        menu.Cover(0);
+        menu.OpenVictory(null, 83.2, 90, 1);
+        await Wait(1.5f);
+        await Look("victory");
+    }
+
+    /// <summary>
+    /// Plays with fingers: walks and looks round at once, presses the buttons, and nothing is held any more when a menu opens.
+    /// </summary>
+    private async Task CheckTouch()
+    {
+        var window = GetViewport().GetFinalTransform(); // there the fingers are, in its pixels
+        async Task Finger(int index, Vector2 at, bool down)
+        {
+            Input.ParseInputEvent(new InputEventScreenTouch { Index = index, Position = window * at, Pressed = down });
+            await Wait(0.1f);
+        }
+        async Task Slide(int index, Vector2 to, Vector2 by)
+        {
+            Input.ParseInputEvent(new InputEventScreenDrag { Index = index, Position = window * to, Relative = window.BasisXform(by) });
+            await Wait(0.1f);
+        }
+        async Task Tap(Vector2 at)
+        {
+            await Finger(3, at, true);
+            await Finger(3, at, false);
+        }
+        game.Ghost = null;
+        (options["sprinttoggle"], options["sneaktoggle"]) = (0, 0);
+        Vector2 free = GetViewport().GetVisibleRect().Size / 2, thumb = touch.Middle("walk");
+        await Tap(free);
+        Expect(Controls.Touching && touch.IsVisibleInTree() && prompt.Shown == "" == !prompt.Visible, "a finger brings the buttons");
+        await Shot("touch");
+
+        PutPlayerAtStart();
+        game.MovePlayerTo((int)x, (int)z);
+        var (from, turned) = (new Vector2(x, z), yaw);
+        await Finger(0, thumb, true);
+        await Slide(0, thumb + new Vector2(0, -110), new Vector2(0, -110));
+        await Wait(0.2f);
+        Expect(from.DistanceTo(new Vector2(x, z)) > 0.2f && yaw == turned, $"walks and does not turn ({from.DistanceTo(new Vector2(x, z)):0.00}, {yaw - turned:0.00})");
+        await Finger(1, free, true);
+        await Slide(1, free + new Vector2(100, 0), new Vector2(100, 0));
+        Expect(Mathf.IsEqualApprox(yaw - turned, 100 * Touch.Turning, 0.01f) && walkWay.Y > 0.9f, $"looks round while it walks ({yaw - turned:0.00}, {walkWay.Y:0.00})");
+        await Finger(1, free, false);
+        yaw = turned;
+        PutPlayerAtStart();
+        await Finger(1, touch.Middle("sprint"), true);
+        Expect(sprinting, "sprints while the button is held");
+        await Shot("touch_sprint");
+        await Finger(1, touch.Middle("sprint"), false);
+        Expect(!sprinting, "and no longer");
+        (options["sprinttoggle"], options["sneaktoggle"]) = (1, 1);
+        PutPlayerAtStart();
+        await Slide(0, thumb + new Vector2(0, -100), new Vector2(0, 10)); // new options let go of everything
+        await Tap(touch.Middle("sprint"));
+        Expect(sprinting, "sprint stays on");
+        await Tap(touch.Middle("sneak"));
+        Expect(sneaking && !sprinting, "sneak stays on");
+        await Tap(touch.Middle("sneak"));
+        Expect(!sneaking, "and goes off");
+        options.Reset("sprinttoggle", "sneaktoggle");
+        await Tap(touch.Middle("hint"));
+        Expect(hintWay != null, "shows the way");
+
+        await Tap(touch.Middle("pause"));
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause && !touch.IsVisibleInTree() && !Input.IsActionPressed("forward"), "pause lets go of the joystick");
+        await Press(Key.Back);
+        Expect(!menu.Visible, "back goes on");
+        await Press(Key.Back);
+        Expect(menu.Visible, "back pauses");
+        Play();
+        Notification((int)NotificationApplicationPaused);
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause, "in the background it pauses, too");
+        Play();
+        await Finger(0, thumb, false);
+        await Finger(0, thumb, true);
+        Expect(!Input.IsActionPressed("forward"), "a finger that only lies there does nothing");
+        await Finger(0, thumb, false);
+        await Finger(0, touch.Middle("lean_right"), true);
+        Expect(Input.GetAxis("lean_left", "lean_right") > 0.9f, "leans");
+        await Finger(0, touch.Middle("lean_right"), false);
+
+        KeepFree(100); // as on a phone with its camera in the screen
+        ApplyOptions();
+        await Wait(0.1f);
+        Expect(touch.GetChildren().OfType<Panel>().Concat(new Control[] { frameRate, keyIcons, minimap, clock }).Select(c => c.GetGlobalRect()).All(r => r.Position.X >= 100 && r.End.X <= 2 * free.X - 100), "nothing below the camera");
+        PutPlayerAtStart();
+        from = new Vector2(x, z);
+        await Finger(0, touch.Middle("walk"), true);
+        await Slide(0, touch.Middle("walk") + new Vector2(0, -110), new Vector2(0, -110));
+        await Wait(0.2f);
+        Expect(from.DistanceTo(new Vector2(x, z)) > 0.2f, "the joystick has moved with them");
+        await Finger(0, touch.Middle("walk"), false);
+
+        var wardrobe = maze.Wardrobes.Values.First();
+        StandBefore(wardrobe.Front, wardrobe.Inside);
+        game.MovePlayerTo((int)x, (int)z);
+        await Wait(0.3f);
+        Expect(prompt.Shown.StartsWith("Touch hide "), $"says which button: {prompt.Shown}");
+        lessonCaps.Show((new[] { "Touch look" }, "Look around"), (new[] { "Touch walk" }, "Walk"), (new[] { "Touch lean_left", "Touch lean_right" }, "Look round corners"));
+        await Shot("touch_prompt");
+        lessonCaps.Show();
+        await Tap(prompt.GetGlobalRect().GetCenter());
+        Expect(hideTime >= 0, "a finger on the text does it, too");
+        await UntilDone(() => hideTime < 0, 6, "in the wardrobe");
+        await Tap(touch.Middle("hide"));
+        Expect(hideTime >= 0, "and out again");
+
+        Input.ParseInputEvent(new InputEventMouseMotion { Relative = new Vector2(3, 0) });
+        await Wait(0.1f);
+        Expect(!touch.Visible && !prompt.Shown.StartsWith("Touch"), "the mouse takes the buttons away");
+    }
+
     private void StandBefore(Vector3 front, Vector3 at) => (x, z, yaw) = (front.X, front.Z, Mathf.Atan2(at.X - front.X, front.Z - at.Z));
 
     /// <summary>
@@ -267,6 +465,7 @@ public partial class Main
         options.Preset = 3;
         int all = hero.Triangles;
         options.Preset = 0;
+        await UntilDone(Figure.Settle, 5, "simple figures");
         Expect(hero.Triangles < all / 2 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear, $"low: a simple figure ({hero.Triangles} of {all} triangles), simple upscaling");
         options.Preset = 1;
         Expect(hero.Triangles == all, "medium: all of it");

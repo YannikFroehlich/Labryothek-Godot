@@ -19,6 +19,10 @@ float fire_heat(vec3 q, float t, float own) {
 	if (y <= 0.0 || y >= 1.0) {
 		return 0.0;
 	}
+	float room = 0.1 + 0.62 * y; // it is never wider than that
+	if (dot(q.xz, q.xz) > room * room) {
+		return 0.0;
+	}
 	// Noise is dear and never above 1: as soon as even that could not bring any heat here, there is none
 	float wide = 0.31 * pow(y + 0.015, 0.36) * pow(1.0 - y, 0.85) + 0.004, torn = 2.5 * smoothstep(0.02, 0.75, y), sways = 0.62 * y * sqrt(y);
 	float most = (1.001 + 0.38 * torn) * wide; // how far from the middle there can be any
@@ -45,7 +49,6 @@ float fire_heat(vec3 q, float t, float own) {
 // trail: where the fire of each fifth of its height is blown to
 // sight: how far one sees
 vec4 fire_seen(vec3 from, vec3 way, float sight, float t, float own, vec3 trail[5]) {
-	const int steps = 20;
 	// Only where it can be: a slanting column round the trail
 	float reach = 0.0; // turning whirls it round, so the middle can be further off than the tip
 	for (int i = 0; i < 5; i++) {
@@ -58,7 +61,7 @@ vec4 fire_seen(vec3 from, vec3 way, float sight, float t, float own, vec3 trail[
 		return vec4(0.0);
 	}
 	root = sqrt(root);
-	float near = max(0.0, (-b - root) / a), far = (-b + root) / a;
+	float near = max(0.0, (-b - root) / a), far = (-b + root) / a, start = near;
 	float up = abs(way.y) < 1e-4 ? 1e-4 : way.y;
 	vec2 storeys = vec2(-from.y, 1.0 - from.y) / up;
 	near = max(near, min(storeys.x, storeys.y));
@@ -66,11 +69,12 @@ vec4 fire_seen(vec3 from, vec3 way, float sight, float t, float own, vec3 trail[
 	if (far <= near) {
 		return vec4(0.0);
 	}
-	float stride = (far - near) / float(steps);
+	// No more steps than the way through it needs, and always at the same depths of the column: otherwise its thin tip shows stripes
+	float stride = max(0.042, (far - near) / 19.0);
 	vec3 light = vec3(0.0);
 	float smoke = 0.0;
-	for (int i = 0; i < steps; i++) {
-		vec3 q = from + way * (near + (float(i) + 0.5) * stride);
+	for (int i = int((near - start) / stride); start + float(i) * stride < far; i++) {
+		vec3 q = from + way * (start + (float(i) + 0.5) * stride);
 		float high = clamp(q.y, 0.0, 0.9999) * 4.0;
 		int k = int(high);
 		q.xz -= mix(trail[k], trail[min(k + 1, 4)], fract(high)).xz;

@@ -410,6 +410,8 @@ public partial class Main
             var takesOf = Enumerable.Range(0, sound.StreamsCount).Select(sound.GetStream).ToHashSet();
             Expect(takesOf.Count == Math.Max(1, takes) && !takesOf.Contains(null!) && sound.RandomPitch > 1 && sound.RandomVolumeOffsetDb > 0, $"{name} changes with {takes} recordings");
         }
+        foreach (string name in new[] { "room", "heartbeat", "goal_hum", "ghost_whisper", "ghost_breath" })
+            Expect(Sounds.Loop(name) is var sound && sound.LoopEnd < sound.Data.Length / (sound.Stereo ? 4 : 2), $"{name} repeats within its recording");
         await Wait(0);
     }
 
@@ -1034,7 +1036,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["pages"] = CheckPages, ["story"] = CheckStory, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1325,7 +1327,7 @@ public partial class Main
                     Expect(at.End.X <= most + 1, $"{code} {page}: too wide by {at.End.X - most:0}: {text}");
                     if (part is Label { ClipText: true } cut)
                         Expect(font.GetStringSize(Tr(text), fontSize: cut.GetThemeFontSize("font_size")).X <= at.Size.X + 1, $"{code} {page}: cut off: {text}");
-                    if (GetScroll(part) == null)
+                    if (GetScroll(part) is not { } list || list.GetParent() == menu) // that one moves whole pages, on a PC it should not have to
                         Expect(at.End.Y <= 901 && at.Position.Y >= -1, $"{code} {page}: too high: {text}");
                 }
                 await Shot($"lang_{code}_{page}");
@@ -1356,6 +1358,10 @@ public partial class Main
                 await Look($"tab{tab}", menu, 1080);
             }
             options["fsr"] = 0;
+            Controls.Track(new InputEventScreenTouch()); // another page of controls
+            menu.ShowTab(1);
+            await Look("touch", menu, 1080);
+            Controls.Track(new InputEventKey());
             menu.ShowTab(0);
             menu.Open(Menu.Page.Pause);
             await Look("pause", menu, 720);
@@ -2326,7 +2332,8 @@ public partial class Main
         foreach (var (name, text) in new[] { ("null", "[null]"), ("nothing", "[]"), ("unfinished", File.ReadAllText(own).Replace("\"Type\": 3", "\"Type\": 1")) })
             File.WriteAllText(Path.Combine(Editor.Folder, name + ".json"), text);
         foreach (string map in new[] { "Easy/Easy1", "Medium/Medium1", "Hard/Hard1", "Hard/Hard5" })
-            File.Copy(TestMap(map + ".json"), Path.Combine(Editor.Folder, Path.GetFileName(map) + ".json"));
+            Expect(Editor.Take(TestMap(map + ".json")) == Path.Combine(Editor.Folder, Path.GetFileName(map) + ".json"), $"takes over {map}");
+        Expect(Editor.Take(ProjectSettings.GlobalizePath("res://languages.json")) == null && Directory.GetFiles(Editor.Folder).All(f => f.EndsWith(".json") && !f.EndsWith("languages.json")), "but nothing that is no maze");
         menu.Notification((int)NotificationApplicationFocusIn);
         await Wait(0.1f);
         Expect(Of("null").Disabled && Of("nothing").Disabled && !Of("Hard5").Disabled, "new files appear by themselves");

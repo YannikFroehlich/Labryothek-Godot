@@ -51,6 +51,11 @@ public partial class KeyCaps : PanelContainer
                     caps.AddChild(new MouseIcon(key[6..], size));
                     continue;
                 }
+                if (key.StartsWith("Touch "))
+                {
+                    caps.AddChild(Touch.Icon(key[6..], size * 1.9f));
+                    continue;
+                }
                 var cap = new Label { Text = key, CustomMinimumSize = new Vector2(size * 1.5f, 0), HorizontalAlignment = HorizontalAlignment.Center };
                 var look = Box(new Color("efe0bd"), new Color("8d744a"), 0, 6, size * 0.4f, size * 0.08f);
                 look.BorderWidthBottom = Math.Max(2, size / 8); // seen a little from above, like a real key

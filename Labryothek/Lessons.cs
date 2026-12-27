@@ -73,11 +73,11 @@ public partial class Main
 
     private (string[] keys, string text) Task()
     {
-        string Of(string action) => Controls.Name(options, action, Controls.UsingPad);
+        string Of(string action) => Controls.Name(options, action);
         var none = Array.Empty<string>();
         return lesson switch
         {
-            Lesson.Look => (new[] { !Controls.UsingPad ? "Mouse look" : options["swapsticks"] > 0 ? "Left stick" : "Right stick" }, "Look around"),
+            Lesson.Look => (new[] { Controls.Touching ? "Touch look" : !Controls.UsingPad ? "Mouse look" : options["swapsticks"] > 0 ? "Left stick" : "Right stick" }, "Look around"),
             Lesson.Walk => Controls.Help(options)[0],
             Lesson.Sprint => (new[] { Of("sprint") }, "Sprint"),
             Lesson.Light => (none, "Your torch is dying. Find the lighter"),
