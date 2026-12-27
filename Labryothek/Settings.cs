@@ -8,7 +8,7 @@ namespace Labryothek;
 public partial class Menu
 {
     public static readonly string[] Presets = { "Low", "Medium", "High", "Ultra" };
-    private static readonly string[] Tabs = { "Game", "Controls", "Controller", "Video", "Graphics", "Audio" };
+    private static string[] Tabs => new[] { "Game", Controls.Touching || OS.HasFeature("mobile") ? "Touch" : "Controls", "Controller", "Video", "Graphics", "Audio" };
 
     private int tab;
     private (string action, bool pad)? waiting; // for the key that action shall get
@@ -104,6 +104,25 @@ public partial class Menu
                 Bindings(false);
                 Text("Esc always opens the menu", 24, Frame);
                 Defaults("mouse", "invertmouse", "sneaktoggle", "sprinttoggle");
+                break;
+            case "Touch":
+                Slider("Look speed", "mouse", Factor);
+                Choice("Invert up/down", "invertmouse", OffOn);
+                Choice("Sneak", "sneaktoggle", new[] { "Hold", "Toggle" });
+                Choice("Sprint", "sprinttoggle", new[] { "Hold", "Toggle" });
+                var examples = new[] { "hide", "sprint", "sneak" }.Select(action => Touch.Icon(action, 120)).ToArray(); // as large as they will be
+                void Resize()
+                {
+                    foreach (var example in examples)
+                        (example.CustomMinimumSize, example.Modulate) = (Vector2.One * 120 * options["touchsize"], Colors.White with { A = options["touchalpha"] });
+                }
+                Slider("Button size", "touchsize", Percent, Resize);
+                Slider("Opacity", "touchalpha", Percent, Resize);
+                var shown = Row("");
+                foreach (var example in examples)
+                    shown.AddChild(example);
+                Resize();
+                Defaults("mouse", "invertmouse", "sneaktoggle", "sprinttoggle", "touchsize", "touchalpha");
                 break;
             case "Controller":
                 var pads = Input.GetConnectedJoypads();

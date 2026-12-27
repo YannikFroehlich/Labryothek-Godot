@@ -47,6 +47,7 @@ public partial class Main : Node3D
         LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 9, OmniAttenuation = 0.8f, ShadowEnabled = true, LightSize = 0.04f,
         LightCullMask = ~PlayerFigure.Layer
     };
+    private readonly System.Threading.Tasks.Task furnishing = Elsewhere(() => MazeMesh.Loaded).Unwrap(); // on another core, while everything else starts
     private readonly PlayerFigure hero = new();
     private readonly OmniLight3D heroLight = new() { LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 5, OmniAttenuation = 0.4f, LightCullMask = PlayerFigure.Layer }; // the lantern again, for what is right beside it
     private float heroYaw;    // the body follows the view
@@ -87,6 +88,7 @@ public partial class Main : Node3D
     private float calmFor;         // seconds until it does that again
     private const float SpottedSeconds = 0.9f, CalmSeconds = 8;
     private float shake;           // of the camera; fades
+    private bool deepened;         // the joints between the stones
     private readonly ShaderMaterial lens = new() { Shader = GD.Load<Shader>("res://lens.gdshader") };
     private Vector2 lastLook, sweep; // yaw and pitch of the last frame; how fast the view turns, in radians per second
     private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
@@ -98,6 +100,7 @@ public partial class Main : Node3D
     private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
     private readonly KeyCaps help = new(20), prompt = new(26); // all keys (an option); what the key for doors and wardrobes does here
+    private readonly Touch touch = new();
     private float hideTime = -1, dip, dim; // climbing in or out of a wardrobe; the head ducks; the lantern is turned down inside
     private bool climbingIn;
     private float pace = 1;    // how hard the steps shake the torch: 1 = walking
@@ -212,8 +215,15 @@ public partial class Main : Node3D
         lensLayer.AddChild(lensScreen);
         AddChild(hud);
         black.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        foreach (var control in new Control[] { black, frameRate, keyIcons, minimap, clock, notice })
+        foreach (var control in new Control[] { black, touch, frameRate, keyIcons, minimap, clock, notice })
             hud.AddChild(control);
+        touch.Prompt = prompt;
+        touch.Turned += way =>
+        {
+            if (!Busy && wonTime < 0)
+                Look(way * Touch.Turning * options["mouse"], options["invertmouse"] > 0);
+        };
+        GetTree().QuitOnGoBack = false; // of Android: goes back in the menu instead
         hud.AddChild(caughtScreen);
         foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter), (lessonCaps, 130, Control.SizeFlags.ShrinkCenter) })
         {
@@ -247,6 +257,8 @@ public partial class Main : Node3D
             options["own"] = 2;
         ApplyOptions();
         ApplyWindow();
+        if (options.Ghosts != Haunting.Asleep)
+            Figure.Prepare("geist");
         options.Changed += changed =>
         {
             ApplyOptions();
@@ -304,7 +316,11 @@ public partial class Main : Node3D
         menu.Build += () => menu.Visible = !(checkFolder != null && Argument("plan") == null ? editor.Visible = true : planEditor.Visible = true);
         menu.Quit += () => GetTree().Quit();
         foreach (var control in hud.GetChildren().OfType<Control>())
+        {
             control.Theme = menu.Theme;
+            if (control != touch)
+                control.MouseBehaviorRecursive = Control.MouseBehaviorRecursiveEnum.Disabled; // no finger gets caught on what is only written there
+        }
         var menuLayer = new CanvasLayer();
         AddChild(menuLayer);
         menuLayer.AddChild(menu);
@@ -330,7 +346,7 @@ public partial class Main : Node3D
         loadingLayer.AddChild(loading);
         loading.Theme = menu.Theme;
         if (checkFolder == null || Argument("only") == "intro")
-            loadingLayer.AddChild(intro = new Intro(() => Loading, menu.Theme));
+            loadingLayer.AddChild(intro = new Intro(() => Loading && tour == null, menu.Theme));
         editor.VisibilityChanged += () =>
         {
             if (editor.Visible)
@@ -492,7 +508,8 @@ public partial class Main : Node3D
         environment.GlowEnabled = options["glow"] > 0;
         environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
         environment.SsrEnabled = options["reflect"] > 0;
-        MazeMesh.Deepen(options["relief"] > 0);
+        if (options["relief"] > 0 || deepened) // or it would wait for the surfaces
+            MazeMesh.Deepen(deepened = options["relief"] > 0);
         int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
@@ -519,6 +536,7 @@ public partial class Main : Node3D
         minimap.Visible = options["minimap"] > 0;
         clock.Visible = options["clock"] > 0;
         frameRate.Visible = options["fps"] > 0;
+        touch.Arrange(options["touchsize"], options["touchalpha"]);
         foreach (var lighter in lighters)
             lighter.Visible = BurnsDown;
         statusIn = 0;
@@ -526,6 +544,8 @@ public partial class Main : Node3D
 
     private void ApplyWindow()
     {
+        if (OS.HasFeature("mobile"))
+            return; // always the whole screen
         if (Argument("hidden") != null) // a check beside other work: off the screen, as fast as it can
         {
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
@@ -596,7 +616,7 @@ public partial class Main : Node3D
         mapFile = test != null || draft != null || learn ? null : map ?? (options["own"] == 1 && menu.Fixed == null ? menu.OwnFile : null);
         var sketch = draft ?? (mapFile != null ? PlanEditor.Read(mapFile) : null);
         var sketching = System.Threading.Tasks.Task.Run(() => sketch?.Build(out _));
-        while (!sketching.Wait(2))
+        while (!Done(sketching))
             yield return 0;
         var drawn = sketching.Result;
         drawnRealm = sketch?.Realm ?? Realm.Library;
@@ -620,7 +640,7 @@ public partial class Main : Node3D
                 plan?.Dress(its);
             return (plan, cells: plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random));
         });
-        while (!thinking.Wait(2))
+        while (!Done(thinking) || !Done(furnishing))
             yield return 0;
         plan = thinking.Result.plan;
         planWay.Clear();
@@ -704,6 +724,8 @@ public partial class Main : Node3D
         yield return 0;
         StartLessons();
         SayWhatToDo();
+        while (!Figure.Settle())
+            yield return 0;
     }
 
     private void SayWhatToDo()
@@ -755,9 +777,16 @@ public partial class Main : Node3D
         discord?.Dispose();
         if (!counted && game != null)
             CountRun(won: false);
+        while (elsewhere > 0) // they would go on with an engine that is gone
+        {
+            OS.DelayMsec(2);
+            RenderingServer.ForceSync();
+        }
+        // Godot hangs if it ends while work of its own still stands in line, such as the pipelines of new things: this one is the last in that line
+        WorkerThreadPool.WaitForTaskCompletion(WorkerThreadPool.AddTask(Callable.From(() => { })));
         // Lights and meshes outside of the tree: one left over, and Godot crashes now and then while it takes the renderer down
         making?.Dispose();
-        foreach (var one in new Node?[] { ghostFigure, secondGhostFigure, level, partner.Light, partner.Figure })
+        foreach (var one in new Node?[] { ghostFigure, secondGhostFigure, level, partner.Light, partner.Figure }.Concat(Figure.Unused))
             if (IsInstanceValid(one) && one!.GetParent() == null)
                 one.Free();
     }
@@ -773,7 +802,7 @@ public partial class Main : Node3D
         }
         if (!Controls.Fresh)
             return;
-        bool escape = input is InputEventKey { PhysicalKeycode: Key.Escape }; // always works, whatever the other keys are
+        bool escape = input is InputEventKey { PhysicalKeycode: Key.Escape or Key.Back }; // always works, whatever the other keys are
         if (input.IsActionPressed("fullscreen"))
         {
             options["fullscreen"] = options["fullscreen"] > 0 ? 0 : 1;
@@ -845,6 +874,7 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         PlayMusic((float)Math.Min(delta, 0.1));
+        Figure.Settle();
         KeepSpeed((float)delta);
         if (Loading && KeepLoading(delta))
             return;
@@ -982,9 +1012,11 @@ public partial class Main : Node3D
             statusIn = 0.25f;
             clock.Text = (floors ? Tr($"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}") + "\n" : "") + Menu.Time(played)[..^3]; // whole seconds
             frameRate.Show(Engine.GetFramesPerSecond());
-            help.Show(options["help"] > 0 ? Controls.Help(options) : Array.Empty<(string[], string)>());
+            help.Show(options["help"] > 0 && !Controls.Touching ? Controls.Help(options) : Array.Empty<(string[], string)>());
         }
         ShowPrompt();
+        touch.Visible = Controls.Touching;
+        touch.Glow(("hide", prompt.Visible && prompt.Shown.StartsWith("Touch")), ("sneak", sneaking), ("sprint", sprinting), ("hint", hintWay != null));
         if (learning && playing)
             Teach(dt);
         caughtScreen.Animate(dt);
@@ -1298,7 +1330,7 @@ public partial class Main : Node3D
     /// </summary>
     private void ShowPrompt()
     {
-        var keys = new[] { Controls.Name(options, "hide", Controls.UsingPad) };
+        var keys = new[] { Controls.Name(options, "hide") };
         if (caughtTime >= 0 || wonTime >= 0 || Busy || relight >= 0 || learning && lesson == Lesson.Wait)
             prompt.Show();
         else if (game.PlayerHidden)

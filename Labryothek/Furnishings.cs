@@ -65,18 +65,24 @@ public partial class MazeMesh
     /// </summary>
     public static MeshInstance3D Model(string name) => new() { Mesh = Pieces()[name].Mesh };
 
-    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>? pieces;
+    private static readonly Task<Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>> pieces = Main.Elsewhere(LoadPieces);
+
+    /// <summary>
+    /// The surfaces and the furniture, the same for all mazes. Whoever asks for this first loads the surfaces.
+    /// </summary>
+    public static Task Loaded => pieces;
 
     /// <summary>
     /// Every piece by its name, with the places where it burns.
     /// </summary>
-    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> Pieces()
+    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> Pieces() => Main.Await(pieces);
+
+    private static Dictionary<string, (Mesh Mesh, List<Vector3> Flames)> LoadPieces()
     {
-        if (pieces != null)
-            return pieces;
-        pieces = new();
+        var pieces = new Dictionary<string, (Mesh Mesh, List<Vector3> Flames)>();
         var surfaces = Surfaces();
-        var (file, state) = (new GltfDocument(), new GltfState());
+        using var file = new GltfDocument();
+        using var state = new GltfState();
         if (file.AppendFromBuffer(Sounds.Asset("Figures/einrichtung.glb"), "", state) != Error.Ok)
             throw new InvalidDataException("The furniture is damaged");
         var all = file.GenerateScene(state);

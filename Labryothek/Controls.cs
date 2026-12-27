@@ -29,6 +29,11 @@ public static class Controls
     public static bool UsingPad { get; private set; }
 
     /// <summary>
+    /// The player touched the glass last: the buttons lie there. On a phone or tablet from the start.
+    /// </summary>
+    public static bool Touching { get; private set; } = OS.HasFeature("mobile");
+
+    /// <summary>
     /// Whether the event being handled is a new press. A trigger sends many events on its way down, only one is the press.
     /// </summary>
     public static bool Fresh { get; private set; }
@@ -82,14 +87,17 @@ public static class Controls
         {
             bool pushed = Mathf.Abs(motion.AxisValue) >= 0.5f;
             Fresh = pushed ? down.Add(motion.Axis) : down.Remove(motion.Axis) && false;
-            UsingPad |= pushed;
+            if (pushed)
+                (UsingPad, Touching) = (true, false);
             return;
         }
         Fresh = input.IsPressed() && !input.IsEcho();
         if (input is InputEventJoypadButton)
-            UsingPad = true;
-        else if (input is InputEventKey or InputEventMouseButton or InputEventMouseMotion { Relative: not { X: 0, Y: 0 } })
-            UsingPad = false;
+            (UsingPad, Touching) = (true, false);
+        else if (input is InputEventScreenTouch)
+            (UsingPad, Touching) = (false, true);
+        else if (input.Device != InputEvent.DeviceIdEmulation && input is InputEventKey { PhysicalKeycode: not Key.Back } or InputEventMouseButton or InputEventMouseMotion { Relative: not { X: 0, Y: 0 } }) // Godot makes a mouse of the first finger
+            (UsingPad, Touching) = (false, false);
     }
 
     private static string Section(bool pad) => pad ? "pad" : "keys";
@@ -152,7 +160,7 @@ public static class Controls
     /// </summary>
     public static string Name(Options options, string action, bool pad) => Parse(Bound(options, action, pad)) switch
     {
-        InputEventKey key => OS.GetKeycodeString(DisplayServer.KeyboardGetKeycodeFromPhysical(key.PhysicalKeycode)) is { Length: > 0 } name ? name : $"{key.PhysicalKeycode}",
+        InputEventKey key => OS.GetKeycodeString(OS.HasFeature("mobile") ? key.PhysicalKeycode : DisplayServer.KeyboardGetKeycodeFromPhysical(key.PhysicalKeycode)) is { Length: > 0 } name ? name : $"{key.PhysicalKeycode}",
         InputEventMouseButton mouse => mouse.ButtonIndex switch { MouseButton.Xbutton1 => "Mouse 4", MouseButton.Xbutton2 => "Mouse 5", var button => $"{button} mouse" },
         InputEventJoypadButton button => button.ButtonIndex switch
         {
@@ -165,12 +173,17 @@ public static class Controls
     };
 
     /// <summary>
+    /// The same for the device in use; on the glass the button that lies there (see <see cref="KeyCaps"/>).
+    /// </summary>
+    public static string Name(Options options, string action) => Touching ? $"Touch {action}" : Name(options, action, UsingPad);
+
+    /// <summary>
     /// The help on the screen, for the device in use.
     /// </summary>
     public static (string[] keys, string text)[] Help(Options options)
     {
-        string Of(string action) => Name(options, action, UsingPad);
-        var walk = UsingPad ? new[] { options["swapsticks"] > 0 ? "Right stick" : "Left stick" } : new[] { "forward", "left", "back", "right" }.Select(Of).ToArray();
+        string Of(string action) => Name(options, action);
+        var walk = Touching ? new[] { "Touch walk" } : UsingPad ? new[] { options["swapsticks"] > 0 ? "Right stick" : "Left stick" } : new[] { "forward", "left", "back", "right" }.Select(Of).ToArray();
         return new[] { (walk, "Walk"), (new[] { Of("sprint") }, "Sprint"), (new[] { Of("sneak") }, "Sneak"), (new[] { Of("lean_left"), Of("lean_right") }, "Lean"),
             (new[] { Of("hide") }, "Use doors and wardrobes"), (new[] { Of("hint") }, "Show the way"), (new[] { UsingPad ? Of("pause") : "Esc" }, "Menu") };
     }

@@ -6,6 +6,7 @@
 
 "Language": ["Sprache (Language)", "Idioma (Language)", "Langue (Language)", "Idioma (Language)", "Язык (Language)", "语言 (Language)"],
 
+"Only the first time takes this long": ["Nur beim ersten Mal dauert es so lange", "Solo tarda tanto la primera vez", "Ce n'est aussi long que la première fois", "Só demora assim na primeira vez", "Так долго только в первый раз", "只有第一次需要这么久"],
 "The library rearranges itself": ["Die Bibliothek ordnet sich neu", "La biblioteca se reordena", "La bibliothèque se réorganise", "A biblioteca se reorganiza", "Библиотека перестраивается", "图书馆正在重新排列"],
 "Find the golden book in the dark maze": ["Finde das goldene Buch im dunklen Labyrinth", "Encuentra el libro dorado en el laberinto oscuro", "Trouvez le livre d'or dans le labyrinthe obscur", "Encontre o livro dourado no labirinto escuro", "Найди золотую книгу в тёмном лабиринте", "在黑暗的迷宫中找到金色之书"],
 "First time here?": ["Zum ersten Mal hier?", "¿Es tu primera vez aquí?", "Première visite ?", "Primeira vez aqui?", "Впервые здесь?", "第一次来这里？"],
@@ -132,6 +133,9 @@
 "Key help": ["Tastenhilfe", "Ayuda de teclas", "Aide des touches", "Ajuda de teclas", "Подсказка клавиш", "按键提示"],
 "Frame rate": ["Bildrate", "Tasa de fotogramas", "Images/seconde", "Taxa de quadros", "Частота кадров", "帧率"],
 
+"Touch": ["Touch", "Táctil", "Tactile", "Toque", "Касания", "触屏"],
+"Button size": ["Knopfgröße", "Tamaño de botones", "Taille des boutons", "Tamanho dos botões", "Размер кнопок", "按钮大小"],
+"Opacity": ["Deckkraft", "Opacidad", "Opacité", "Opacidade", "Непрозрачность", "不透明度"],
 "Mouse speed": ["Maustempo", "Velocidad del ratón", "Vitesse souris", "Velocidade do mouse", "Скорость мыши", "鼠标速度"],
 "Invert up/down": ["Hoch/runter umkehren", "Invertir eje vertical", "Inverser haut/bas", "Inverter vertical", "Инверсия по верт.", "上下反转"],
 "Hold": ["Halten", "Mantener", "Maintenir", "Segurar", "Удерживать", "按住"],

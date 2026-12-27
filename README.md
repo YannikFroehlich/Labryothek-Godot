@@ -53,6 +53,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
 - `tools/calm_wood.py`: makes the quiet wood of walls, boards and handrails out of the photographed dark one (Python with numpy and Pillow)
+- `tools/shaders.sh`: makes the shaders of the Android version ready on the PC, so its first start takes half as long; before exporting it, and again after a change of a shader, a material or the version of Godot
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works

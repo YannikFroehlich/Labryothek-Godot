@@ -16,6 +16,99 @@ public partial class Main
         Expect(done(), what);
     }
 
+    /// <summary>
+    /// Plays with fingers: walks and looks round at once, presses the buttons, and nothing is held any more when a menu opens.
+    /// </summary>
+    private async Task CheckTouch()
+    {
+        var window = GetViewport().GetFinalTransform(); // there the fingers are, in its pixels
+        async Task Finger(int index, Vector2 at, bool down)
+        {
+            Input.ParseInputEvent(new InputEventScreenTouch { Index = index, Position = window * at, Pressed = down });
+            await Wait(0.1f);
+        }
+        async Task Slide(int index, Vector2 to, Vector2 by)
+        {
+            Input.ParseInputEvent(new InputEventScreenDrag { Index = index, Position = window * to, Relative = window.BasisXform(by) });
+            await Wait(0.1f);
+        }
+        async Task Tap(Vector2 at)
+        {
+            await Finger(3, at, true);
+            await Finger(3, at, false);
+        }
+        game.Ghost = null;
+        (options["sprinttoggle"], options["sneaktoggle"]) = (0, 0);
+        Vector2 free = GetViewport().GetVisibleRect().Size / 2, thumb = touch.Middle("walk");
+        await Tap(free);
+        Expect(Controls.Touching && touch.IsVisibleInTree() && prompt.Shown == "" == !prompt.Visible, "a finger brings the buttons");
+        await Shot("touch");
+
+        PutPlayerAtStart();
+        game.MovePlayerTo((int)x, (int)z);
+        var (from, turned) = (new Vector2(x, z), yaw);
+        await Finger(0, thumb, true);
+        await Slide(0, thumb + new Vector2(0, -110), new Vector2(0, -110));
+        await Wait(0.2f);
+        Expect(from.DistanceTo(new Vector2(x, z)) > 0.2f && yaw == turned, $"walks and does not turn ({from.DistanceTo(new Vector2(x, z)):0.00}, {yaw - turned:0.00})");
+        await Finger(1, free, true);
+        await Slide(1, free + new Vector2(100, 0), new Vector2(100, 0));
+        Expect(Mathf.IsEqualApprox(yaw - turned, 100 * Touch.Turning, 0.01f) && walkWay.Y > 0.9f, $"looks round while it walks ({yaw - turned:0.00}, {walkWay.Y:0.00})");
+        await Finger(1, free, false);
+        yaw = turned;
+        PutPlayerAtStart();
+        await Finger(1, touch.Middle("sprint"), true);
+        Expect(sprinting, "sprints while the button is held");
+        await Shot("touch_sprint");
+        await Finger(1, touch.Middle("sprint"), false);
+        Expect(!sprinting, "and no longer");
+        (options["sprinttoggle"], options["sneaktoggle"]) = (1, 1);
+        PutPlayerAtStart();
+        await Slide(0, thumb + new Vector2(0, -100), new Vector2(0, 10)); // new options let go of everything
+        await Tap(touch.Middle("sprint"));
+        Expect(sprinting, "sprint stays on");
+        await Tap(touch.Middle("sneak"));
+        Expect(sneaking && !sprinting, "sneak stays on");
+        await Tap(touch.Middle("sneak"));
+        Expect(!sneaking, "and goes off");
+        options.Reset("sprinttoggle", "sneaktoggle");
+        await Tap(touch.Middle("hint"));
+        Expect(hintWay != null, "shows the way");
+
+        await Tap(touch.Middle("pause"));
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause && !touch.IsVisibleInTree() && !Input.IsActionPressed("forward"), "pause lets go of the joystick");
+        await Press(Key.Back);
+        Expect(!menu.Visible, "back goes on");
+        await Press(Key.Back);
+        Expect(menu.Visible, "back pauses");
+        Play();
+        await Finger(0, thumb, false);
+        await Finger(0, thumb, true);
+        Expect(!Input.IsActionPressed("forward"), "a finger that only lies there does nothing");
+        await Finger(0, thumb, false);
+        await Finger(0, touch.Middle("lean_right"), true);
+        Expect(Input.GetAxis("lean_left", "lean_right") > 0.9f, "leans");
+        await Finger(0, touch.Middle("lean_right"), false);
+
+        var wardrobe = maze.Wardrobes.Values.First();
+        StandBefore(wardrobe.Front, wardrobe.Inside);
+        game.MovePlayerTo((int)x, (int)z);
+        await Wait(0.3f);
+        Expect(prompt.Shown.StartsWith("Touch hide "), $"says which button: {prompt.Shown}");
+        lessonCaps.Show((new[] { "Touch look" }, "Look around"), (new[] { "Touch walk" }, "Walk"), (new[] { "Touch lean_left", "Touch lean_right" }, "Look round corners"));
+        await Shot("touch_prompt");
+        lessonCaps.Show();
+        await Tap(prompt.GetGlobalRect().GetCenter());
+        Expect(hideTime >= 0, "a finger on the text does it, too");
+        await UntilDone(() => hideTime < 0, 6, "in the wardrobe");
+        await Tap(touch.Middle("hide"));
+        Expect(hideTime >= 0, "and out again");
+
+        Input.ParseInputEvent(new InputEventMouseMotion { Relative = new Vector2(3, 0) });
+        await Wait(0.1f);
+        Expect(!touch.Visible && !prompt.Shown.StartsWith("Touch"), "the mouse takes the buttons away");
+    }
+
     private void StandBefore(Vector3 front, Vector3 at) => (x, z, yaw) = (front.X, front.Z, Mathf.Atan2(at.X - front.X, front.Z - at.Z));
 
     /// <summary>
@@ -267,6 +360,7 @@ public partial class Main
         options.Preset = 3;
         int all = hero.Triangles;
         options.Preset = 0;
+        await UntilDone(Figure.Settle, 5, "simple figures");
         Expect(hero.Triangles < all / 2 && GetViewport().Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear, $"low: a simple figure ({hero.Triangles} of {all} triangles), simple upscaling");
         options.Preset = 1;
         Expect(hero.Triangles == all, "medium: all of it");

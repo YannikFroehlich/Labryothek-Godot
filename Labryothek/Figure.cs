@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Godot;
 
 namespace Labryothek;
@@ -22,9 +23,15 @@ public abstract partial class Figure : Node3D
     private const float ColorDepth = 0.3f;      // m between black and white, for the engine when it looks for triangles to leave out
     private const string Group = "figures";
 
+    /// <param name="Rough">For the shadow of its large parts.</param>
+    /// <param name="Simple">For weak graphics cards, only made once they are needed.</param>
+    private sealed record Shape(Node3D Model, Dictionary<Node, Task<ArrayMesh>> Rough, Dictionary<Node, Task<ArrayMesh>> Simple);
+
+    private static readonly ConcurrentDictionary<string, Task<Shape>> early = new();
+    private static readonly List<(Task<ArrayMesh> Making, Action<ArrayMesh> Use)> coming = new();
     private static bool fine = true;
     private readonly List<(MeshInstance3D Part, ArrayMesh Full)> large = new();
-    private readonly Dictionary<MeshInstance3D, ArrayMesh> simple = new(); // only made once they are needed
+    private readonly Dictionary<Node, Task<ArrayMesh>> simple = new();
 
     protected Figure() => AddToGroup(Group);
 
@@ -45,8 +52,45 @@ public abstract partial class Figure : Node3D
     private void ShowDetail()
     {
         foreach (var (part, full) in large)
-            part.Mesh = fine ? full : simple.TryGetValue(part, out var made) ? made : simple[part] = Simple(full);
+            if (fine)
+                part.Mesh = full;
+            else
+            {
+                if (!simple.TryGetValue(part, out var few))
+                    few = simple[part] = Main.Elsewhere(() => Simple(full));
+                coming.Add((few, mesh =>
+                {
+                    if (!fine && IsInstanceValid(part))
+                        part.Mesh = mesh;
+                }));
+            }
     }
+
+    /// <summary>
+    /// The shapes with few triangles take a second to make, so other cores do that. This puts on those that are done.
+    /// </summary>
+    /// <returns>Whether none is missing any more.</returns>
+    public static bool Settle()
+    {
+        if (coming.Count == 0)
+            return true;
+        foreach (var one in coming.Where(c => Main.Done(c.Making, 0)).ToList())
+        {
+            coming.Remove(one);
+            one.Use(one.Making.Result);
+        }
+        return coming.Count == 0;
+    }
+
+    /// <summary>
+    /// Reads a figure on another core, for the first one who asks for it.
+    /// </summary>
+    public static void Prepare(string name) => early[name] = Main.Elsewhere(() => Read(name));
+
+    /// <summary>
+    /// Those nobody has asked for.
+    /// </summary>
+    public static IEnumerable<Node> Unused => early.Values.Where(read => read.IsCompletedSuccessfully).Select(read => read.Result.Model);
 
     /// <summary>
     /// How many triangles are drawn of its large parts, without the shadow. For the checks.
@@ -55,14 +99,25 @@ public abstract partial class Figure : Node3D
 
     private static int Count(Mesh mesh) => Enumerable.Range(0, mesh.GetSurfaceCount()).Sum(((ArrayMesh)mesh).SurfaceGetArrayIndexLen) / 3;
 
-    protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
+    private static IEnumerable<MeshInstance3D> Parts(Node3D model) => model.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>();
+
+    private static Shape Read(string name)
     {
-        var (file, state) = (new GltfDocument(), new GltfState());
+        using var file = new GltfDocument();
+        using var state = new GltfState(); // holds everything once more
         if (file.AppendFromBuffer(Sounds.Asset($"Figures/{name}.glb"), "", state) != Error.Ok)
             throw new InvalidDataException($"The figure {name} is damaged");
         var model = (Node3D)file.GenerateScene(state);
+        Dictionary<Node, Task<ArrayMesh>> Make(int from, Func<ArrayMesh, ArrayMesh> make) =>
+            Parts(model).Select(p => (part: p, full: (ArrayMesh)p.Mesh)).Where(p => Count(p.full) > from).ToDictionary(p => (Node)p.part, p => Main.Elsewhere(() => make(p.full)));
+        return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(2 * FewTriangles, Simple));
+    }
+
+    protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
+    {
+        var (model, shadows, few) = early.TryRemove(name, out var read) ? Main.Await(read) : Read(name);
         AddChild(model);
-        foreach (var part in model.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
+        foreach (var part in Parts(model).ToList())
         {
             part.Layers = layer;
             for (int i = 0; i < part.Mesh.GetSurfaceCount(); i++)
@@ -71,23 +126,28 @@ public abstract partial class Figure : Node3D
                     (material.VertexColorUseAsAlbedo, material.VertexColorIsSrgb) = (true, false); // the importer leaves some of them grey
                     paint(material);
                 }
-            if (Rough((ArrayMesh)part.Mesh) is not { } rough)
+            if (!shadows.TryGetValue(part, out var rough))
                 continue;
             if (Count(part.Mesh) > 2 * FewTriangles) // not the player's head: little to save, and not seen while playing
                 large.Add((part, (ArrayMesh)part.Mesh));
+            if (few.TryGetValue(part, out var made))
+                simple[part] = made;
             part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            part.AddChild(new MeshInstance3D
+            var shadow = new MeshInstance3D { Mesh = new ArrayMesh(), Skin = part.Skin, Skeleton = "../" + part.Skeleton, Layers = layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly };
+            part.AddChild(shadow);
+            coming.Add((rough, mesh =>
             {
-                Mesh = rough, Skin = part.Skin, Skeleton = "../" + part.Skeleton, Layers = layer, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
-            });
+                if (IsInstanceValid(shadow))
+                    shadow.Mesh = mesh;
+            }));
         }
         return model;
     }
 
     /// <summary>
-    /// The shape with few triangles, in one piece and without colours: enough for a shadow. Null = it has few as it is.
+    /// The shape with few triangles, in one piece and without colours: enough for a shadow.
     /// </summary>
-    private static ArrayMesh? Rough(ArrayMesh mesh)
+    private static ArrayMesh Rough(ArrayMesh mesh)
     {
         var (points, bones, weights, corners) = (new List<Vector3>(), new List<int>(), new List<float>(), new List<int>());
         for (int i = 0; i < mesh.GetSurfaceCount(); i++)
@@ -98,8 +158,6 @@ public abstract partial class Figure : Node3D
             bones.AddRange(from[(int)Mesh.ArrayType.Bones].AsInt32Array());
             weights.AddRange(from[(int)Mesh.ArrayType.Weights].AsFloat32Array());
         }
-        if (corners.Count / 3 <= ShadowTriangles)
-            return null;
 
         // Points at the same place are one now that colours and edges do not matter
         int each = bones.Count / points.Count;

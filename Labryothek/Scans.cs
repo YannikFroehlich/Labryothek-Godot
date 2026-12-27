@@ -10,7 +10,7 @@ public partial class MazeMesh
     /// <param name="map">color, normal, height, or surface: shade of the hollows in red, roughness in green.</param>
     private static Texture2D Photo(string asset, string map)
     {
-        var image = new Image();
+        using var image = new Image();
         image.LoadWebpFromBuffer(Sounds.Asset($"Looks/{asset}_{map}.webp"));
         image.GenerateMipmaps(renormalize: map == "normal");
         return ImageTexture.CreateFromImage(image);
@@ -47,7 +47,8 @@ public partial class MazeMesh
     /// <param name="onto">What it is added to; it then stands where <paramref name="like"/> is.</param>
     private static ArrayMesh Scanned(string asset, Aabb like, bool wide = false, ArrayMesh? onto = null)
     {
-        var (file, state) = (new GltfDocument(), new GltfState());
+        using var file = new GltfDocument();
+        using var state = new GltfState();
         if (file.AppendFromBuffer(Sounds.Asset($"Looks/{asset}.glb"), "", state) != Error.Ok)
             throw new InvalidDataException($"{asset} is damaged");
         var all = file.GenerateScene(state);
