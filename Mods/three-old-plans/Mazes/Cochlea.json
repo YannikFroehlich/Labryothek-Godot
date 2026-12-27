@@ -1,0 +1,370 @@
+{
+ "Size": 44,
+ "Realm": "Cellar",
+ "Nodes": [
+  {
+   "X": 5,
+   "Z": 5,
+   "Shape": "Round",
+   "Wide": 2,
+   "Deep": 2,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 39,
+   "Z": 5,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 39,
+   "Z": 39,
+   "Shape": "Square",
+   "Wide": 1.9,
+   "Deep": 1.9,
+   "Turn": 0,
+   "Tall": false,
+   "Key": "Gold"
+  },
+  {
+   "X": 5,
+   "Z": 39,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 5,
+   "Z": 11,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 33,
+   "Z": 11,
+   "Shape": "Square",
+   "Wide": 1.9,
+   "Deep": 1.9,
+   "Turn": 0,
+   "Tall": false,
+   "Key": "Blue"
+  },
+  {
+   "X": 33,
+   "Z": 33,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 11,
+   "Z": 33,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 11,
+   "Z": 17,
+   "Shape": "Square",
+   "Wide": 1.9,
+   "Deep": 1.9,
+   "Turn": 0,
+   "Tall": false,
+   "Key": "Purple"
+  },
+  {
+   "X": 27,
+   "Z": 17,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 27,
+   "Z": 27,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 18.5,
+   "Z": 25,
+   "Shape": "Oval",
+   "Wide": 4.2,
+   "Deep": 3.2,
+   "Turn": 0,
+   "Tall": true,
+   "Key": null
+  },
+  {
+   "X": 22,
+   "Z": 5,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22,
+   "Z": 11,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 39,
+   "Z": 22,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 33,
+   "Z": 22,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22,
+   "Z": 39,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22,
+   "Z": 33,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 5,
+   "Z": 25,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 11,
+   "Z": 25,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 33,
+   "Z": 27,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  }
+ ],
+ "Ways": [
+  {
+   "From": 0,
+   "To": 12,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 12,
+   "To": 1,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 1,
+   "To": 14,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 14,
+   "To": 2,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 2,
+   "To": 16,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 16,
+   "To": 3,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 3,
+   "To": 18,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 18,
+   "To": 4,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 4,
+   "To": 13,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 13,
+   "To": 5,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 5,
+   "To": 15,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 15,
+   "To": 20,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 20,
+   "To": 6,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 6,
+   "To": 17,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 17,
+   "To": 7,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 7,
+   "To": 19,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 19,
+   "To": 8,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 8,
+   "To": 9,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 9,
+   "To": 10,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 10,
+   "To": 11,
+   "Half": 1,
+   "Door": "Purple"
+  },
+  {
+   "From": 12,
+   "To": 13,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 14,
+   "To": 15,
+   "Half": 0.75,
+   "Door": "Blue"
+  },
+  {
+   "From": 16,
+   "To": 17,
+   "Half": 0.75,
+   "Door": "Gold"
+  },
+  {
+   "From": 18,
+   "To": 19,
+   "Half": 0.75,
+   "Door": "Blue"
+  },
+  {
+   "From": 20,
+   "To": 10,
+   "Half": 0.75,
+   "Door": "Gold"
+  }
+ ],
+ "Start": 0,
+ "Goal": 11
+}

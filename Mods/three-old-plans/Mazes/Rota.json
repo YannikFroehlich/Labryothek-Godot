@@ -1,0 +1,288 @@
+{
+ "Size": 44,
+ "Realm": "Library",
+ "Nodes": [
+  {
+   "X": 22,
+   "Z": 22,
+   "Shape": "Round",
+   "Wide": 4.6,
+   "Deep": 4.6,
+   "Turn": 0,
+   "Tall": true,
+   "Key": null
+  },
+  {
+   "X": 22.0,
+   "Z": 31.6,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 28.788,
+   "Z": 28.788,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 31.6,
+   "Z": 22.0,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 28.788,
+   "Z": 15.212,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22.0,
+   "Z": 12.4,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 15.212,
+   "Z": 15.212,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 12.4,
+   "Z": 22.0,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 15.212,
+   "Z": 28.788,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22.0,
+   "Z": 39.4,
+   "Shape": "Round",
+   "Wide": 2.1,
+   "Deep": 2.1,
+   "Turn": 0.0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 34.304,
+   "Z": 34.304,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 39.4,
+   "Z": 22.0,
+   "Shape": "Round",
+   "Wide": 2.1,
+   "Deep": 2.1,
+   "Turn": 1.5708,
+   "Tall": false,
+   "Key": "Gold"
+  },
+  {
+   "X": 34.304,
+   "Z": 9.696,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 22.0,
+   "Z": 4.6,
+   "Shape": "Round",
+   "Wide": 2.1,
+   "Deep": 2.1,
+   "Turn": 3.1416,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 9.696,
+   "Z": 9.696,
+   "Shape": "Square",
+   "Wide": 2.1,
+   "Deep": 2.1,
+   "Turn": 3.927,
+   "Tall": false,
+   "Key": "Blue"
+  },
+  {
+   "X": 4.6,
+   "Z": 22.0,
+   "Shape": null,
+   "Wide": 0,
+   "Deep": 0,
+   "Turn": 0,
+   "Tall": false,
+   "Key": null
+  },
+  {
+   "X": 9.696,
+   "Z": 34.304,
+   "Shape": "Square",
+   "Wide": 2.1,
+   "Deep": 2.1,
+   "Turn": 5.4978,
+   "Tall": false,
+   "Key": "Purple"
+  }
+ ],
+ "Ways": [
+  {
+   "From": 0,
+   "To": 5,
+   "Half": 1,
+   "Door": "Purple"
+  },
+  {
+   "From": 1,
+   "To": 2,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 2,
+   "To": 3,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 4,
+   "To": 5,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 5,
+   "To": 6,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 7,
+   "To": 8,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 1,
+   "To": 9,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 2,
+   "To": 10,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 4,
+   "To": 12,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 5,
+   "To": 13,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 7,
+   "To": 15,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 3,
+   "To": 11,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 6,
+   "To": 14,
+   "Half": 0.75,
+   "Door": "Gold"
+  },
+  {
+   "From": 8,
+   "To": 16,
+   "Half": 0.75,
+   "Door": "Blue"
+  },
+  {
+   "From": 9,
+   "To": 10,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 11,
+   "To": 12,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 12,
+   "To": 13,
+   "Half": 0.75,
+   "Door": null
+  },
+  {
+   "From": 14,
+   "To": 15,
+   "Half": 0.75,
+   "Door": null
+  }
+ ],
+ "Start": 9,
+ "Goal": 0
+}

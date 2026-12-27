@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "rainy-night",
+  "name": "Rainy Night",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "It rains on the library. Drops on the roof, thunder far away, and leaks above tin buckets.",
+    "de": "Es regnet auf die Bibliothek. Tropfen auf dem Dach, Donner in der Ferne, und undichte Stellen über Blecheimern.",
+    "es": "Llueve sobre la biblioteca. Gotas en el tejado, truenos a lo lejos y goteras sobre cubos de hojalata.",
+    "fr": "Il pleut sur la bibliothèque. Des gouttes sur le toit, le tonnerre au loin et des fuites au-dessus de seaux en fer-blanc.",
+    "pt": "Chove sobre a biblioteca. Gotas no telhado, trovões ao longe e goteiras sobre baldes de lata.",
+    "ru": "Над библиотекой идёт дождь. Капли по крыше, далёкий гром и протечки над жестяными вёдрами.",
+    "zh": "图书馆外下着雨。雨点敲打屋顶，远处雷声隆隆，漏下的水滴落进铁皮桶。"
+  }
+}

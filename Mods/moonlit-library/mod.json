@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "moonlit-library",
+  "name": "Moonlit Library",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Blue wood, cold stone and dark leather: the library by the light of the moon.",
+    "de": "Blaues Holz, kalter Stein und dunkles Leder: die Bibliothek im Licht des Mondes.",
+    "es": "Madera azul, piedra fría y cuero oscuro: la biblioteca a la luz de la luna.",
+    "fr": "Bois bleu, pierre froide et cuir sombre : la bibliothèque au clair de lune.",
+    "pt": "Madeira azul, pedra fria e couro escuro: a biblioteca à luz da lua.",
+    "ru": "Синее дерево, холодный камень и тёмная кожа: библиотека в свете луны.",
+    "zh": "蓝色的木头、冰冷的石头和深色的皮革：月光下的图书馆。"
+  }
+}
