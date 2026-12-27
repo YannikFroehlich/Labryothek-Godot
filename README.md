@@ -20,6 +20,9 @@ More pictures: [project page](https://yfserver.de/en/projects/labryothek/)
 Download `Labryothek-Setup.exe` from the [latest release](https://github.com/YannikFroehlich/Labryothek-Godot/releases/latest): it installs the game for the current user, without admin rights.
 Or take `Labryothek.exe` and just start it.
 
+For phones and tablets (Android 7 or later, 64 bit, with Vulkan) there is the [YFAppstore](https://apps.yfserver.de), or `Labryothek-<version>.apk` from the same release:
+left thumb walks, right thumb looks around, the rest are buttons on the screen. A controller works as well.
+
 | Key | |
 |---|---|
 | W A S D, mouse | walk, look around |
@@ -53,7 +56,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
 - `tools/calm_wood.py`: makes the quiet wood of walls, boards and handrails out of the photographed dark one (Python with numpy and Pillow)
-- `tools/shaders.sh`: makes the shaders of the Android version ready on the PC, so its first start takes half as long; before exporting it, and again after a change of a shader, a material or the version of Godot
+- `tools/shaders.sh`: makes the shaders of the Android version ready on the PC, so its first start takes half as long; the release does it by itself, on your own PC run it before exporting, and again after a change of a shader, a material or the version of Godot
 - `tools/`: writes the sounds into `Labryothek/Sounds/` (pure Python, no packages)
 
 ## How it works
@@ -160,5 +163,5 @@ The first start asks for language, brightness, graphics and the volumes, then of
   `--only=weak --plan=any`: what a frame costs in five places on each preset, or with `--sets=aa=1;shadows=0,fog=1` for changes to low (`--base=3`: to ultra; `--tall=1440`: another size of the picture); a weak PC on a strong one: `--rendering-driver d3d12 --gpu-index 1` before the `--` paints with the processor, `start /affinity 3` leaves two threads;
   `--only=phone --finger=58 --wide=1600 --tall=1000`: the menus as on a tablet, with `--finger=90 --wide=2000` as on a phone (`--finger`: how high a button has to be; `--wide`: how wide the window is);
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.
-- Release: every push to `main` creates the next version with `Labryothek.exe` (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
+- Release: every push to `main` creates the next version for Windows and Android (`.github/workflows/ci.yml`). The version is the last tag + 1 patch;
   `[minor]` or `[major]` in the commit message or pull request title bumps more.

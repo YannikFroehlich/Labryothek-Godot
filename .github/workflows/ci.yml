@@ -1,8 +1,8 @@
 name: CI
 
 # Every push builds the game and runs the tests. A push to main - a merged pull request included - also creates the next
-# version: tag, release, the finished game as Labryothek.exe and its installer Labryothek-Setup.exe.
-# A branch with "installer" in its name builds and tests both as well, but releases nothing.
+# version: tag, release, the finished game as Labryothek.exe, its installer Labryothek-Setup.exe and Labryothek-<version>.apk
+# for Android. A branch with "installer" or "android" in its name builds and tests that part as well, but releases nothing.
 on:
   push:
     branches: ['**']
@@ -10,30 +10,21 @@ on:
 permissions:
   contents: read
 
+concurrency: # two quick merges must not get the same version
+  group: ${{ github.ref == 'refs/heads/main' && 'release' || github.run_id }}
+
+env:
+  GODOT: 4.7.2-stable # the same version as Godot.NET.Sdk in Labryothek.csproj
+  GH_TOKEN: ${{ github.token }}
+  # No helpers of the .NET build that outlive it: they keep the output open, and the step would never end
+  MSBUILDDISABLENODEREUSE: 1
+  UseSharedCompilation: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - run: dotnet test Labryothek.sln
-      - run: python3 Relay/server.py --selftest && python3 Leaderboard/server.py --selftest
-
-  release:
-    needs: test
-    if: github.ref == 'refs/heads/main' || contains(github.ref_name, 'installer')
-    runs-on: windows-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write # create tag and release
-    concurrency: release # two quick merges must not get the same version
-    env:
-      GODOT: 4.7.2-stable # the same version as Godot.NET.Sdk in Labryothek.csproj
-      # No helpers of the .NET build that outlive it: they keep the output open, and the step would never end
-      MSBUILDDISABLENODEREUSE: 1
-      UseSharedCompilation: false
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +32,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - run: dotnet test Labryothek.sln
+      - run: python3 Relay/server.py --selftest && python3 Leaderboard/server.py --selftest
 
       # Last tag + 1 patch; "[minor]" or "[major]" in the commit message (squash merge: the PR title) bumps more.
       # No tag yet: 1.0.0.
@@ -58,10 +51,19 @@ jobs:
           "version=$next" >> $env:GITHUB_OUTPUT
           Write-Host "Version $next"
 
+  windows:
+    needs: test
+    if: github.ref == 'refs/heads/main' || contains(github.ref_name, 'installer')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
       - name: Get Godot and its Windows template
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory godot | Out-Null
@@ -101,7 +103,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $nsis = "${env:ProgramFiles(x86)}/NSIS/makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress | Out-Null }
-          & $nsis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=${{ steps.version.outputs.version }}" "-DGAME=$PWD\publish\Labryothek.exe" "-DICON=$PWD\Labryothek\icon.ico" "-DOUT_FILE=$PWD\publish\Labryothek-Setup.exe" tools/installer.nsi
+          & $nsis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=${{ needs.test.outputs.version }}" "-DGAME=$PWD\publish\Labryothek.exe" "-DICON=$PWD\Labryothek\icon.ico" "-DOUT_FILE=$PWD\publish\Labryothek-Setup.exe" tools/installer.nsi
           if ($LASTEXITCODE) { exit 1 }
           $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Labryothek'
           foreach ($time in 1, 2) { # the second time over the first, as an update does
@@ -110,7 +112,7 @@ jobs:
           }
           $entry = Get-ItemProperty $key
           $entry | Select-Object DisplayName, DisplayVersion, DisplayIcon, InstallLocation, EstimatedSize | Format-List
-          if ($entry.DisplayVersion -ne '${{ steps.version.outputs.version }}') { throw 'Wrong version' }
+          if ($entry.DisplayVersion -ne '${{ needs.test.outputs.version }}') { throw 'Wrong version' }
           $same = (Get-FileHash $entry.DisplayIcon).Hash -eq (Get-FileHash publish/Labryothek.exe).Hash
           if (-not $same) { throw 'The installed game is not the built one' }
           (Get-Item $entry.DisplayIcon).VersionInfo | Format-List ProductName, FileDescription, FileVersion
@@ -123,11 +125,88 @@ jobs:
           if ((Test-Path $key) -or (Test-Path $entry.DisplayIcon)) { throw 'Something is left after removing' }
           Get-Item publish/* | Format-Table Name, Length
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: publish
+          compression-level: 0
+          retention-days: 1
+
+  android:
+    needs: test
+    if: github.ref == 'refs/heads/main' || contains(github.ref_name, 'android')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: | # the game on the PC, the game on Android
+            8.0.x
+            9.0.x
+
+      - name: Get Godot and its Android template
+        run: |
+          gh release download $GODOT --repo godotengine/godot --dir "$RUNNER_TEMP" --pattern "Godot_v${GODOT}_mono_linux_x86_64.zip" --pattern "Godot_v${GODOT}_mono_export_templates.tpz"
+          unzip -q "$RUNNER_TEMP/Godot_v${GODOT}_mono_linux_x86_64.zip" -d "$RUNNER_TEMP/godot"
+          templates=~/.local/share/godot/export_templates/${GODOT/-/.}.mono
+          mkdir -p "$templates" ~/.config/godot
+          unzip -qj "$RUNNER_TEMP/Godot_v${GODOT}_mono_export_templates.tpz" templates/android_release.apk templates/version.txt -d "$templates"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME_17_X64" "$ANDROID_HOME" > ~/.config/godot/editor_settings-${GODOT%.*}.tres
+          echo "EXE=$(ls "$RUNNER_TEMP"/godot/*/Godot_*.x86_64)" >> "$GITHUB_ENV"
+
+      # The processor draws, there is no graphics card here
+      - name: Make the shaders ready
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y mesa-vulkan-drivers xvfb > /dev/null
+          dotnet build Labryothek/Labryothek.csproj
+          "$EXE" --headless --path Labryothek --import
+          xvfb-run -s "-screen 0 1600x900x24" sh tools/shaders.sh "$EXE"
+
+      - name: Build the game
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          code=$(echo "$VERSION" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }') # must grow with every version
+          # In the repository it is "Labryothek Dev", which can be installed beside the one of the store
+          sed -i -e "s|^version/code=.*|version/code=$code|" -e "s|^version/name=.*|version/name=\"$VERSION\"|" \
+            -e 's|^package/unique_name=.*|package/unique_name="de.yfserver.labryothek"|' -e 's|^package/name=.*|package/name="Labryothek"|' Labryothek/export_presets.cfg
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
+          echo "$KEYSTORE" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          mkdir publish
+          apk="$PWD/publish/Labryothek-$VERSION.apk"
+          "$EXE" --headless --path Labryothek --export-release Android "$apk"
+          rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH" "$apk.idsig"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt2" dump badging "$apk" | grep "^package: name='de.yfserver.labryothek' versionCode='$code' versionName='$VERSION'"
+          # Phones take an update only with the key of the version before
+          "$tools/apksigner" verify --print-certs "$apk" | grep f88c7141413b0f23f374883fc41bf76fe5261fc2724ced522291b180cd93f0b8
+          unzip -l "$apk" | grep -c 'shader_cache/.*[.]cache$'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: publish
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: [test, windows, android]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create tag and release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: publish
+          merge-multiple: true
       # Release notes are generated by GitHub from the merged pull requests (or commits) since the last release
       - name: Tag and release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "v${{ steps.version.outputs.version }}" publish/Labryothek.exe publish/Labryothek-Setup.exe
-          --target "${{ github.sha }}" --title "Labryothek ${{ steps.version.outputs.version }}" --generate-notes
+          gh release create "v${{ needs.test.outputs.version }}" publish/* --repo "${{ github.repository }}"
+          --target "${{ github.sha }}" --title "Labryothek ${{ needs.test.outputs.version }}" --generate-notes
