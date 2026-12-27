@@ -237,6 +237,12 @@ public partial class Main : Node3D
             hud.AddChild(place);
         }
 
+        if (OS.HasFeature("mobile") && DisplayServer.GetDisplaySafeArea() is { Size.X: > 0 } free)
+        {
+            int wide = DisplayServer.WindowGetSize().X;
+            KeepFree(Math.Max(free.Position.X, wide - free.End.X) * GetViewport().GetVisibleRect().Size.X / wide);
+        }
+
         options = new Options(checkFolder == null ? Options.SettingsFile : null);
         if (checkFolder != null)
         {
@@ -266,7 +272,8 @@ public partial class Main : Node3D
                 ApplyWindow();
         };
 
-        Editor.Folder = Path.Combine(checkFolder ?? OS.GetSystemDir(OS.SystemDir.Documents), checkFolder != null ? "maps" : "Labryothek");
+        // "false": on Android a folder of the game itself; in the shared one it would not see what others put there
+        Editor.Folder = Path.Combine(checkFolder ?? OS.GetSystemDir(OS.SystemDir.Documents, false), checkFolder != null ? "maps" : "Labryothek");
         try
         {
             Directory.CreateDirectory(Editor.Folder);
@@ -360,8 +367,8 @@ public partial class Main : Node3D
 
         Input.JoyConnectionChanged += (_, connected) =>
         {
-            if (!connected && Controls.UsingPad && !InMenu && !Loading && wonTime < 0)
-                Pause();
+            if (!connected && Controls.UsingPad)
+                Interrupt();
         };
 
         if (autopilot)
@@ -372,7 +379,8 @@ public partial class Main : Node3D
         }
         if (checkFolder == null)
         {
-            discord = new Discord("1585783911492096044");
+            if (!OS.HasFeature("mobile")) // there it cannot be told
+                discord = new Discord("1585783911492096044");
             if (!menu.Welcomed)
                 ChoosePreset();
             menu.Visible = false;
@@ -416,6 +424,15 @@ public partial class Main : Node3D
     }
 
     private void Pause() => OpenMenu(Menu.Page.Pause);
+
+    /// <summary>
+    /// Something came between the player and the game.
+    /// </summary>
+    private void Interrupt()
+    {
+        if (!InMenu && !Loading && wonTime < 0)
+            Pause();
+    }
 
     private void OpenMenu(Menu.Page page)
     {
@@ -542,6 +559,19 @@ public partial class Main : Node3D
         statusIn = 0;
     }
 
+    /// <summary>
+    /// Moves away from both sides of the screen what lies there: a phone has its camera in it, on the one side or, turned round, on the other.
+    /// </summary>
+    private void KeepFree(float edge)
+    {
+        touch.Edge = edge;
+        foreach (var control in new Control[] { frameRate, keyIcons, minimap, clock })
+        {
+            control.OffsetLeft += edge * (1 - 2 * control.AnchorLeft);
+            control.OffsetRight += edge * (1 - 2 * control.AnchorRight);
+        }
+    }
+
     private void ApplyWindow()
     {
         if (OS.HasFeature("mobile"))
@@ -578,6 +608,11 @@ public partial class Main : Node3D
     {
         if (what == NotificationApplicationFocusOut || what == NotificationApplicationFocusIn)
             AudioServer.SetBusMute(0, what == NotificationApplicationFocusOut && options?["mute"] > 0);
+        else if (what == NotificationApplicationPaused && IsNodeReady()) // only on phones and tablets: into the background, where the engine stands still and is silent
+        {
+            Interrupt();
+            slowFor = -2; // afterwards the pictures per second are wrong for a moment
+        }
     }
 
     /// <param name="strength">0 to 1.</param>
@@ -875,7 +910,7 @@ public partial class Main : Node3D
     {
         PlayMusic((float)Math.Min(delta, 0.1));
         Figure.Settle();
-        KeepSpeed((float)delta);
+        KeepSpeed((float)Math.Min(delta, 0.1)); // not the hours in the background
         if (Loading && KeepLoading(delta))
             return;
         if (discord != null && (discordIn -= delta) < 0)

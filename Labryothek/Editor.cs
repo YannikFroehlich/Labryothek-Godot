@@ -484,10 +484,11 @@ public partial class Editor : Control
     /// </summary>
     public static void PickFile(Node parent, FileDialog.FileModeEnum mode, Action<string> picked)
     {
+        bool mobile = OS.HasFeature("mobile"); // there nobody can look into the folder, and what came with a message is often of another type
         var dialog = new FileDialog
         {
-            FileMode = mode, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { "*.json;" + parent.Tr("Maze files") },
-            CurrentDir = Folder
+            FileMode = mode, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = mobile ? Array.Empty<string>() : new[] { "*.json;" + parent.Tr("Maze files") },
+            CurrentDir = mobile ? OS.GetSystemDir(OS.SystemDir.Downloads) : Folder
         };
         parent.AddChild(dialog);
         dialog.FileSelected += file =>
@@ -497,6 +498,36 @@ public partial class Editor : Control
         };
         dialog.Canceled += dialog.QueueFree;
         dialog.PopupCentered(new Vector2I(1000, 700));
+    }
+
+    /// <summary>
+    /// Copies a maze into the folder; one with the same name is replaced.
+    /// </summary>
+    /// <param name="picked">A file, or what Android's dialog gives: an address without its name.</param>
+    /// <returns>Where it is now, or null if it is no maze.</returns>
+    public static string? Take(string picked)
+    {
+        string? name = !picked.StartsWith("content:") ? picked : JavaClassWrapper.Wrap("androidx.documentfile.provider.DocumentFile").Call("fromSingleUri",
+            Engine.GetSingleton("AndroidRuntime").Call("getApplicationContext"), JavaClassWrapper.Wrap("android.net.Uri").Call("parse", picked)).AsGodotObject()?.Call("getName").AsString();
+        string file = Path.Combine(Folder, (Path.GetFileNameWithoutExtension(name) is { Length: > 0 } own ? own : "Maze") + ".json"), copy = file + ".new";
+        try
+        {
+            using var source = Godot.FileAccess.Open(picked, Godot.FileAccess.ModeFlags.Read);
+            if (source == null || source.GetLength() > 2_000_000)
+                return null;
+            File.WriteAllBytes(copy, source.GetBuffer((long)source.GetLength()));
+            if (PlanEditor.Read(copy) != null || LoadMaze(copy, out _) != null)
+            {
+                File.Move(copy, file, overwrite: true);
+                return file;
+            }
+            File.Delete(copy);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning($"Could not take over {picked}: {e.Message}");
+        }
+        return null;
     }
 
     public void SaveTo(string file)

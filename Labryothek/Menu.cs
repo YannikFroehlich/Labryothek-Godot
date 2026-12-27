@@ -443,7 +443,7 @@ public partial class Menu : Control
         if (daily && ScoreServer != "")
             Button("Today's best", () => Open(Page.Scores));
         if (custom)
-            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
+            foreach (var (text, action) in new (string, Action)[] { ("Level Builder", () => Build?.Invoke()), OS.HasFeature("mobile") ? ("Load", Fetch) : ("Open folder", () => OS.ShellOpen(Editor.Folder)) })
                 Button(text, action).CustomMinimumSize = new Vector2(210, 62);
         into = column;
         foreach (string state in new[] { "normal", "hover" })
@@ -546,6 +546,20 @@ public partial class Menu : Control
             return Array.Empty<string>();
         }
     }
+
+    /// <summary>
+    /// A maze from anywhere on the tablet: there nobody can look into the folder.
+    /// </summary>
+    private void Fetch() => Editor.PickFile(this, FileDialog.FileModeEnum.OpenFile, picked =>
+    {
+        if (Editor.Take(picked) is { } file)
+        {
+            OwnFile = file;
+            Open(Page.NewGame);
+        }
+        else
+            OS.Alert(Tr("This file is not a maze of the Level Builder."), "Labryothek");
+    });
 
     private static string Listing() => string.Join("|", OwnFiles().Select(f => $"{f} {File.GetLastWriteTimeUtc(f).Ticks}"));
 

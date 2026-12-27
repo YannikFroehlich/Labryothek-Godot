@@ -2330,7 +2330,8 @@ public partial class Main
         foreach (var (name, text) in new[] { ("null", "[null]"), ("nothing", "[]"), ("unfinished", File.ReadAllText(own).Replace("\"Type\": 3", "\"Type\": 1")) })
             File.WriteAllText(Path.Combine(Editor.Folder, name + ".json"), text);
         foreach (string map in new[] { "Easy/Easy1", "Medium/Medium1", "Hard/Hard1", "Hard/Hard5" })
-            File.Copy(TestMap(map + ".json"), Path.Combine(Editor.Folder, Path.GetFileName(map) + ".json"));
+            Expect(Editor.Take(TestMap(map + ".json")) == Path.Combine(Editor.Folder, Path.GetFileName(map) + ".json"), $"takes over {map}");
+        Expect(Editor.Take(ProjectSettings.GlobalizePath("res://languages.json")) == null && Directory.GetFiles(Editor.Folder).All(f => f.EndsWith(".json") && !f.EndsWith("languages.json")), "but nothing that is no maze");
         menu.Notification((int)NotificationApplicationFocusIn);
         await Wait(0.1f);
         Expect(Of("null").Disabled && Of("nothing").Disabled && !Of("Hard5").Disabled, "new files appear by themselves");

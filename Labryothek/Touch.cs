@@ -49,6 +49,11 @@ public partial class Touch : Control
     public event Action<Vector2>? Turned;
 
     /// <summary>
+    /// How far the buttons stay away from both sides, on top of the rest.
+    /// </summary>
+    public float Edge { get; set; }
+
+    /// <summary>
     /// What can be done here: a finger on it does it.
     /// </summary>
     public Control? Prompt { get; set; }
@@ -112,12 +117,12 @@ public partial class Touch : Control
         {
             var button = buttons[action];
             button.CustomMinimumSize = button.Size = Vector2.One * size * much;
-            button.Position = corner * Size + from * (corner.Y > 0 ? much : 1) - button.Size / 2; // at the top the map does not grow, either
+            button.Position = corner * Size + from * (corner.Y > 0 ? much : 1) + new Vector2(Edge * (1 - 2 * corner.X), 0) - button.Size / 2; // at the top the map does not grow, either
         }
         var zone = new Vector2(Size.X * 0.36f, 420 * much);
         (stick.JoystickSize, stick.TipSize) = (Ring * much, Ring * 0.42f * much);
         (stick.Position, stick.Size) = (new Vector2(0, Size.Y - zone.Y), zone);
-        stick.InitialOffsetRatio = (Thumb * much + new Vector2(0, zone.Y)) / zone;
+        stick.InitialOffsetRatio = (Thumb * much + new Vector2(Edge, zone.Y)) / zone;
     }
 
     /// <summary>
@@ -132,7 +137,7 @@ public partial class Touch : Control
     /// <summary>
     /// Where the button lies, "walk" = the joystick; for the check.
     /// </summary>
-    public Vector2 Middle(string action) => action == "walk" ? new Vector2(0, Size.Y) + Thumb * much : buttons[action].GetGlobalRect().GetCenter();
+    public Vector2 Middle(string action) => action == "walk" ? new Vector2(Edge, Size.Y) + Thumb * much : buttons[action].GetGlobalRect().GetCenter();
 
     private string At(Vector2 place) => Prompt is { Visible: true } && Prompt.GetGlobalRect().HasPoint(place) ? "hide"
         : buttons.Where(b => b.Value.GetRect().GetCenter().DistanceTo(place) < b.Value.Size.X * 0.6f).Select(b => b.Key).FirstOrDefault("");

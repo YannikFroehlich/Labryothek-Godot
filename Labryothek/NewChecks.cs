@@ -82,6 +82,9 @@ public partial class Main
         await Press(Key.Back);
         Expect(menu.Visible, "back pauses");
         Play();
+        Notification((int)NotificationApplicationPaused);
+        Expect(menu.Visible && menu.Current == Menu.Page.Pause, "in the background it pauses, too");
+        Play();
         await Finger(0, thumb, false);
         await Finger(0, thumb, true);
         Expect(!Input.IsActionPressed("forward"), "a finger that only lies there does nothing");
@@ -89,6 +92,18 @@ public partial class Main
         await Finger(0, touch.Middle("lean_right"), true);
         Expect(Input.GetAxis("lean_left", "lean_right") > 0.9f, "leans");
         await Finger(0, touch.Middle("lean_right"), false);
+
+        KeepFree(100); // as on a phone with its camera in the screen
+        ApplyOptions();
+        await Wait(0.1f);
+        Expect(touch.GetChildren().OfType<Panel>().Concat(new Control[] { frameRate, keyIcons, minimap, clock }).Select(c => c.GetGlobalRect()).All(r => r.Position.X >= 100 && r.End.X <= 2 * free.X - 100), "nothing below the camera");
+        PutPlayerAtStart();
+        from = new Vector2(x, z);
+        await Finger(0, touch.Middle("walk"), true);
+        await Slide(0, touch.Middle("walk") + new Vector2(0, -110), new Vector2(0, -110));
+        await Wait(0.2f);
+        Expect(from.DistanceTo(new Vector2(x, z)) > 0.2f, "the joystick has moved with them");
+        await Finger(0, touch.Middle("walk"), false);
 
         var wardrobe = maze.Wardrobes.Values.First();
         StandBefore(wardrobe.Front, wardrobe.Inside);
