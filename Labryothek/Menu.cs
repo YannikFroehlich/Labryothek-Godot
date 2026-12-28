@@ -133,7 +133,8 @@ public partial class Menu : Control
         {
             case Page.Main:
                 Text("Labryothek", 96, Wheat);
-                Text(Mods.Fell ? "The game did not end properly last time, so all mods are off" : "Find the golden book in the dark maze", 28, Frame);
+                bool fell = Mods.Fell;
+                Text(fell ? "The game did not end properly last time, so all mods are off" : "Find the golden book in the dark maze", 28, fell ? Wheat : Frame);
                 Gap(40);
                 Button("Play", () => Open(Page.NewGame));
                 if (Phone)

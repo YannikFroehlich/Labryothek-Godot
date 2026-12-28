@@ -169,7 +169,7 @@ public partial class Menu
         if (waiting && Finger == 0) // a phone starts nothing again by itself
             Button("Restart now", () =>
             {
-                OS.SetRestartOnExit(true, OS.GetCmdlineArgs());
+                OS.SetRestartOnExit(true, System.Environment.GetCommandLineArgs()[1..]); // Godot itself names only those it does not know
                 Quit?.Invoke();
             }).Name = "restart";
         foreach (var button in row.GetChildren().OfType<Button>())
@@ -247,6 +247,7 @@ public partial class Menu
     /// <summary>
     /// The picture of an offered mod; it comes later if it is not here yet.
     /// </summary>
+    // ponytail: asks for all pictures of the list at once; only for those on the screen once there are more than about fifty mods
     private Texture2D? Pictured(string file)
     {
         if (previews.TryGetValue(file, out var known))
@@ -265,7 +266,7 @@ public partial class Menu
     {
         string name = $"{mod.Place} {mod.Its!.Info.Version}";
         if (!previews.TryGetValue(name, out var known) || mod.Mine) // the player may be changing it
-            previews[name] = known = mod.Its.Read("preview") is { } file ? Preview(file) : null;
+            previews[name] = known = Mods.Read(mod.Its, "preview") is { } file ? Preview(file) : null;
         return known;
     }
 

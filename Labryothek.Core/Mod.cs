@@ -103,7 +103,7 @@ namespace Labryothek.Core
         private static readonly Regex Pictures = new(@"\.(png|jpg|jpeg|webp)\z"),
             Mine = new(@"^(Sounds/[a-z0-9_]+\.(wav|ogg)|Figures/[a-z0-9_]+\.glb|Looks/\w+\.glb|(Looks|Pictures)/\w+)\z"),
             Maze = new(@"^Mazes/[\w][\w .,'()&+-]{0,60}\.json\z"),
-            Notes = new(@"^(README|LICENSE)[\w.-]*\z", RegexOptions.IgnoreCase),
+            Notes = new(@"^(README|LICENSE)[\w-]*(\.(txt|md))?\z", RegexOptions.IgnoreCase),
             Litter = new(@"(^|/)(\.[^/.][^/]*|__MACOSX|Thumbs\.db|desktop\.ini)(/|\z)"); // what macOS and Windows leave everywhere
 
         /// <summary>
@@ -135,8 +135,15 @@ namespace Labryothek.Core
             else if (new FileInfo(place).Length > MostPacked)
                 throw new InvalidDataException($"it is larger than {MostPacked / 1_000_000} MB");
             else
-                using (var zip = ZipFile.OpenRead(place))
+                try
+                {
+                    using var zip = ZipFile.OpenRead(place);
                     all = zip.Entries.Select(e => e.FullName).ToList();
+                }
+                catch (InvalidDataException)
+                {
+                    throw new InvalidDataException("it is not a ZIP file, or it is damaged");
+                }
             var known = all.Select(f => (Entry: f, Name: f.Replace('\\', '/'))).Where(f => !f.Name.EndsWith('/') && !Litter.IsMatch(f.Name)).ToList();
             // Many pack the folder instead of what is in it
             string top = known.Select(f => f.Name).Where(n => Regex.IsMatch(n, @"^([^/]+/)?mod\.json\z")).MinBy(n => n.Length)?[..^8] ?? throw new InvalidDataException("there is no mod.json in it");
@@ -145,7 +152,7 @@ namespace Labryothek.Core
             foreach (var (entry, name) in known)
             {
                 string mine = name.StartsWith(top) ? name[top.Length..] : name, key = Key(mine);
-                if (mine is not ("mod.json" or "preview.png" or "preview.jpg") && !Maze.IsMatch(mine) && !(Mine.IsMatch(key) && Path.HasExtension(mine)))
+                if (mine is not ("mod.json" or "preview.png" or "preview.jpg") && !Maze.IsMatch(mine) && !Notes.IsMatch(mine) && !(Mine.IsMatch(key) && Path.HasExtension(mine)))
                     strange.Add(mine);
                 else if (!files.TryAdd(key, entry))
                     throw new InvalidDataException($"{key} is in it twice");
@@ -164,7 +171,7 @@ namespace Labryothek.Core
             // Opened anew each time: so it can be read from several threads, and replaced while the game runs
             using var zip = Directory.Exists(Place) ? null : ZipFile.OpenRead(Place);
             using var from = zip == null ? File.OpenRead(Path.Combine(Place, entry)) : (zip.GetEntry(entry) ?? throw new InvalidDataException($"{entry} is gone")).Open();
-            int most = Path.GetExtension(name) switch { ".glb" => 40, ".wav" or ".ogg" => 24, ".json" => 2, _ => Key(name) == "preview" ? 1 : 16 } * 1_000_000;
+            int most = Path.GetExtension(name) switch { ".glb" => 40, ".wav" or ".ogg" => 24, ".json" => 2, _ => Mine.IsMatch(Key(name)) ? 16 : 1 } * 1_000_000;
             var content = new MemoryStream();
             var part = new byte[81920];
             for (int count; (count = from.Read(part)) > 0; content.Write(part, 0, count))
@@ -182,10 +189,10 @@ namespace Labryothek.Core
         public List<string> Check(Func<string, byte[]?> game, out List<string> unused)
         {
             var wrong = new List<string>();
-            unused = strange.Where(f => !Notes.IsMatch(f)).ToList();
+            unused = strange.ToList();
             if (!files.ContainsKey("preview"))
                 wrong.Add("there is no preview.png or preview.jpg in it");
-            if (files.Keys.All(f => f is "mod.json" or "preview"))
+            if (Kinds.Length == 0)
                 wrong.Add("there is nothing in it for the game");
             foreach (var (key, entry) in files.Where(f => f.Key != "mod.json").OrderBy(f => f.Key, StringComparer.Ordinal))
                 try
@@ -193,8 +200,8 @@ namespace Labryothek.Core
                     var its = Path.GetExtension(key) != "" || key == "preview" ? game(key) : game(key + ".png") ?? game(key + ".webp");
                     if (Mine.IsMatch(key) && its == null)
                         unused.Add(entry);
-                    else
-                        Look(key, Read(key)!, its ?? Array.Empty<byte>());
+                    else if (Read(key) is { } file && !Notes.IsMatch(key))
+                        Look(key, file, its ?? Array.Empty<byte>());
                 }
                 catch (Exception e) // whatever somebody else's file does to those who read it
                 {
@@ -345,6 +352,8 @@ namespace Labryothek.Core
             var model = JsonDocument.Parse(file.AsMemory(20, (int)Number(12))).RootElement;
             if (new[] { "buffers", "images" }.Any(kind => model.TryGetProperty(kind, out var all) && all.EnumerateArray().Any(one => one.TryGetProperty("uri", out _))))
                 throw new InvalidDataException("everything has to be inside of the GLB file");
+            if (model.TryGetProperty("extensionsRequired", out var needed) && needed.EnumerateArray().Any(n => n.GetString()!.Contains("compression")))
+                throw new InvalidDataException("the game cannot read it with compression");
             var images = new List<byte[]>();
             if (model.TryGetProperty("images", out var pictures))
                 foreach (var picture in pictures.EnumerateArray())
@@ -357,7 +366,7 @@ namespace Labryothek.Core
         }
 
         /// <summary>
-        /// Writes a ZIP of it with nothing but what the game may use.
+        /// Writes a ZIP of it with nothing but what the game may use, and the notes: they may name those whose work is in it.
         /// </summary>
         public void Pack(string to)
         {

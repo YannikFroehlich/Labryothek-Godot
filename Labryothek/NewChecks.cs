@@ -729,6 +729,8 @@ public partial class Main
         Pause();
         await Click("Main menu");
         menu.OpenMods();
+        await Click("Discover");
+        await UntilDone(() => ModButton("get_rainy-night") != null, 10, "the list again"); // it makes the buttons anew
         await Click("Installed");
         await Click("on_three-old-plans");
         Expect(menu.OwnFile == null && Mods.Mazes().Length == 0 && ModButton("on_three-old-plans") is { Text: "Off", ButtonPressed: false }, "off: its mazes are gone");
@@ -753,7 +755,7 @@ public partial class Main
             menu.Notification((int)NotificationApplicationFocusIn);
             await Wait(0.3f);
             await Shot("mods_workshop");
-            Expect(Shown().Contains("My rain") && Shown().Contains("Not used: Idea.txt") && ModButton("remove_rainy-night") == null && Shown().Contains("It cannot be used"), $"one's own: {Shown()}");
+            Expect(Shown().Contains("My rain") && Shown().Contains(": Idea.txt") && ModButton("remove_rainy-night") == null && Shown().Contains(": \"id\" has to be"), $"one's own: {Shown()}");
             Directory.Delete(Mods.Workshop, true);
         }
         await Click("Discover");
@@ -762,7 +764,7 @@ public partial class Main
     }
 
     /// <summary>
-    /// The next start after <see cref="CheckMods"/>: the game sounds and looks different.
+    /// The next start after <see cref="CheckMods"/>: the game sounds and looks different. Meanwhile the list has a newer Rainy Night.
     /// </summary>
     private async Task CheckModded()
     {
@@ -778,6 +780,17 @@ public partial class Main
         menu.Visible = false;
         await Wait(1.5f);
         await Shot("modded");
+        menu.Visible = true;
+        await Click("Mods");
+        await UntilDone(() => ModButton("get_rainy-night") is { Text: "Update", Disabled: false }, 10, $"there is a newer one: {Shown()}");
+        Expect(ModButton("get_moonlit-library") is { Text: "Installed", Disabled: true }, "the others are up to date");
+        await Click("Installed");
+        await Wait(0.3f);
+        await Shot("mods_update");
+        await Click("get_rainy-night");
+        await UntilDone(() => Mods.All().Single(m => m.Id == "rainy-night") is { On: true, Its.Info.Version: 2 }, 60, "it is there");
+        await UntilDone(() => ModButton("get_rainy-night") == null, 5, "nothing is newer any more");
+        Expect(Shown().Contains("Sounds and looks change"), $"from the next start: {Shown()}");
     }
 
     /// <summary>
@@ -792,8 +805,10 @@ public partial class Main
         await Click("Mods");
         await UntilDone(() => Shown().Contains("cannot be reached"), 12, $"no server: {Shown()}");
         await Click("Installed");
+        await Click("remove_moonlit-library");
+        Expect(Mods.Fell && Shown().Contains("did not end properly"), "the others are still off");
         await Click("on_rainy-night");
-        Expect(Shown().Contains("Sounds and looks change"), "on again, from the next start");
+        Expect(!Mods.Fell && Shown().Contains("Sounds and looks change"), "on again, from the next start");
     }
 
     /// <summary>

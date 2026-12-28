@@ -19,13 +19,13 @@ public static class Mods
 
     private static readonly object turn = new(); // files arrive and are read on several cores
     private static FileStream? watch;
-    private static bool blamed;
+    private static bool blamed, fell;
     private static readonly List<Mod> active = Start(); // last: it needs all of the above
 
     /// <summary>
-    /// The game did not get to its end last time, so all mods are off.
+    /// The game did not get to its end last time, so all mods are off, until the player turns one on again.
     /// </summary>
-    public static bool Fell { get; private set; }
+    public static bool Fell => fell && All() is { Count: > 0 } all && all.All(m => !m.On);
 
     /// <param name="Its">Null if the game cannot use it, because of the <paramref name="Problem"/>.</param>
     /// <param name="Mine">From the workshop: the game does not take it away.</param>
@@ -77,7 +77,7 @@ public static class Mods
                 File.Delete(half);
             if (Unfinished())
             {
-                Fell = true;
+                fell = true;
                 File.WriteAllLines(off, Look().Select(m => m.Id));
                 File.Delete(running);
             }
@@ -131,7 +131,7 @@ public static class Mods
             return active.Select(m => Read(m, path)).FirstOrDefault(f => f != null);
     }
 
-    private static byte[]? Read(Mod mod, string path)
+    public static byte[]? Read(Mod mod, string path)
     {
         try
         {

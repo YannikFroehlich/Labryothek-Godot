@@ -95,6 +95,12 @@ public class ModTests
                 Assert.AreEqual("", string.Join("|", mod.Check(Game, out _)));
                 Assert.AreEqual(Maze(), Encoding.UTF8.GetString(mod.Read("Mazes/a.json")!));
             }
+            File.WriteAllText(Path.Combine(folder, "mine", "README.txt"), "Rain by somebody, CC BY 4.0");
+            File.WriteAllText(Path.Combine(folder, "mine", "README.exe"), "MZ");
+            File.Delete(zip);
+            new Mod(Path.Combine(folder, "mine")).Pack(zip);
+            using (var packed = ZipFile.OpenRead(zip))
+                Assert.AreEqual("Mazes/a.json|README.txt|mod.json|preview.png", string.Join("|", packed.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal)), "names of others stay in it, nothing else does");
             var listed = new Mod(zip).Listed(out byte[] preview);
             Assert.AreEqual(("a-test-2.zip", "a-test-2.png", 1, 33), (listed.File, listed.Preview, listed.Mazes, preview.Length));
             var read = ModInfo.ReadList(ModInfo.WriteList(new[] { listed, listed with { Id = "later", Format = ModInfo.Known + 1 }, listed with { Id = "outside", Preview = "../x.png" } })).Single();
@@ -167,7 +173,7 @@ public class ModTests
                      ("Figures/geist.glb", _ => { }, ""), ("Figures/geist.glb", m => m["nodes"]!.AsArray().First(n => (string?)n!["name"] == "jaw")!["name"] = "chin", "it has no bones named jaw"),
                      ("Figures/geist.glb", m => m["animations"]![2]!["name"] = "Walk", "it has no moves named Schreiten"), ("Figures/spielfigur.glb", m => m["nodes"]!.AsArray().First(n => (string?)n!["name"] == "Kopf")!["name"] = "Head", "it has no pieces named Kopf"),
                      ("Figures/einrichtung.glb", m => m["materials"]![0]!["name"] = "gold", "the game has no materials named gold"), ("Figures/fackel.glb", m => m["images"]![0]!["uri"] = "file:///secret.png", "inside of the GLB"),
-                     ("Figures/fackel.glb", m => m["skins"]![0]!["joints"]![0] = 99, "damaged"), ("Looks/marble_bust_01.glb", m => m["meshes"]![0]!["primitives"]![0]!.AsObject().Remove("material"), "no material")
+                     ("Figures/fackel.glb", m => m["extensionsRequired"] = new JsonArray("KHR_draco_mesh_compression"), "compression"), ("Figures/fackel.glb", m => m["skins"]![0]!["joints"]![0] = 99, "damaged"), ("Looks/marble_bust_01.glb", m => m["meshes"]![0]!["primitives"]![0]!.AsObject().Remove("material"), "no material")
                  })
             if (problem == "")
                 Assert.AreEqual("", Wrong((name, Changed(name, change))));
