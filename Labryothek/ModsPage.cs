@@ -197,7 +197,7 @@ public partial class Menu
     /// <returns>Where its buttons go.</returns>
     private Container ModCard(ModInfo mod, string fact, string problem, Texture2D? picture)
     {
-        var card = new PanelContainer();
+        var card = new PanelContainer { MouseFilter = MouseFilterEnum.Pass }; // a finger on it pushes the list
         var look = (StyleBoxFlat)Theme.GetStylebox("normal", "Button").Duplicate();
         look.SetContentMarginAll(14);
         card.AddThemeStyleboxOverride("panel", look);

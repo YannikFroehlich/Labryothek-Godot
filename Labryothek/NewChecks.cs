@@ -92,6 +92,14 @@ public partial class Main
         var off = menu.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Text == "Off");
         await Push(off, new Vector2(5, -150));
         Expect(List().ScrollVertical > 60 && !off.ButtonPressed, $"and from a button: {List().ScrollVertical}");
+        if (Argument("mods") != null)
+        {
+            menu.OpenMods();
+            await UntilDone(() => ModButton("get_three-old-plans") != null, 12, $"the mods: {Shown()}");
+            await Wait(0.3f);
+            await Push((Control)menu.FindChild("picture_three-old-plans", true, false), new Vector2(5, -150));
+            Expect(List().ScrollVertical > 40 || List().GetVScrollBar() is var bar && bar.MaxValue <= bar.Page, $"and the list of the mods from any of them: {List().ScrollVertical}");
+        }
 
         menu.Waiting("");
         await Wait(0.3f);
