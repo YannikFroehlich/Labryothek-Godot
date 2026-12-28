@@ -22,7 +22,8 @@ You need a PC for this. Mods you make there run on phones as well.
 2. Take one of our mods as a template and unpack it there into a folder of its own:
    [Three Old Plans](https://labryothek.yfserver.de/mods/three-old-plans-1.zip) (mazes),
    [Rainy Night](https://labryothek.yfserver.de/mods/rainy-night-1.zip) (sound),
-   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (look) or, for an interface, one of the folders [here](.), such as [Blueprint](blueprint).
+   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (look) or
+   [Blueprint](https://labryothek.yfserver.de/mods/blueprint-1.zip) (interface).
 3. Open `mod.json` with a text editor and give the mod its own `id`, `name` and `author`.
 4. Put your files in the place of those of the template.
 5. Go back to the game: **Mods > Installed** shows your mod, and what is wrong with it if the game cannot use it.

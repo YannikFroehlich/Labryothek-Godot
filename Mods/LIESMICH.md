@@ -22,7 +22,8 @@ Dafür brauchst du einen PC. Was du dort baust, läuft auch auf Handys.
 2. Nimm einen unserer Mods als Vorlage und entpacke ihn dort in einen eigenen Ordner:
    [Three Old Plans](https://labryothek.yfserver.de/mods/three-old-plans-1.zip) (Labyrinthe),
    [Rainy Night](https://labryothek.yfserver.de/mods/rainy-night-1.zip) (Klang),
-   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (Aussehen) oder, für eine Oberfläche, einen der Ordner [hier](.), zum Beispiel [Blueprint](blueprint).
+   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (Aussehen) oder
+   [Blueprint](https://labryothek.yfserver.de/mods/blueprint-1.zip) (Oberfläche).
 3. Öffne `mod.json` mit einem Texteditor und gib dem Mod eine eigene `id`, einen `name` und einen `author`.
 4. Lege deine Dateien an die Stelle der Dateien aus der Vorlage.
 5. Zurück ins Spiel: **Mods > Installiert** zeigt deinen Mod, und was daran nicht stimmt, falls das Spiel ihn nicht benutzen kann.
