@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "blueprint",
+  "name": "Blueprint",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "White lines on blue paper: menus, map and pages as if an architect had drawn them.",
+    "de": "Weiße Linien auf blauem Papier: Menüs, Karte und Seiten wie vom Architekten gezeichnet.",
+    "es": "Líneas blancas sobre papel azul: menús, mapa y páginas como trazados por un arquitecto.",
+    "fr": "Des lignes blanches sur papier bleu : menus, carte et pages comme tracés par un architecte.",
+    "pt": "Linhas brancas em papel azul: menus, mapa e páginas como desenhados por um arquiteto.",
+    "ru": "Белые линии на синей бумаге: меню, карта и страницы словно начерчены архитектором.",
+    "zh": "蓝纸白线：菜单、地图和书页仿佛出自建筑师之手。"
+  }
+}

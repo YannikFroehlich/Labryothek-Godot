@@ -64,8 +64,8 @@ public partial class Menu
     {
         var chapter = Core.Story.Chapters[chapterShown];
         var lines = Sheet();
-        InkOn(lines, Languages.Say("Chapter {0}", chapterShown + 1), 24, "8a6a3c");
-        InkOn(lines, chapter.Title, 56, "7a1f14");
+        InkOn(lines, Languages.Say("Chapter {0}", chapterShown + 1), 24, "ink_quiet");
+        InkOn(lines, chapter.Title, 56, "ink_title");
         Gap(6);
         Paragraph(lines, chapter.Text, 260);
         Buttons(("Begin", () =>
@@ -77,7 +77,7 @@ public partial class Menu
 
     private void Paragraph(Container where, string text, float high)
     {
-        var label = InkOn(where, text, 30, "2a1a10");
+        var label = InkOn(where, text, 30, "ink");
         (label.AutowrapMode, label.CustomMinimumSize, label.VerticalAlignment) = (TextServer.AutowrapMode.WordSmart, new Vector2(680, high), VerticalAlignment.Center);
     }
 
@@ -107,12 +107,12 @@ public partial class Menu
         if (Told <= done)
             options.SetText("story", "chapters", $"{done + 1}");
         var lines = Sheet();
-        InkOn(lines, last ? "The end" : Languages.Say("Chapter {0}", done + 1), 24, "8a6a3c");
-        InkOn(lines, chapter.Title, 56, "7a1f14");
+        InkOn(lines, last ? "The end" : Languages.Say("Chapter {0}", done + 1), 24, "ink_quiet");
+        InkOn(lines, chapter.Title, 56, "ink_title");
         if (last)
             Paragraph(lines, Core.Story.Ending, 250);
-        InkOn(lines, Time(wonIn), 56, "2a1a10");
-        InkOn(lines, wonCaught switch { _ when chapter.Ghosts == Haunting.Asleep => "The golden book is yours", 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }, 26, "5b4326");
+        InkOn(lines, Time(wonIn), 56, "ink");
+        InkOn(lines, wonCaught switch { _ when chapter.Ghosts == Haunting.Asleep => "The golden book is yours", 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }, 26, "ink_soft");
         Earned(lines);
         if (last)
             Buttons(("Main menu", () => ToMain?.Invoke()));
@@ -123,7 +123,7 @@ public partial class Menu
     private void Earned(Container lines)
     {
         foreach (var deed in earned)
-            InkOn(lines, Languages.Say("Achievement: {0}", Tr(deed.Title)), 28, "9a5a00");
+            InkOn(lines, Languages.Say("Achievement: {0}", Tr(deed.Title)), 28, "ink_accent");
     }
 
     // ---- Achievements ----
@@ -156,12 +156,15 @@ public partial class Menu
         foreach (var deed in Deeds.All)
         {
             bool has = Records.Has(options, deed.Id);
-            var lines = new VBoxContainer { CustomMinimumSize = new Vector2(Math.Max(475, Finger * 7.2f), 0) }; // larger print needs more room
+            var lines = new VBoxContainer();
             lines.AddThemeConstantOverride("separation", -4);
             grid.AddChild(lines);
             into = lines;
             Text(deed.Title, 24, has ? Gold : Frame with { A = 0.7f });
-            Text(deed.Text, 17, has ? Wheat : Frame with { A = 0.7f }).ClipText = true;
+            var says = Text(deed.Text, 17, has ? Wheat : Frame with { A = 0.7f });
+            float least = Math.Max(475, Finger * 7.2f), most = (Size.X - 230) * (grid.GetChildCount() % 2 == 1 ? 0.58f : 0.42f); // larger print needs more room; the long ones are on the left
+            lines.CustomMinimumSize = new Vector2(Mathf.Clamp(says.GetMinimumSize().X, least, Math.Max(least, most)), 0);
+            says.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         }
         into = column;
         Gap(4);
@@ -182,13 +185,13 @@ public partial class Menu
     private void ShowNote()
     {
         var lines = Sheet();
-        InkOn(lines, "Torn from a notebook", 24, "8a6a3c");
+        InkOn(lines, "Torn from a notebook", 24, "ink_quiet");
         Gap(10);
         var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         row.AddThemeConstantOverride("separation", 50);
         lines.AddChild(row);
         foreach (var sign in noted)
-            row.AddChild(new TextureRect { Texture = Main.SignPicture(sign), CustomMinimumSize = new Vector2(130, 130), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, SelfModulate = new Color("5a2f10") });
+            row.AddChild(new TextureRect { Texture = Main.SignPicture(sign), CustomMinimumSize = new Vector2(130, 130), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, SelfModulate = Skin.Tint("ink_soft") });
         string Name(Sign sign) => Tr(sign switch { Sign.Sun => "the sun", Sign.Moon => "the moon", _ => "the star" });
         Paragraph(lines, Languages.Say("First {0}, then {1}, and {2} last. Pull them in this order, or the house will hear you.", Name(noted[0]), Name(noted[1]), Name(noted[2])), 160);
         Buttons(("Continue", () => Continue?.Invoke()));

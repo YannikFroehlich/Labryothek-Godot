@@ -56,7 +56,9 @@ public class ModTests
     /// <summary>
     /// What is wrong with a mod of these files, and what is not used.
     /// </summary>
-    private static string Wrong(params (string, object)[] files) => With(mod => string.Join("|", mod.Check(Game, out var unused).Concat(unused.Select(u => $"unused {u}"))), About, files.Append(("preview.png", Png(640, 360))).ToArray());
+    private static string Wrong(params (string, object)[] files) => WrongIn(About, files);
+
+    private static string WrongIn(string about, params (string, object)[] files) => With(mod => string.Join("|", mod.Check(Game, out var unused).Concat(unused.Select(u => $"unused {u}"))), about, files.Append(("preview.png", Png(640, 360))).ToArray());
 
     [TestMethod]
     public void AModOfEveryKindIsTaken()
@@ -116,7 +118,7 @@ public class ModTests
     [TestMethod]
     public void WhatIsNoModIsRefused()
     {
-        foreach (string about in new[] { "", "[]", "null", "{", "{}", About.Replace("a-test", "../x"), About.Replace("a-test", "con"), About.Replace("a-test", "a-test\\n"), About.Replace(": 2", ": 0"), About.Replace(": 1", ": 2"), About.Replace("\"Me\"", "null"),
+        foreach (string about in new[] { "", "[]", "null", "{", "{}", About.Replace("a-test", "../x"), About.Replace("a-test", "con"), About.Replace("a-test", "a-test\\n"), About.Replace(": 2", ": 0"), About.Replace(": 1", ": 3"), About.Replace("\"Me\"", "null"),
                      About.Replace("\"Test\"", "\"\""), About.Replace("\"en\"", "\"English\""), About.Replace("One", new string('x', 301)), About.Replace("{ \"en\": \"One\", \"de\": \"Eins\" }", "null") })
             Assert.ThrowsException<InvalidDataException>(() => With(mod => 0, about), about);
         Assert.ThrowsException<InvalidDataException>(() => With(mod => 0, About, ("Looks/stone_tiles_02_color.png", "a"), ("Looks/stone_tiles_02_color.webp", "b")), "twice");
@@ -153,6 +155,27 @@ public class ModTests
         StringAssert.Contains(Wrong(), "nothing in it");
         // Unpacked it is larger than it may be
         Assert.IsTrue(Wrong(("Mazes/a.json", new string(' ', 2_000_001))).Contains("larger"));
+    }
+
+    [TestMethod]
+    public void AnInterfaceIsLookedAt()
+    {
+        const string File = InterfaceFile.Name, Font = "Interface/letters.ttf";
+        byte[] its = Game(File)!, font = System.IO.File.ReadAllBytes(Path.Combine(Repository, "Mods", "eight-bit", Font));
+        InterfaceFile.Check(its, its); // the game keeps its own rules
+        string about = About.Replace(": 1", ": 2");
+        var good = new (string, object)[] { (File, "{ \"text\": \"#fff0f0\", \"panel\": \"#00000080\", \"corners\": 0, /* a note */ \"letters\": \"Arial, sans-serif\", }"), (Font, font), ("Interface/pointer.png", Png(32, 32)), ("Interface/button.png", Png(96, 48)) };
+        Assert.AreEqual("", WrongIn(about, good));
+        Assert.AreEqual("interface", With(mod => string.Join(",", mod.Kinds), about, good));
+        StringAssert.Contains(Wrong(good), "\"format\" has to be 2");
+        foreach (var (name, content, problem) in new (string, object, string)[]
+                 {
+                     (File, "{", "no valid JSON"), (File, "[]", "names with their values"), (File, "{\"txt\":\"#ffffff\"}", "knows no \"txt\""), (File, "{\"text\":\"red\"}", "has to be a colour"), (File, "{\"text\":3}", "has to be a colour"),
+                     (File, "{\"corners\":99}", "from 0 to 30"), (File, "{\"corners\":\"1\"}", "from 0 to 30"), (File, "{\"letters\":[]}", "names of fonts"), ("Interface/pointer.png", Png(200, 200), "square"), ("Interface/pointer.png", Png(32, 16), "square"),
+                     ("Interface/button_hover.png", Png(4, 4), "from 8 x 8"), (Font, "x", "TrueType"), (Font, font[..2000], "cut off"), (Font, Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(font).Replace("glyf", "CFF ")), "plain TrueType"),
+                     ("Interface/letters.otf", font, "unused"), ("Interface/cursor.png", Png(32, 32), "unused")
+                 })
+            StringAssert.Contains(WrongIn(about, (name, content)), problem, $"{name}: {content}");
     }
 
     [TestMethod]

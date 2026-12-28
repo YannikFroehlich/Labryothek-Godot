@@ -34,7 +34,7 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet test Labryothek.sln
       - run: python3 Relay/server.py --selftest && python3 Leaderboard/server.py --selftest
-      - run: dotnet run --project Mods/Tool -- Mods/three-old-plans Mods/rainy-night Mods/moonlit-library # the game may have changed what they build on
+      - run: dotnet run --project Mods/Tool -- $(dirname Mods/*/mod.json) # the game may have changed what they build on
 
       # Last tag + 1 patch; "[minor]" or "[major]" in the commit message (squash merge: the PR title) bumps more.
       # No tag yet: 1.0.0.

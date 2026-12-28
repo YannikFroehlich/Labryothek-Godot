@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "case-file",
+  "name": "Case File",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "The library as an investigation: light paper, typewriter, red stamp and a magnifying glass.",
+    "de": "Die Bibliothek als Ermittlungsakte: helles Papier, Schreibmaschine, roter Stempel und eine Lupe.",
+    "es": "La biblioteca como expediente: papel claro, máquina de escribir, sello rojo y una lupa.",
+    "fr": "La bibliothèque comme une enquête : papier clair, machine à écrire, tampon rouge et une loupe.",
+    "pt": "A biblioteca como uma investigação: papel claro, máquina de escrever, carimbo vermelho e uma lupa.",
+    "ru": "Библиотека как следственное дело: светлая бумага, пишущая машинка, красная печать и лупа.",
+    "zh": "把图书馆当作一桩案件：浅色纸张、打字机、红色印章和一把放大镜。"
+  }
+}

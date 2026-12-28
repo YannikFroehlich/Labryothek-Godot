@@ -4,6 +4,8 @@ shader_type canvas_item;
 uniform float age = 0.0;    // seconds
 uniform float leaves = 2.1; // when it burns away
 uniform float aspect = 1.78;
+uniform vec3 claws;         // takes the place of all the red
+uniform float pixels = 1.0;
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -23,6 +25,8 @@ float cloud(vec2 p) {
 
 void fragment() {
 	vec2 p = (UV - 0.5) * vec2(aspect, 1.0);
+	if (pixels > 1.0)
+		p = (floor(p * 900.0 / pixels) + 0.5) * pixels / 900.0;
 	float near = 9.0, across = 0.0, streak = 0.0;
 	for (int i = 0; i < 4; i++) { // how far from a cut: < 0 inside
 		float n = float(i) - 1.5, slow = clamp(age * 5.5 - float(i) * 0.12, 0.0, 1.0);
@@ -55,5 +59,5 @@ void fragment() {
 	float burnt = (age - leaves) * 1.5, rest = cloud(p * 3.2 + 5.0) + 0.25 * length(p);
 	float edge = rest - burnt;
 	color += vec3(1.0, 0.24, 0.05) * exp(-abs(edge) * 45.0) * step(leaves, age) * 1.2;
-	COLOR = vec4(color, alpha * smoothstep(-0.01, 0.02, edge));
+	COLOR = vec4(claws * color.r + vec3(0.0, color.gb), alpha * smoothstep(-0.01, 0.02, edge));
 }

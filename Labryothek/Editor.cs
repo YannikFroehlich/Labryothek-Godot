@@ -106,9 +106,8 @@ public partial class Editor : Control
     private void BuildPanel()
     {
         var back = new PanelContainer { AnchorBottom = 1, OffsetLeft = 24, OffsetTop = 20, OffsetRight = 540, OffsetBottom = -20 };
-        var wood = new StyleBoxFlat { BgColor = new Color(0.075f, 0.043f, 0.024f, 0.9f), BorderColor = new Color("9f8858") with { A = 0.6f }, ContentMarginLeft = 24, ContentMarginRight = 24, ContentMarginTop = 10, ContentMarginBottom = 16 };
-        wood.SetBorderWidthAll(2);
-        wood.SetCornerRadiusAll(8);
+        var wood = Skin.Box(Skin.Tint("board") with { A = 0.9f }, Skin.Tint("quiet") with { A = 0.6f }, round: 8);
+        (wood.ContentMarginLeft, wood.ContentMarginRight, wood.ContentMarginTop, wood.ContentMarginBottom) = (24, 24, 10, 16);
         back.AddThemeStyleboxOverride("panel", wood);
         AddChild(back);
         var panel = new VBoxContainer();
@@ -168,7 +167,7 @@ public partial class Editor : Control
             button.AddThemeFontSizeOverride("font_size", 15);
             foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "focus" })
             {
-                var box = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+                var box = (StyleBox)Theme.GetStylebox(state, "Button").Duplicate();
                 (box.ContentMarginLeft, box.ContentMarginRight, box.ContentMarginTop, box.ContentMarginBottom) = (3, 3, 3, 3);
                 button.AddThemeStyleboxOverride(state, box);
             }
@@ -189,7 +188,7 @@ public partial class Editor : Control
             var button = new Button { Text = step > 0 ? "+" : "-", CustomMinimumSize = new Vector2(0, 34), FocusMode = FocusModeEnum.None };
             foreach (string state in new[] { "normal", "hover", "pressed", "disabled" })
             {
-                var box = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
+                var box = (StyleBox)Theme.GetStylebox(state, "Button").Duplicate();
                 (box.ContentMarginTop, box.ContentMarginBottom) = (0, 0);
                 button.AddThemeStyleboxOverride(state, box);
             }

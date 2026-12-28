@@ -15,7 +15,7 @@ public partial class Menu
     /// </summary>
     private static readonly string ModServer = Main.Argument("mods") ?? (Main.Argument("check") == null ? "https://labryothek.yfserver.de/mods" : "http://127.0.0.1:1");
     private static readonly string[] ModTabs = { "Discover", "Installed" };
-    private static readonly Dictionary<string, string> ModKinds = new() { ["mazes"] = "Mazes", ["sound"] = "Sound", ["look"] = "Look" };
+    private static readonly Dictionary<string, string> ModKinds = new() { ["mazes"] = "Mazes", ["interface"] = "Interface", ["sound"] = "Sound", ["look"] = "Look" };
 
     private int modTab;
     private Container? mods; // the list on the page
@@ -129,7 +129,7 @@ public partial class Menu
         else
         {
             if (Mods.Fell)
-                Text("The game did not end properly last time, so all mods are off", 24, new Color("ff8a70"));
+                Text("The game did not end properly last time, so all mods are off", 24, Warning);
             if (all.Count == 0)
                 Text("No mods yet. You find some under Discover.", 26, Frame);
             foreach (var mod in all)
@@ -198,7 +198,7 @@ public partial class Menu
     private Container ModCard(ModInfo mod, string fact, string problem, Texture2D? picture)
     {
         var card = new PanelContainer { MouseFilter = MouseFilterEnum.Pass }; // a finger on it pushes the list
-        var look = (StyleBoxFlat)Theme.GetStylebox("normal", "Button").Duplicate();
+        var look = Large("normal", 200);
         look.SetContentMarginAll(14);
         card.AddThemeStyleboxOverride("panel", look);
         mods!.AddChild(card);
@@ -218,8 +218,8 @@ public partial class Menu
         var kinds = (mod.Kinds ?? Array.Empty<string>()).Where(ModKinds.ContainsKey).Select(k => Tr(ModKinds[k]));
         foreach (var (text, size, color) in new[]
                  {
-                     (mod.Name, 32, Wheat), (string.Join("  ·  ", kinds.Append(fact).Append(mod.Author).Where(f => f != "")), 22, Gold),
-                     (mod.Text.Count > 0 ? mod.Says(TranslationServer.GetLocale()) : "", 22, Wheat), (problem, 22, new Color("ff8a70"))
+                     (mod.Name, 32, OnButton), (string.Join("  ·  ", kinds.Append(fact).Append(mod.Author).Where(f => f != "")), 22, GoldOnButton),
+                     (mod.Text.Count > 0 ? mod.Says(TranslationServer.GetLocale()) : "", 22, OnButton), (problem, 22, Warning)
                  })
         {
             if (text == "")

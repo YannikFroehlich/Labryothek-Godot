@@ -57,10 +57,10 @@ public partial class Menu
     {
         int found = Diary.Found(options);
         var lines = Sheet();
-        InkOn(lines, Languages.Say("Page {0} of {1}", shownPage + 1, Diary.Pages.Length), 24, "8a6a3c");
+        InkOn(lines, Languages.Say("Page {0} of {1}", shownPage + 1, Diary.Pages.Length), 24, "ink_quiet");
         into = lines;
         Gap(10);
-        var text = InkOn(lines, Diary.Pages[shownPage], 32, "2a1a10");
+        var text = InkOn(lines, Diary.Pages[shownPage], 32, "ink");
         (text.AutowrapMode, text.CustomMinimumSize, text.VerticalAlignment) = (TextServer.AutowrapMode.WordSmart, new Vector2(680, 300), VerticalAlignment.Center);
         into = column;
         Gap(12);

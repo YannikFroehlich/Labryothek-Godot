@@ -18,7 +18,7 @@ public partial class KeyCaps : PanelContainer
         lines = new BoxContainer { Vertical = !across };
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
-        AddThemeStyleboxOverride("panel", Box(new Color(0.07f, 0.045f, 0.03f, 0.72f), new Color(0.62f, 0.53f, 0.35f, 0.45f), 1, 10, size * 0.6f, size * 0.4f));
+        AddThemeStyleboxOverride("panel", Box(Skin.Tint("panel"), Skin.Tint("panel_edge"), 1, 10, size * 0.6f, size * 0.4f));
         lines.AddThemeConstantOverride("separation", across ? size * 4 / 3 : size / 4);
         AddChild(lines);
     }
@@ -57,10 +57,10 @@ public partial class KeyCaps : PanelContainer
                     continue;
                 }
                 var cap = new Label { Text = key, CustomMinimumSize = new Vector2(size * 1.5f, 0), HorizontalAlignment = HorizontalAlignment.Center };
-                var look = Box(new Color("efe0bd"), new Color("8d744a"), 0, 6, size * 0.4f, size * 0.08f);
+                var look = Box(Skin.Tint("key"), Skin.Tint("key_edge"), 0, 6, size * 0.4f, size * 0.08f);
                 look.BorderWidthBottom = Math.Max(2, size / 8); // seen a little from above, like a real key
                 cap.AddThemeStyleboxOverride("normal", look);
-                cap.AddThemeColorOverride("font_color", new Color("2a1a10"));
+                cap.AddThemeColorOverride("font_color", Skin.Tint("key_text"));
                 cap.AddThemeFontSizeOverride("font_size", size);
                 caps.AddChild(cap);
             }
@@ -94,7 +94,7 @@ public partial class KeyCaps : PanelContainer
 
         public override void _Draw()
         {
-            Color bone = new("efe0bd"), edge = new("8d744a"), gold = new("e8a21c");
+            Color bone = Skin.Tint("key"), edge = Skin.Tint("key_edge"), gold = Skin.Tint("key_lit"), dark = Skin.Tint("key_text");
             float w = Size.X, h = Size.Y, half = h * 0.42f;
             void Part(Rect2 at, Color color, int leftTop, int rightTop, int bottom)
             {
@@ -108,28 +108,27 @@ public partial class KeyCaps : PanelContainer
             Part(new Rect2(w / 2 + 0.7f, 1.5f, w / 2 - 2.2f, half - 2), part == "right" ? gold : bone, 0, round, 0);
             bool wheel = part is "wheel" or "middle";
             float wide = w * (wheel ? 0.3f : 0.2f), high = h * (wheel ? 0.34f : 0.24f);
-            Part(new Rect2((w - wide) / 2 - 1.5f, h * 0.23f - high / 2 - 1.5f + 2, wide + 3, high + 3), new Color("2a1a10"), 4, 4, 4);
+            Part(new Rect2((w - wide) / 2 - 1.5f, h * 0.23f - high / 2 - 1.5f + 2, wide + 3, high + 3), dark, 4, 4, 4);
             Part(new Rect2((w - wide) / 2, h * 0.23f - high / 2 + 2, wide, high), wheel ? gold : edge, 3, 3, 3);
             if (part == "look") // to both sides
                 foreach (int way in new[] { -1, 1 })
                 {
                     var tip = new Vector2(w / 2 + way * w * 0.36f, h * 0.68f);
-                    DrawColoredPolygon(new[] { tip, tip + new Vector2(-way * w * 0.2f, -h * 0.11f), tip + new Vector2(-way * w * 0.2f, h * 0.11f) }, new Color("2a1a10"));
+                    DrawColoredPolygon(new[] { tip, tip + new Vector2(-way * w * 0.2f, -h * 0.11f), tip + new Vector2(-way * w * 0.2f, h * 0.11f) }, dark);
                 }
             if (part == "wheel") // up and down
                 foreach (int way in new[] { -1, 1 })
                 {
                     var tip = new Vector2(w / 2, h * 0.73f + way * h * 0.17f);
-                    DrawColoredPolygon(new[] { tip, tip + new Vector2(-w * 0.2f, -way * h * 0.12f), tip + new Vector2(w * 0.2f, -way * h * 0.12f) }, new Color("2a1a10"));
+                    DrawColoredPolygon(new[] { tip, tip + new Vector2(-w * 0.2f, -way * h * 0.12f), tip + new Vector2(w * 0.2f, -way * h * 0.12f) }, dark);
                 }
         }
     }
 
     private static StyleBoxFlat Box(Color fill, Color border, int width, int round, float beside, float above)
     {
-        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = beside, ContentMarginRight = beside, ContentMarginTop = above, ContentMarginBottom = above };
-        box.SetBorderWidthAll(width);
-        box.SetCornerRadiusAll(round);
+        var box = Skin.Box(fill, border, width, round);
+        (box.ContentMarginLeft, box.ContentMarginRight, box.ContentMarginTop, box.ContentMarginBottom) = (beside, beside, above, above);
         return box;
     }
 }

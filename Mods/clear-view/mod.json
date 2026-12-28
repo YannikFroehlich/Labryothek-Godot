@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "clear-view",
+  "name": "Clear View",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Easy to read: plain letters, strong contrast, a map in black and white and a large pointer.",
+    "de": "Gut lesbar: schlichte Schrift, starker Kontrast, Karte in Schwarz und Weiß und ein großer Mauszeiger.",
+    "es": "Fácil de leer: letra sencilla, mucho contraste, mapa en blanco y negro y un puntero grande.",
+    "fr": "Facile à lire : lettres simples, fort contraste, carte en noir et blanc et grand curseur.",
+    "pt": "Fácil de ler: letras simples, contraste forte, mapa em preto e branco e um ponteiro grande.",
+    "ru": "Легко читать: простые буквы, сильный контраст, чёрно-белая карта и большой указатель.",
+    "zh": "清晰易读：简洁的字体、强烈的对比、黑白地图和大号指针。"
+  }
+}

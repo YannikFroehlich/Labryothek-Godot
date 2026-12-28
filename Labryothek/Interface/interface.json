@@ -1,0 +1,88 @@
+{
+  // The colours and shapes of everything that is written on the screen. A mod with a file of this name needs only what it changes.
+  // Colours: "#rrggbb", and two more digits if it shall not be solid.
+
+  // The menus. They lie on the library, darkened by the shade
+  "text": "#f5deb3",
+  "accent": "#e0b23a",          // best times, the edge of a button under the pointer
+  "quiet": "#9f8858",           // small print, edges
+  "warning": "#ff8a70",
+  "shade": "#000000",
+  "board": "#130b06",           // of the Level Builder
+
+  // Buttons and cards
+  "button": "#2a1a10d9",
+  "button_edge": "#9f885899",
+  "button_hover": "#4a2e1b",
+  "button_pressed": "#7a5220",  // also one that is switched on
+  "button_chosen": "#8a5f28",   // switched on, with the pointer on it
+  "button_text": "#f5deb3",
+  "button_text_hover": "#f5deb3",
+  "button_text_pressed": "#f5deb3",
+  "button_accent": "#e0b23a",
+  "button_quiet": "#9f8858",
+  "card": "#4a2f16",            // of the chosen maze
+  "corners": 6,                 // how round: 0 to 30
+  "edge": 2,                    // how wide: 0 to 8
+  "slant": 0,                   // -0.5 to 0.5
+  "slice": 24,                  // of button.png: so many pixels on each side keep their size
+
+  // Sliders and scroll bars
+  "groove": "#140b06",
+  "slider": "#7a5220",
+  "slider_hover": "#a8752c",
+  "knob": "#8a5f28",
+
+  // Text fields
+  "field": "#1a1a1a99",
+  "field_text": "#dfdfdf",
+
+  // Pages: the victory, the diary, the story
+  "paper": "#edd49e",
+  "paper_dark": "#c29961",
+  "paper_frame": "#996114",
+  "paper_ornaments": 1,         // 0 = straight edges, and a frame without ornaments
+  "paper_grid": 0,              // so far apart are the lines on it: 0 to 100, 0 = none
+  "seal": "#800d0a",
+  "glory": "#ffb33d",           // the light behind the victory
+  "ink": "#2a1a10",
+  "ink_title": "#7a1f14",
+  "ink_accent": "#9a5a00",
+  "ink_soft": "#5b4326",
+  "ink_quiet": "#8a6a3c",
+
+  // While playing
+  "hud_text": "#f5deb3",
+  "panel": "#120b08b8",         // behind the hints
+  "panel_edge": "#9e875973",
+  "key": "#efe0bd",             // the keys in the hints, and the signs on the buttons of a phone
+  "key_edge": "#8d744a",
+  "key_text": "#2a1a10",
+  "key_lit": "#e8a21c",         // the button of the mouse that is meant
+  "touch": "#1a120a",           // the buttons of a phone
+  "notice": "#0d0704db",
+  "notice_edge": "#c99a3a",
+  "notice_text": "#f5deb3",
+  "notice_quiet": "#c9ab74",
+  "caught": "#efe0bd",
+  "caught_quiet": "#c98a74",
+  "claws": "#ff0000",           // what shines through when the ghost tears the picture apart
+  "loading": "#e2c48a",
+
+  // The map
+  "map_ground": "#1a120b",
+  "map_edge": "#9f8858",        // also around the buttons of a phone
+  "map_floor": "#b89f72",
+  "map_hall": "#d0b888",
+  "map_wall": "#2a1d14",
+  "map_rim": "#6b4a2b",         // the floor along the walls
+  "map_hint": "#f2d45c",
+  "map_you": "#ffffff",
+  "map_north": "#e04a3a",
+
+  "saturation": 1,              // of the maze: 0 = black and white
+  "pixels": 1,                  // 2 to 8: paper, map and claws in large pixels
+  "letters": "",                // fonts of the device: the first one it has, like "Georgia, serif". They come before letters.ttf
+  "pointer_x": 0,               // which pixel of pointer.png points
+  "pointer_y": 0
+}

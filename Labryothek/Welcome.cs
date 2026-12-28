@@ -97,8 +97,7 @@ public partial class Menu
             Welcomed = true;
             Learn?.Invoke();
         });
-        foreach (string state in new[] { "normal", "hover" })
-            next.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button"));
+        Stress(next);
         if (last)
             Button("Main menu", () =>
             {

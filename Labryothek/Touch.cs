@@ -36,7 +36,8 @@ public partial class Touch : Control
     };
     private static readonly Dictionary<string, ImageTexture> Pictures = new();
 
-    private static readonly Color Bone = new("efe0bd"), Lit = new(1.25f, 0.85f, 0.28f), Idle = new(1, 1, 1, 0.45f);
+    private static readonly Color Bone = Skin.Tint("key"), Plate = Skin.Tint("touch"), Idle = new(1, 1, 1, 0.45f);
+    private static readonly Color Lit = Skin.Tint("key_lit") is var lit ? new(1.25f * lit.R / Math.Max(0.1f, Bone.R), 1.25f * lit.G / Math.Max(0.1f, Bone.G), 1.25f * lit.B / Math.Max(0.1f, Bone.B)) : default; // the sign gets this colour
 
     private readonly Dictionary<string, Control> buttons = Places.ToDictionary(p => p.action, p => Icon(p.action, p.size));
     private readonly VirtualJoystick stick = new() { JoystickMode = VirtualJoystick.JoystickModeEnum.Following, ClampzoneRatio = 0.75f };
@@ -65,7 +66,7 @@ public partial class Touch : Control
             AddChild(button);
         foreach (string state in new[] { "normal", "pressed" })
         {
-            stick.AddThemeStyleboxOverride($"{state}_joystick", Round(new Color(0.1f, 0.07f, 0.04f, 0.35f)));
+            stick.AddThemeStyleboxOverride($"{state}_joystick", Round(Plate with { A = 0.35f }));
             stick.AddThemeStyleboxOverride($"{state}_tip", Round(Bone with { A = state == "pressed" ? 0.9f : 0.6f }));
         }
         AddChild(stick);
@@ -74,7 +75,7 @@ public partial class Touch : Control
 
     private static StyleBoxFlat Round(Color fill)
     {
-        var box = new StyleBoxFlat { BgColor = fill, BorderColor = new Color("9f8858"), CornerDetail = 20 };
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = Skin.Tint("map_edge"), CornerDetail = 20 };
         box.SetBorderWidthAll(3);
         box.SetCornerRadiusAll(999);
         return box;
@@ -93,7 +94,7 @@ public partial class Touch : Control
             Pictures[action] = drawn = ImageTexture.CreateFromImage(image);
         }
         var plate = new Panel { CustomMinimumSize = new Vector2(size, size), MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        plate.AddThemeStyleboxOverride("panel", Round(new Color(0.1f, 0.07f, 0.04f, 0.6f)));
+        plate.AddThemeStyleboxOverride("panel", Round(Plate with { A = 0.6f }));
         plate.AddChild(new TextureRect
         {
             Texture = drawn, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, SelfModulate = Bone, MouseFilter = MouseFilterEnum.Ignore,
