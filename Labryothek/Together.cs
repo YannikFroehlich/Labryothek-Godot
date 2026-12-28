@@ -354,6 +354,7 @@ public partial class Main
         if (!Together || guest || Loading)
             return;
         dreadDark = 0.5f; // the last place heard of may be the one where they were caught
+        WarnAgain();
         foreach (var ghost in Ghosts)
             ghost.Reset();
         if (plan != null)

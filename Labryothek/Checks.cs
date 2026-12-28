@@ -176,6 +176,7 @@ public partial class Main
         Expect(button != null, $"button {text}");
         if (button == null)
             return;
+        button.ReleaseFocus(); // one that has it already would stay where it is
         button.GrabFocus(); // scrolls it into view
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -367,7 +368,8 @@ public partial class Main
     }
 
     /// <summary>
-    /// Without the torch no clock shines in the dark: neither its brass nor its enamel. Needs "--plan=any" and a window.
+    /// Without the torch no clock shines in the dark: neither its brass nor its enamel. A candle in the room lights it like the wall behind it. Needs "--plan=any" and a window;
+    /// "--quality=0" to "2" for the other presets.
     /// </summary>
     private async Task CheckMetal()
     {
@@ -376,7 +378,8 @@ public partial class Main
         Play();
         game.Ghost = null;
         figure!.Visible = false;
-        options.Preset = 3;
+        if (Argument("quality") == null)
+            options.Preset = 3;
         int n = 0;
         foreach (var thing in plan!.Things.Where(t => t.Kind == "clock").Take(3))
         {
@@ -384,6 +387,7 @@ public partial class Main
             var stand = new[] { 0.4f, -0.4f, 0, 0.9f, -0.9f }.Select(turn => at + Vector2.Right.Rotated((float)thing.Turn + turn)).Where(p => Free(p.X, p.Y)).DefaultIfEmpty(at).First();
             (x, z, yaw, pitch) = (stand.X, stand.Y, Mathf.Atan2(at.X - stand.X, stand.Y - at.Y), -0.05f);
             n++;
+            float most = maze.Decor.LightNear(new Vector3(at.X, 0, at.Y), 3.5f) ? 0.45f : 0.2f;
             foreach (bool dark in new[] { false, true })
             {
                 fuel = dark ? 0 : BurnSeconds;
@@ -394,7 +398,7 @@ public partial class Main
                 var (wide, high) = (seen.GetWidth(), seen.GetHeight());
                 var bright = Enumerable.Range(0, 100 * 100).Select(i => seen.GetPixel(wide * (40 + i % 100 / 5) / 100, high * (7 + i / 100 * 45 / 100) / 100).Luminance).Order().ElementAt(9900);
                 GD.Print($"clock {n} {(dark ? "in the dark" : "by the torch")}: {bright:0.00}");
-                Expect(!dark || bright < 0.2f, $"clock {n} shines in the dark: {bright:0.00}");
+                Expect(!dark || bright < most, $"clock {n} shines in the dark: {bright:0.00}, at most {most:0.00}");
             }
         }
     }
@@ -486,6 +490,7 @@ public partial class Main
         await Wait(2.5f);
         Expect(caught == 1, "and catches whoever stays there");
         await Wait(CaughtSeconds);
+        Expect(spotted <= 0 && calmFor <= 0, "whoever starts anew hears it scream before it comes");
         await Press(Key.Escape);
         await Click("Main menu");
         await Click("Play");

@@ -98,6 +98,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   Paintings: four portraits whose eyes follow you are painted by `portrait.gdshader`, twelve more come from `Pictures/gemaelde.png`: scenes rendered in Blender and turned into brush strokes. None hangs twice before all of them were there.
   F hides under a table like in a wardrobe: you crawl there on hands and knees between two of its legs, the cloth gives way, and can look all the way round; you come out where you look; crouching behind furniture keeps you out of the ghost's sight.
 - The hunting ghost is a little faster than a running player, so on a straight way it wins. Break its sight round two or three corners: it goes to where it lost you, looks around there and hears nothing meanwhile.
+  It starts at least 24 cells of way from you (`Ghost.FairStart`), behind the first locked door if there is no such place before it, and at another random place each time it caught you.
 - Hunting from afar the ghost comes on all fours, close by it gets up; its face follows you.
 - The ghost (`GhostFigure.cs`) is a sculpted figure like the player: an ink-soaked archivist with four arms, the small pair covers its eyes
   until it sees you. It strides, listens, searches close to the floor, tears its hands away and screams, hunts, and grabs you. The picture

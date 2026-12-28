@@ -1678,6 +1678,7 @@ public partial class Main : Node3D
             return;
 
         caughtTime = -1;
+        WarnAgain();
         game.Respawn();
         if (Guest)
             Rpc(MethodName.ResetGhosts);

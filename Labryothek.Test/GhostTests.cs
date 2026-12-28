@@ -230,7 +230,33 @@ namespace Labryothek.Test
         public void Create_OnThePlayersSideOfALockedDoor()
         {
             for (int seed = 0; seed < 50; seed++)
-                Assert.IsTrue(Ghost.Create(CreateGame("######################", "#SK.........D.......E#", "######################"), new Random(seed))!.X < 12);
+                Assert.IsTrue(Ghost.Create(CreateGame(LockedLate), new Random(seed))!.X < 28);
+        }
+
+        // Before the door there is room for the ghost in the first one, not in the others
+        private static readonly string[] LockedLate = { "######################################", "#SK.........................D.......E#", "######################################" };
+        private static readonly string[] LockedEarly = { "######################################", "#SK.........D.......................E#", "######################################" };
+        private static readonly string[] LockedAndSmall = { "######################", "#SK.........D.......E#", "######################" };
+
+        [TestMethod]
+        public void Create_BehindALockedDoorIfThereIsNoRoomOnThePlayersSide()
+        {
+            for (int seed = 0; seed < 50; seed++)
+                Assert.IsTrue(Ghost.Create(CreateGame(LockedEarly), new Random(seed))!.X > 1 + Ghost.FairStart);
+            Assert.IsTrue(Ghost.Create(CreateGame(LockedAndSmall), new Random(1))!.X > 19, "as far as it goes");
+        }
+
+        [TestMethod]
+        public void Reset_GoesFarAwayButNotAlwaysToTheSamePlace()
+        {
+            var ghost = CreateGhost(CreateGame(Corners));
+            var homes = Enumerable.Range(0, 40).Select(_ =>
+            {
+                ghost.Reset();
+                return ghost.Home;
+            }).ToList();
+            Assert.IsTrue(homes.All(h => h.y <= 3), "too close to the start");
+            Assert.IsTrue(homes.Distinct().Count() > 5, "there again");
         }
 
         [TestMethod]

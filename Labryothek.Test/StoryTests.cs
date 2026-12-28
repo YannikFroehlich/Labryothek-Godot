@@ -88,7 +88,7 @@ namespace Labryothek.Test
             Assert.IsTrue(with >= 1, "none of 3 mazes has one");
         }
 
-        private static GameLogic Any()
+        internal static GameLogic Any()
         {
             var map = new List<Cell> { new() { X = 1, Y = 1, Type = CellType.Start }, new() { X = 2, Y = 1, Type = CellType.End } };
             map.AddRange(Enumerable.Range(0, 12).Select(i => (x: i % 4, y: i / 4)).Where(c => c.y != 1 || c.x is 0 or 3).Select(c => new Cell { X = c.x, Y = c.y, Type = CellType.Wall }));
