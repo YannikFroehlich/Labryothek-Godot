@@ -13,7 +13,7 @@ public static class Controls
         ("forward", "Walk forward", "key W", ""), ("back", "Walk back", "key S", ""), ("left", "Step left", "key A", ""), ("right", "Step right", "key D", ""),
         ("sprint", "Sprint", "key Shift", "axis TriggerRight"), ("sneak", "Sneak", "key Ctrl", "axis TriggerLeft"),
         ("lean_left", "Lean left", "key Q", "button LeftShoulder"), ("lean_right", "Lean right", "key E", "button RightShoulder"),
-        ("hide", "Use doors, wardrobes", "key F", "button X"), ("hint", "Show the way", "key H", "button Y"), ("pause", "Pause", "key P", "button Start"),
+        ("hide", "Use doors, wardrobes", "key F", "button X"), ("hint", "Show the way", "key H", "button Y"), ("sign", "Sign for your partner", "key T", "button DpadUp"), ("pause", "Pause", "key P", "button Start"),
         ("new_maze", "New maze", "key N", ""), ("graphics", "Switch graphics", "key G", ""), ("fullscreen", "Fullscreen", "key F11", "")
     };
 
@@ -180,11 +180,11 @@ public static class Controls
     /// <summary>
     /// The help on the screen, for the device in use.
     /// </summary>
-    public static (string[] keys, string text)[] Help(Options options)
+    public static (string[] keys, string text)[] Help(Options options, bool together = false)
     {
         string Of(string action) => Name(options, action);
         var walk = Touching ? new[] { "Touch walk" } : UsingPad ? new[] { options["swapsticks"] > 0 ? "Right stick" : "Left stick" } : new[] { "forward", "left", "back", "right" }.Select(Of).ToArray();
         return new[] { (walk, "Walk"), (new[] { Of("sprint") }, "Sprint"), (new[] { Of("sneak") }, "Sneak"), (new[] { Of("lean_left"), Of("lean_right") }, "Lean"),
-            (new[] { Of("hide") }, "Use doors and wardrobes"), (new[] { Of("hint") }, "Show the way"), (new[] { UsingPad ? Of("pause") : "Esc" }, "Menu") };
+            (new[] { Of("hide") }, "Use doors and wardrobes"), (new[] { Of("hint") }, "Show the way"), (new[] { Of("sign") }, "Sign for your partner"), (new[] { UsingPad ? Of("pause") : "Esc" }, "Menu") }.Where(line => together || line.Item2 != "Sign for your partner").ToArray();
     }
 }

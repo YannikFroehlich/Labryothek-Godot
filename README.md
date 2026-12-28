@@ -9,7 +9,8 @@ doors, keep your torch burning, and hide from the archivist who has been reading
 - Leave a maze in the middle and go on with it later, even after the game was closed
 - A story in six chapters, and 18 achievements
 - A flooded cellar and a creaking attic; riddles with books that open a secret way
-- Together: two players in one maze, in the same network or over the internet
+- Together: two players in one maze or through the whole story, in the same network or over the internet, with a sign to show each other something
+- Subtitles for sounds with an arrow to where they come from, and larger texts
 - Daily mazes that are the same for everybody, with a list of the best, map codes to play a maze again, and a diary of twelve pages to find
 - A level builder for mazes of free shapes
 - Mods: mazes, sounds, looks and whole interfaces made by others, installed and updated right in the game ([make your own](Mods/README.md))
@@ -32,6 +33,7 @@ left thumb walks, right thumb looks around, the rest are buttons on the screen. 
 | Q / E | lean round a corner |
 | F | open doors, climb into wardrobes, hide under tables, take keys, light the torch, pull books, read notes |
 | H | show the way to the next key or the goal |
+| T | with two players: show the partner a place, or a ghost you look at |
 | Esc | pause and settings |
 
 Every key and controller button can be changed in the settings.
@@ -131,7 +133,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   and a magic circle; it bursts into light when found.
 - Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
   controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
-  RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, Start menu; in menus A picks, B goes back, LB/RB change the page.
+  RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, D-pad up sign for the partner, Start menu; in menus A picks, B goes back, LB/RB change the page.
 - The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
@@ -142,7 +144,10 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - On a phone the device itself vibrates (`Main.Buzz`), with the same strength option as the controller (Settings > Touch).
 - The story (`Story.cs` in the core, `Pages.cs`): six chapters, each a fixed maze with its own ghosts. In the last one the golden book has to be carried back to the start.
 - Achievements and statistics (`Deeds.cs` in the core, `Pages.cs`), in the main menu. They are kept in `settings.cfg`; mazes from the level builder on trial and the tutorial do not count.
-- Together (`Together.cs`): one player opens the game, the other one types what it says there: over the internet the code of a room (`Online.cs`, WebSocket to the relay, which only passes messages on), in the same network the address (UDP port 24817). Both make the same maze from its code; the host leads the ghosts and the shelves, keys and doors count for both, each has a torch of their own. The partner is an orange dot on the map. Both need the same version.
+- Together (`Together.cs`): one player opens the game, the other one types what it says there: over the internet the code of a room (`Online.cs`, WebSocket to the relay, which only passes messages on), in the same network the address (UDP port 24817). Both make the same maze from its code; the host leads the ghosts and the shelves, keys and doors count for both, each has a torch of their own. The partner is an orange dot on the map. Both need the same version (`Speaks`: count it up when the messages between the two change).
+  A sign (`Signs.cs`) is seen by both through all walls and on the map for eight seconds. A chapter of the story: both read its page first, and the maze stands still until both have begun; in the last one, whoever takes the golden book has to carry it out, and it goes back when they are caught. Everybody's own story goes on only if the chapter was their next one.
+  `--only=host` and `--only=join` at the same time check it, both with `--room=<new file> --relay=ws://127.0.0.1:8197` and `RELAY_PORT=8197 python Relay/server.py`; with `--chapter=0` to `5` a chapter.
+- Subtitles (`Captions.cs`, Settings > Game): every sound goes through `Sounds.Play` or `Sounds.Vary`, which tell its name and place; the arrow turns with the view. Larger texts scale everything on the screen (`Main.TextScale`).
 - The list of the daily maze (`Scores.cs`, `Leaderboard/`) is switched off: `Menu.ScoreServer` is empty, so there is no button for it, nothing is asked or sent, and the own best times stay on the computer. With an address there, nothing is sent until the player types a name under Play > Daily > Today's best. The server keeps name, time and a hashed random number for 30 days. It would run with `docker compose up -d` in `Leaderboard/`, behind a tunnel for `labryothek.yfserver.de`.
 - Level builder (`PlanEditor.cs`, `Draft.cs` in the core): rooms in seven shapes, corridors, start, golden book, keys and doors, drawn on a board; "Generate" makes a maze to go on with. Undo, redo, and it says what is still missing. The draft is kept as `user://plan-draft.json`, saved mazes lie in `Documents/Labryothek` and under **Play > Custom**.
 - Mods (`Mod.cs` in the core, `Mods.cs`, `ModsPage.cs`): ZIPs in `user://mods`, and on a PC also ZIPs and folders in `Documents/Labryothek/Mods`. They are looked at before they are taken: only pictures, sounds, models, mazes and colours the game knows by name, and plain fonts, within limits, never code.

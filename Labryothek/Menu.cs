@@ -190,7 +190,7 @@ public partial class Menu : Control
                 Gap(30);
                 Button("Continue", () => Continue?.Invoke());
                 if (!Guest)
-                    Button(Testing || Learning || Fixed != null && !Together ? "Start again" : "New maze", () => Start?.Invoke());
+                    Button(Testing || Learning || Fixed != null && (!Together || Chapter >= 0) ? "Start again" : "New maze", () => Start?.Invoke());
                 if (!Testing && !Learning)
                     CopyCode();
                 Button("Settings", () => Open(Page.Settings));
@@ -699,6 +699,8 @@ public partial class Menu : Control
         }
         else if (Current == Page.Scores)
             Open(Page.NewGame);
+        else if (Current == Page.Chapter && Together)
+            Continue?.Invoke();
         else if (Current != root)
             Open(root);
         else if (root is Page.Pause or Page.Diary or Page.Note)

@@ -87,6 +87,7 @@ public partial class Main
             }
         if (plan!.Homewards)
         {
+            carries = true;
             goal.TakenBefore();
             wayHome = HomeLight();
         }

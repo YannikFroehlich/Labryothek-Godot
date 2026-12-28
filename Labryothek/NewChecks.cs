@@ -504,7 +504,16 @@ public partial class Main
         options["ghost"] = 3;
         options["difficulty"] = 1;
         menu.Open(Menu.Page.Main);
+        int tale = int.Parse(Argument("chapter") ?? "-1");
+        if (host && tale >= 0)
+            options.SetText("story", "chapters", $"{tale}");
         await Click("Together");
+        if (host && tale >= 0)
+        {
+            await Click("Story");
+            Expect(menu.SharedChapter == Math.Min(tale, Story.Chapters.Length - 1), $"the chapter that comes next, not {menu.SharedChapter}");
+            await Shot("together_story");
+        }
         // "--room=file --relay=ws://127.0.0.1:8197": over the relay; the host leaves the code in the file for the guest
         string? room = Argument("room");
         OnlinePeer.Server = Argument("relay") ?? OnlinePeer.Server;
@@ -539,9 +548,26 @@ public partial class Main
                 await Wait(2);
             }
         }
+        if (tale >= 0)
+        {
+            await CheckSharedStory(host, tale);
+            return;
+        }
         await UntilDone(() => PartnerPlays, 40, "both are there");
         if (!PartnerPlays)
             return;
+        await Wait(0.5f);
+        if (host)
+        {
+            GiveSign();
+            await Wait(2);
+        }
+        else
+        {
+            await UntilDone(() => signMark.Visible, 10, "a sign from the host");
+            Expect(notice.Text == "Look here" && minimap.Sign != null && Free(signMark.Position.X, signMark.Position.Z, 0.02f, over: true), $"it says so, and it lies in the maze: {signMark.Position}");
+            await Shot("sign");
+        }
         var own = plan!;
         Expect(Ghosts.Count() == 2 && own.Riddle != null, "both ghosts and a riddle");
         foreach (var ghost in Ghosts)
@@ -590,6 +616,130 @@ public partial class Main
         }
         await UntilDone(() => !Together, 15, "the partner leaves");
         Expect(host == !InMenu || !host, "the other one goes on");
+    }
+
+    /// <summary>
+    /// A chapter for two, with "--chapter=0" to "5" for both games: the last one with the book on its way, any other one up to the next chapter.
+    /// </summary>
+    private async Task CheckSharedStory(bool host, int tale)
+    {
+        await UntilDone(() => Together && menu.Visible && menu.Current == Menu.Page.Chapter && !Loading, 60, "both read the chapter");
+        await Wait(0.5f);
+        await Shot("together_chapter");
+        if (host)
+            await Wait(3);
+        await Click("Begin");
+        if (!host)
+            Expect(!PartnerPlays && !InMenu && played == 0, "waits for the host, who still reads");
+        await UntilDone(() => PartnerPlays && ready, 20, "both play");
+        Expect(menu.Chapter == tale && code == Story.Chapters[tale].Code && options.Ghosts == Story.Chapters[tale].Ghosts && RecordName.StartsWith("together:"), $"chapter {tale + 1}: {menu.Chapter} {code} {RecordName}");
+        var own = plan!;
+        bool last = tale == Story.Chapters.Length - 1;
+        if (last)
+        {
+            // The guest takes the book, loses it, and carries it out; the host stands at the door and cannot win for them
+            dreadDark = float.MaxValue; // nobody else is caught
+            await Wait(1);
+            if (!host)
+                await PlayThrough(() => own.Homewards);
+            await UntilDone(() => own.Homewards && carries == !host && goal.Taken && wayHome is { Visible: true }, 90, "the guest has the book");
+            Expect(notice.Text == (host ? "Your partner has the golden book" : "You have the golden book"), $"it says so: {notice.Text}");
+            await Shot("together_book");
+            await Wait(2);
+            if (!host)
+                Catch(figure!);
+            await UntilDone(() => !own.Homewards && !goal.Taken && wayHome is { Visible: false }, 10, "caught, and the book is back for both");
+            Expect(host == (caught == 0), "only the guest was caught");
+            await Wait(3);
+            dreadDark = float.MaxValue;
+            if (!host)
+                await PlayThrough(() => own.Homewards);
+            await UntilDone(() => own.Homewards, 60, "the guest has it again");
+            if (host)
+                await UntilDone(() => wonTime >= 0 || menu.Visible, 60, "the guest gets out");
+            else
+            {
+                await Wait(2);
+                Expect(wonTime < 0, "the host does not win at the door");
+                await PlayThrough();
+            }
+        }
+        else if (host)
+            await PlayThrough();
+        await UntilDone(() => menu.Visible && menu.Current == Menu.Page.Victory, 60, "both have won");
+        await Shot("together_told");
+        string told = options.Text("story", "chapters") ?? "0";
+        Expect(told == (host || tale == 0 ? $"{tale + 1}" : "0"), $"the story goes on only from where one is: {told}");
+        Expect(options.Best($"story{tale}", Story.Chapters[tale].Ghosts) == null, "no best time of one player");
+        if (last)
+        {
+            await Wait(2);
+            return;
+        }
+        if (host)
+        {
+            await Wait(1);
+            await Click("Next chapter");
+        }
+        await UntilDone(() => plan != own && menu.Visible && menu.Current == Menu.Page.Chapter && menu.Chapter == tale + 1 && !Loading, 60, "the next chapter for both");
+        await Wait(3);
+        if (!host)
+        {
+            Disconnect();
+            return;
+        }
+        await UntilDone(() => !Together, 15, "the partner leaves");
+        await Click("Begin");
+        Expect(!InMenu && menu.Chapter == tale + 1, "goes on alone");
+    }
+
+    /// <summary>
+    /// The subtitles, and the menus and the game with larger texts.
+    /// </summary>
+    private async Task CheckCaptions()
+    {
+        PutPlayerAtStart();
+        yaw = 0;
+        await Wait(0.3f);
+        effects.Vary("creak", 3);
+        Expect(captions.Shown == "", "off at first");
+        options["captions"] = 1;
+        var here = new Vector3(x, ground, z);
+        captions.Hear("ghost_step", here + new Vector3(4, 0, 0), 14); // on the right
+        captions.Hear("shelf_move", here + new Vector3(0, 0, 5), 16); // behind
+        captions.Hear("drip", here + new Vector3(12, 0, 0), 14);
+        effects.Vary("creak", 3);
+        effects.Play("menu_click");
+        Expect(captions.Shown == "Heavy steps, A bookcase moves, A board creaks", $"what is near and matters: {captions.Shown}");
+        await Wait(0.2f);
+        var arrows = captions.FindChildren("*", "Polygon2D", true, false).Cast<Polygon2D>().ToArray();
+        Expect(Mathf.IsEqualApprox(arrows[0].Rotation, Mathf.Pi / 2, 0.01f) && Mathf.IsEqualApprox(Mathf.Abs(arrows[1].Rotation), Mathf.Pi, 0.01f) && !arrows[2].IsVisibleInTree(), $"arrows: {arrows[0].Rotation} {arrows[1].Rotation}");
+        await Shot("captions");
+        await UntilDone(() => !captions.Shown.Contains("bookcase"), 5, "they go again");
+
+        foreach (int size in new[] { 0, 2 })
+        {
+            options["textsize"] = size;
+            await Wait(0.3f);
+            captions.Hear("ghost_scream", here, 0);
+            notice.Show("Your partner sees a ghost", "Keep the ghosts away until it is back at the door");
+            await Wait(0.6f);
+            await Shot($"text_{size}");
+            var screen = GetViewport().GetVisibleRect();
+            OpenMenu(Menu.Page.Pause);
+            foreach (var page in new[] { Menu.Page.Main, Menu.Page.NewGame, Menu.Page.Story, Menu.Page.Deeds, Menu.Page.Together, Menu.Page.Settings, Menu.Page.Pause })
+            {
+                menu.Open(page);
+                await Wait(0.2f);
+                foreach (var one in menu.FindChildren("*", "Button", true, false).Cast<Button>().Where(b => b.IsVisibleInTree()))
+                    Expect(one.GetGlobalRect().End.X <= screen.End.X + 1, $"{size} {page}: {one.Text} ends at {one.GetGlobalRect().End.X:0} of {screen.End.X:0}");
+                await Shot($"text_{size}_{page}");
+            }
+            Play();
+        }
+        options.Reset("captions", "textsize");
+        await Wait(0.2f);
+        Expect(GetWindow().ContentScaleFactor == 1, "as large as before");
     }
 
     /// <summary>
@@ -1099,6 +1249,11 @@ public partial class Main
             await Look("waiting");
             menu.Waiting("Too many games are open. Try again later", "ABC-DEF", online: true);
             await Look("room");
+            options.SetText("story", "chapters", $"{Story.Chapters.Length}");
+            menu.SharedChapter = 2;
+            menu.Open(Menu.Page.Together);
+            await Look("shared");
+            menu.SharedChapter = -1;
             for (int i = 0; i < Story.Chapters.Length; i++)
             {
                 menu.OpenChapter(i);

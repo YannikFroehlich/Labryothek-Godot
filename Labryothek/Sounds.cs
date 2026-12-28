@@ -81,14 +81,23 @@ public static class Sounds
         return sound;
     }
 
+    /// <summary>
+    /// Told of every sound that begins: its name, where it is (null = nowhere in the maze) and how far it reaches. For the subtitles.
+    /// </summary>
+    public static Action<string, Vector3?, float>? Heard { get; set; }
+
+    private static void Tell(AudioStreamPlayer3D player, string name) => Heard?.Invoke(name, player.IsInsideTree() ? player.GlobalPosition : null, player.MaxDistance);
+
     public static void Play(this AudioStreamPlayer player, string name)
     {
+        Heard?.Invoke(name, null, 0);
         player.Stream = Get(name);
         player.Play();
     }
 
     public static void Play(this AudioStreamPlayer3D player, string name, float pitch = 1)
     {
+        Tell(player, name);
         player.Stream = Get(name);
         player.PitchScale = pitch;
         player.Play();
@@ -113,12 +122,14 @@ public static class Sounds
 
     public static void Vary(this AudioStreamPlayer player, string name, int takes = 0)
     {
+        Heard?.Invoke(name, null, 0);
         player.Stream = Varied(name, takes);
         player.Play();
     }
 
     public static void Vary(this AudioStreamPlayer3D player, string name, int takes = 0, float pitch = 1)
     {
+        Tell(player, name);
         player.Stream = Varied(name, takes);
         player.PitchScale = pitch;
         player.Play();

@@ -102,6 +102,8 @@ public partial class Menu
                 Choice("Clock", "clock", OffOn);
                 Choice("Key help", "help", OffOn);
                 Choice("Frame rate", "fps", OffOn);
+                Choice("Subtitles for sounds", "captions", OffOn);
+                Choice("Text size", "textsize", new[] { "Normal", "Large", "Very large" });
                 if (Friends != null)
                 {
                     into = Row("Discord");
@@ -110,7 +112,7 @@ public partial class Menu
                     into = list;
                     Ask();
                 }
-                Defaults("view", "headbob", "shake", "fear", "torch", "shift", "minimap", "clock", "help", "fps");
+                Defaults("view", "headbob", "shake", "fear", "torch", "shift", "minimap", "clock", "help", "fps", "captions", "textsize");
                 break;
             case "Controls":
                 Slider("Mouse speed", "mouse", Factor);

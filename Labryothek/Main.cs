@@ -99,6 +99,7 @@ public partial class Main : Node3D
     private readonly AudioStreamPlayer heart = new() { Bus = Sounds.Ghost }, scare = new() { Bus = Sounds.Ghost };
     private readonly FrameRate frameRate = new() { Position = new Vector2(20, 16) };
     private readonly Notice notice = new();
+    private readonly Captions captions = new();
     private readonly KeyCaps help = new(20), prompt = new(26); // all keys (an option); what the key for doors and wardrobes does here
     private readonly Touch touch = new();
     private float hideTime = -1, dip, dim; // climbing in or out of a wardrobe; the head ducks; the lantern is turned down inside
@@ -222,11 +223,12 @@ public partial class Main : Node3D
         touch.Turned += way =>
         {
             if (!Busy && wonTime < 0)
-                Look(way * Touch.Turning * options["mouse"], options["invertmouse"] > 0);
+                Look(way * TextScale * Touch.Turning * options["mouse"], options["invertmouse"] > 0);
         };
         GetTree().QuitOnGoBack = false; // of Android: goes back in the menu instead
         hud.AddChild(caughtScreen);
-        foreach (var (caps, above, side) in new[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter), (lessonCaps, 130, Control.SizeFlags.ShrinkCenter) })
+        Sounds.Heard = captions.Hear;
+        foreach (var (caps, above, side) in new (Control, int, Control.SizeFlags)[] { (help, 20, Control.SizeFlags.ShrinkBegin), (prompt, 130, Control.SizeFlags.ShrinkCenter), (lessonCaps, 130, Control.SizeFlags.ShrinkCenter), (captions, 235, Control.SizeFlags.ShrinkCenter) })
         {
             var place = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; // keeps them in place whatever they say
             place.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -307,7 +309,11 @@ public partial class Main : Node3D
         menu.Resume += Resume;
         menu.Learn += Learn;
         menu.Again += () => Load(Play, mapFile, testMaze, draft: testDraft);
-        menu.Continue += Play;
+        menu.Continue += () =>
+        {
+            Play();
+            TellReady();
+        };
         menu.ToMain += () =>
         {
             bool tested = testMaze != null, drawn = testDraft != null;
@@ -558,6 +564,9 @@ public partial class Main : Node3D
         if (AudioServer.OutputDevice != device)
             AudioServer.OutputDevice = device;
 
+        if (GetWindow().ContentScaleFactor != TextScale)
+            GetWindow().ContentScaleFactor = TextScale;
+        captions.Visible = options["captions"] > 0;
         minimap.Visible = options["minimap"] > 0;
         clock.Visible = options["clock"] > 0;
         frameRate.Visible = options["fps"] > 0;
@@ -566,6 +575,11 @@ public partial class Main : Node3D
             lighter.Visible = BurnsDown;
         statusIn = 0;
     }
+
+    /// <summary>
+    /// Larger texts, and everything around them: there is room for less. A movement of the mouse or a finger counts less then.
+    /// </summary>
+    private float TextScale => 1 + 0.15f * options["textsize"];
 
     /// <summary>
     /// Moves away from both sides of the screen what lies there: a phone has its camera in it, on the one side or, turned round, on the other.
@@ -804,6 +818,19 @@ public partial class Main : Node3D
             yield return 0;
     }
 
+    /// <summary>
+    /// The subtitles for what sounds without a pause.
+    /// </summary>
+    private void HearOn()
+    {
+        foreach (var its in new[] { figure, secondFigure }.OfType<GhostFigure>())
+            captions.Hear("ghost_whisper", its.Position, 9);
+        if (!goal.Taken)
+            captions.Hear("goal_hum", goal.Eye, 7);
+        if (heart.VolumeDb > -12)
+            captions.Hear("heartbeat", null, 0);
+    }
+
     private void SayWhatToDo()
     {
         if (learning)
@@ -877,7 +904,7 @@ public partial class Main : Node3D
             return; // nothing interrupts that
         if (input is InputEventMouseMotion motion && !InMenu && !Busy && Input.MouseMode == Input.MouseModeEnum.Captured)
         {
-            Look(motion.Relative * MouseSensitivity * options["mouse"], options["invertmouse"] > 0);
+            Look(motion.Relative * TextScale * MouseSensitivity * options["mouse"], options["invertmouse"] > 0);
             return;
         }
         if (!Controls.Fresh)
@@ -909,6 +936,8 @@ public partial class Main : Node3D
         }
         else if (input.IsActionPressed("hide"))
             Interact();
+        else if (input.IsActionPressed("sign"))
+            GiveSign();
         else if (input.IsActionPressed("hint"))
         {
             if (Nightmare)
@@ -967,7 +996,7 @@ public partial class Main : Node3D
             discord.Doing = Doing;
         }
         // The world stands still in the pause menu, but not if two play; those begin together
-        bool playing = Together && !backdrop ? partnerReady && !(menu.Visible && menu.Current == Menu.Page.Victory) : !InMenu;
+        bool playing = Together && !backdrop ? partnerReady && ready && !(menu.Visible && menu.Current == Menu.Page.Victory) : !InMenu;
         float dt = (float)Math.Min(delta, 0.1);
         if (backdrop)
         {
@@ -1095,10 +1124,14 @@ public partial class Main : Node3D
             statusIn = 0.25f;
             clock.Text = (floors ? Tr($"Floor {cells[(game.Player.X, game.Player.Y)].Floor + 1}") + "\n" : "") + Menu.Time(played)[..^3]; // whole seconds
             frameRate.Show(Engine.GetFramesPerSecond());
-            help.Show(options["help"] > 0 && !Controls.Touching ? Controls.Help(options) : Array.Empty<(string[], string)>());
+            if (playing)
+                HearOn();
+            help.Show(options["help"] > 0 && !Controls.Touching ? Controls.Help(options, PartnerPlays) : Array.Empty<(string[], string)>());
         }
         ShowPrompt();
+        captions.Animate(playing ? dt : 0, new Vector3(x, ground, z), yaw);
         touch.Visible = Controls.Touching;
+        touch.Offer("sign", PartnerPlays);
         touch.Glow(("hide", prompt.Visible && prompt.Shown.StartsWith("Touch")), ("sneak", sneaking), ("sprint", sprinting), ("hint", hintWay != null));
         if (learning && playing)
             Teach(dt);
@@ -1329,7 +1362,7 @@ public partial class Main : Node3D
             ShowHint(true); // the hint follows the player
         else if ((plan?.LevelAt(x, z) ?? cells[cell].Level) != shownLevel)
             ShowHint(false); // another level on the map
-        if (!goalReached)
+        if (!goalReached || plan?.Homewards == true && !carries)
             return;
 
         // The goal
@@ -1417,6 +1450,8 @@ public partial class Main : Node3D
         var keys = new[] { Controls.Name(options, "hide") };
         if (caughtTime >= 0 || wonTime >= 0 || Busy || relight >= 0 || learning && lesson == Lesson.Wait)
             prompt.Show();
+        else if (Together && !partnerReady)
+            prompt.Show((Array.Empty<string>(), "Waiting for your partner …"));
         else if (game.PlayerHidden)
             prompt.Show((keys, hideout.Doors == null ? "Crawl out" : "Leave the wardrobe"));
         else if (notice.Text == "Locked" && DoorAhead() != null)

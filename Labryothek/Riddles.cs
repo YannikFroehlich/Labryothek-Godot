@@ -195,14 +195,25 @@ public partial class Main
 
     // ---- The golden book on its way home ----
 
-    private void TakeBook()
+    private bool carries; // it is the player who has it, not the partner
+
+    /// <param name="partner">They have it and must get out with it; the other one can only help them.</param>
+    private void TakeBook(bool partner = false)
     {
+        carries = !partner;
         plan!.Homewards = true;
         goal.Found();
         goal.Taken = true;
         effects.Play("key_found");
-        notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
-        Noise(x, z, 100); // both of them know
+        if (partner)
+            notice.Show("Your partner has the golden book", "Keep the ghosts away until it is back at the door", Picture("tool_target"), KeyLight(KeyColor.Gold));
+        else
+        {
+            notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            Noise(x, z, 100); // both of them know
+            if (Together)
+                Rpc(MethodName.BookTaken);
+        }
         wayHome ??= HomeLight();
         wayHome.Visible = true;
         planWay.Clear();
@@ -213,10 +224,12 @@ public partial class Main
     /// <summary>
     /// The ghost takes it back to its place.
     /// </summary>
-    private void LoseBook()
+    private void LoseBook(bool partner = false)
     {
-        if (plan?.Homewards != true)
+        if (plan?.Homewards != true || carries == partner)
             return;
+        if (Together && !partner)
+            Rpc(MethodName.BookLost);
         plan.Homewards = goal.Taken = wayHome!.Visible = false;
         planWay.Clear();
         ShowHint(false);
