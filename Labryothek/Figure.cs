@@ -227,12 +227,14 @@ public abstract partial class Figure : Node3D
 
     private Move Read(Animation animation)
     {
-        int count = Mathf.RoundToInt(animation.Length * 30);
+        int count = Math.Clamp(Mathf.RoundToInt(animation.Length * 30), 1, 1800);
         var move = new Move((float)animation.Length, count, new Vector3[count], new Quaternion[count * pose.Length]);
         Array.Fill(move.Turns, Quaternion.Identity);
         for (int track = 0; track < animation.GetTrackCount(); track++)
         {
             int bone = skeleton.FindBone(animation.TrackGetPath(track).GetConcatenatedSubNames());
+            if (bone < 0)
+                continue; // something else that moves, in the figure of a mod
             for (int i = 0; i < count; i++)
                 if (animation.TrackGetType(track) == Animation.TrackType.Rotation3D)
                     move.Turns[i * pose.Length + bone] = animation.RotationTrackInterpolate(track, i * animation.Length / count);

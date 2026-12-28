@@ -25,29 +25,19 @@ public partial class Menu
     /// </summary>
     private void Ask(string path, string? send, Action<JsonElement?> then)
     {
-        var request = new HttpRequest { Timeout = 8, BodySizeLimit = 65536 };
-        AddChild(request);
-        void Done(JsonElement? answer)
-        {
-            request.QueueFree();
-            then(answer);
-        }
-        request.RequestCompleted += (result, status, _, body) =>
+        Fetch(ScoreServer + path, 65536, body =>
         {
             JsonElement? answer = null;
             try
             {
-                if (result == (long)HttpRequest.Result.Success && status == 200)
+                if (body != null)
                     answer = JsonDocument.Parse(body).RootElement;
             }
             catch (JsonException)
             {
             }
-            Done(answer);
-        };
-        var asked = request.Request(ScoreServer + path, new[] { "User-Agent: Labryothek", "Content-Type: application/json" }, send == null ? Godot.HttpClient.Method.Get : Godot.HttpClient.Method.Post, send ?? "");
-        if (asked != Error.Ok)
-            Done(null);
+            then(answer);
+        }, send);
     }
 
     /// <summary>

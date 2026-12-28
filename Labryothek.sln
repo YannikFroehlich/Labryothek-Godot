@@ -9,6 +9,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Labryothek.Test", "Labryoth
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Labryothek", "Labryothek\Labryothek.csproj", "{234E9F06-B218-456D-BAD7-7A7499FE5D09}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Mods", "Mods", "{ED7DE66D-1FF1-BCCD-393E-2D4AFCA661A0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tool", "Mods\Tool\Tool.csproj", "{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,8 +59,23 @@ Global
 		{234E9F06-B218-456D-BAD7-7A7499FE5D09}.Release|x64.Build.0 = Debug|Any CPU
 		{234E9F06-B218-456D-BAD7-7A7499FE5D09}.Release|x86.ActiveCfg = Debug|Any CPU
 		{234E9F06-B218-456D-BAD7-7A7499FE5D09}.Release|x86.Build.0 = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|x64.Build.0 = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Debug|x86.Build.0 = Debug|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|x64.ActiveCfg = Release|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|x64.Build.0 = Release|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|x86.ActiveCfg = Release|Any CPU
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{CF1EC1C7-B291-41B7-89F3-80E6E9AE0BB0} = {ED7DE66D-1FF1-BCCD-393E-2D4AFCA661A0}
 	EndGlobalSection
 EndGlobal

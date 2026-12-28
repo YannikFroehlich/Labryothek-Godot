@@ -1,0 +1,32 @@
+name: Submit a mod / Mod einreichen
+description: For the list in the game. Deutsch geht auch.
+title: "Mod: "
+labels: [mod]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [How to make a mod](https://github.com/YannikFroehlich/Labryothek-Godot/blob/main/Mods/README.md) · [Anleitung auf Deutsch](https://github.com/YannikFroehlich/Labryothek-Godot/blob/main/Mods/LIESMICH.md)
+
+        Please test it in your own game first: nothing may be red under **Mods > Installed**. This page is public, so write nothing here that nobody else should read.
+  - type: textarea
+    id: zip
+    attributes:
+      label: The mod / Der Mod
+      description: Drag the ZIP in here (up to 25 MB), or give a link if it is larger. Is it an update of a mod that is on the list already?
+    validations:
+      required: true
+  - type: textarea
+    id: origin
+    attributes:
+      label: Where is it from? / Woher stammt alles?
+      description: What did you make yourself, and what is from others? For their work please give a link and the licence.
+    validations:
+      required: true
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Rights / Rechte
+      options:
+        - label: I may pass on everything in this mod, and it may be offered for download in the game until I take it back. / Ich darf alles in diesem Mod weitergeben, und er darf im Spiel zum Herunterladen angeboten werden, bis ich das zurücknehme.
+          required: true

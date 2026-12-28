@@ -95,11 +95,14 @@ public static class Photos
 
     private static Texture2D Load(string file)
     {
-        if (GD.Load<Texture2D>("res://Looks/" + file) is { } packed)
+        string path = "Looks/" + file;
+        using var other = Mods.Read(path) is { } its ? Sounds.Unpacked(its) : null;
+        if (other == null && GD.Load<Texture2D>("res://" + path) is { } packed)
             return packed;
-        // Right after a clone nothing is imported yet: it looks the same
-        using var image = new Image();
-        image.LoadWebpFromBuffer(Sounds.Asset("Looks/" + file));
+        // Of a mod, or right after a clone, when nothing is imported yet: it looks the same, but takes four times the memory
+        using var image = other ?? Sounds.Unpacked(Sounds.Asset(path))!;
+        while (OS.HasFeature("mobile") && image.GetWidth() > 1024)
+            image.ShrinkX2();
         image.GenerateMipmaps(renormalize: file.Contains("_normal"));
         return ImageTexture.CreateFromImage(image);
     }

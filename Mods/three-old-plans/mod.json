@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "three-old-plans",
+  "name": "Three Old Plans",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Three mazes from the architect's drawer: Rota, a wheel, Cochlea, a spiral, and Claustrum, a cloister. Each of them has three keys.",
+    "de": "Drei Labyrinthe aus der Schublade des Baumeisters: Rota, ein Rad, Cochlea, eine Spirale, und Claustrum, ein Kreuzgang. In jedem gibt es drei Schlüssel.",
+    "es": "Tres laberintos del cajón del arquitecto: Rota, una rueda, Cochlea, una espiral, y Claustrum, un claustro. En cada uno hay tres llaves.",
+    "fr": "Trois labyrinthes du tiroir de l'architecte : Rota, une roue, Cochlea, une spirale, et Claustrum, un cloître. Chacun cache trois clés.",
+    "pt": "Três labirintos da gaveta do arquiteto: Rota, uma roda, Cochlea, uma espiral, e Claustrum, um claustro. Em cada um há três chaves.",
+    "ru": "Три лабиринта из ящика архитектора: Rota — колесо, Cochlea — спираль, Claustrum — монастырская галерея. В каждом по три ключа.",
+    "zh": "建筑师抽屉里的三张旧图纸：Rota（车轮）、Cochlea（螺旋）和 Claustrum（回廊）。每座迷宫都有三把钥匙。"
+  }
+}
