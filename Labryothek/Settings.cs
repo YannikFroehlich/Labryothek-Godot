@@ -1,4 +1,5 @@
 using Godot;
+using Labryothek.Core;
 
 namespace Labryothek;
 
@@ -9,6 +10,13 @@ public partial class Menu
 {
     public static readonly string[] Presets = { "Low", "Medium", "High", "Ultra" };
     private static string[] Tabs => new[] { "Game", Controls.Touching || Finger > 0 ? "Touch" : "Controls", "Controller", "Video", "Graphics", "Audio" };
+
+    /// <summary>
+    /// Whom the game tells what is played; null on a phone.
+    /// </summary>
+    public Discord? Friends { get; set; }
+
+    private Label? friendsSay; // how it stands with them, while the page is open
 
     private int tab;
     private (string action, bool pad)? waiting; // for the key that action shall get
@@ -94,6 +102,14 @@ public partial class Menu
                 Choice("Clock", "clock", OffOn);
                 Choice("Key help", "help", OffOn);
                 Choice("Frame rate", "fps", OffOn);
+                if (Friends != null)
+                {
+                    into = Row("Discord");
+                    friendsSay = Text("", 22, Frame);
+                    (friendsSay.AutowrapMode, friendsSay.SizeFlagsHorizontal) = (TextServer.AutowrapMode.WordSmart, SizeFlags.ExpandFill);
+                    into = list;
+                    Ask();
+                }
                 Defaults("view", "headbob", "shake", "fear", "torch", "shift", "minimap", "clock", "help", "fps");
                 break;
             case "Controls":
@@ -236,6 +252,21 @@ public partial class Menu
         into = column;
         Button("Back", Back);
         tabs.GetChild<Button>(tab).GrabFocus();
+    }
+
+    /// <summary>
+    /// Whether friends can see what is played, or why not.
+    /// </summary>
+    private void Ask()
+    {
+        if (IsInstanceValid(friendsSay))
+            friendsSay!.Text = Friends!.Now switch
+            {
+                Discord.Standing.Shown => "Connected. If friends see nothing, allow it in Discord under Activity Privacy",
+                Discord.Standing.Refused => Languages.Say("Discord says: {0}", Friends.Refusal),
+                Discord.Standing.Locked => "Discord runs as administrator. Start it normally, then it hears the game",
+                _ => "Not found. It has to run as an app on this computer, not in the browser"
+            };
     }
 
     /// <summary>

@@ -15,9 +15,9 @@ namespace Labryothek.Core
     public sealed record ModInfo
     {
         /// <summary>
-        /// The form of mods this game knows. A mod for a later game says a higher number.
+        /// The form of mods this game knows: 2 may have an interface. A mod for a later game says a higher number.
         /// </summary>
-        public const int Known = 1;
+        public const int Known = 2;
 
         public int Format { get; init; }
         public string Id { get; init; } = "";
@@ -74,7 +74,7 @@ namespace Labryothek.Core
         private string Problem()
         {
             static bool Short(string? text, int most) => !string.IsNullOrWhiteSpace(text) && text.Length <= most && !text.Any(char.IsControl);
-            return Format < 1 ? "\"format\" has to be 1"
+            return Format < 1 ? "\"format\" has to be 1, or 2 for an interface"
                 : Format > Known ? "it needs a newer version of the game"
                 : !Regex.IsMatch(Id ?? "", @"^[a-z0-9][a-z0-9-]{4,39}\z") ? "\"id\" has to be 5 to 40 small letters, digits or hyphens" // so short names Windows keeps for itself (con, aux) are none
                 : !Short(Name, 40) ? "\"name\" has to be 1 to 40 letters"
@@ -101,10 +101,13 @@ namespace Labryothek.Core
 
         // Pictures may be of another type than the game's, so they are known without it
         private static readonly Regex Pictures = new(@"\.(png|jpg|jpeg|webp)\z"),
-            Mine = new(@"^(Sounds/[a-z0-9_]+\.(wav|ogg)|Figures/[a-z0-9_]+\.glb|Looks/\w+\.glb|(Looks|Pictures)/\w+)\z"),
+            Mine = new(@"^(Sounds/[a-z0-9_]+\.(wav|ogg)|Figures/[a-z0-9_]+\.glb|Looks/\w+\.glb|Interface/(interface\.json|letters\.ttf)|(Looks|Pictures|Interface)/\w+)\z"),
             Maze = new(@"^Mazes/[\w][\w .,'()&+-]{0,60}\.json\z"),
             Notes = new(@"^(README|LICENSE)[\w-]*(\.(txt|md))?\z", RegexOptions.IgnoreCase),
             Litter = new(@"(^|/)(\.[^/.][^/]*|__MACOSX|Thumbs\.db|desktop\.ini)(/|\z)"); // what macOS and Windows leave everywhere
+
+        // What the game takes without having such a file itself
+        private static readonly string[] Additions = { "Interface/letters.ttf", "Interface/pointer", "Interface/button", "Interface/button_hover", "Interface/button_pressed" };
 
         /// <summary>
         /// The ZIP or the folder.
@@ -122,7 +125,7 @@ namespace Labryothek.Core
         /// </summary>
         public bool Changes => files.Keys.Any(f => Mine.IsMatch(f));
 
-        public string[] Kinds => new[] { ("mazes", "Mazes/"), ("sound", "Sounds/"), ("look", "") }.Where(k => files.Keys.Any(f => k.Item2 != "" ? f.StartsWith(k.Item2) : Mine.IsMatch(f) && !f.StartsWith("Sounds/"))).Select(k => k.Item1).ToArray();
+        public string[] Kinds => new[] { ("mazes", "Mazes"), ("interface", "Interface"), ("sound", "Sounds"), ("look", "Looks|Pictures|Figures") }.Where(k => files.Keys.Any(f => Regex.IsMatch(f, $"^({k.Item2})/"))).Select(k => k.Item1).ToArray();
 
         /// <exception cref="InvalidDataException">It is no mod. The message says why.</exception>
         /// <exception cref="IOException">It cannot be read.</exception>
@@ -194,11 +197,13 @@ namespace Labryothek.Core
                 wrong.Add("there is no preview.png or preview.jpg in it");
             if (Kinds.Length == 0)
                 wrong.Add("there is nothing in it for the game");
+            if (Kinds.Contains("interface") && Info.Format < 2)
+                wrong.Add("\"format\" has to be 2: older versions of the game know no interfaces");
             foreach (var (key, entry) in files.Where(f => f.Key != "mod.json").OrderBy(f => f.Key, StringComparer.Ordinal))
                 try
                 {
                     var its = Path.GetExtension(key) != "" || key == "preview" ? game(key) : game(key + ".png") ?? game(key + ".webp");
-                    if (Mine.IsMatch(key) && its == null)
+                    if (Mine.IsMatch(key) && its == null && !Additions.Contains(key))
                         unused.Add(entry);
                     else if (Read(key) is { } file && !Notes.IsMatch(key))
                         Look(key, file, its ?? Array.Empty<byte>());
@@ -228,11 +233,19 @@ namespace Labryothek.Core
             }
             else if (key.EndsWith(".glb"))
                 Model(file, its);
+            else if (key.EndsWith(".ttf"))
+                Letters(file);
+            else if (key == InterfaceFile.Name)
+                InterfaceFile.Check(file, its);
             else
             {
                 var (wide, high) = SizeOf(file);
                 if (key.StartsWith("Looks/") && wide != high)
                     throw new InvalidDataException($"surfaces are square, this one is {wide} x {high}");
+                if (key == "Interface/pointer" && (wide != high || wide is < 16 or > 128))
+                    throw new InvalidDataException($"the pointer has to be square, from 16 x 16 to 128 x 128, this one is {wide} x {high}");
+                if (key.StartsWith("Interface/") && Math.Min(wide, high) is < 8 or > 512)
+                    throw new InvalidDataException($"a button has to be from 8 x 8 to 512 x 512, this one is {wide} x {high}");
                 if (key.StartsWith("Pictures/") && its.Length > 0 && SizeOf(its) is var own && Math.Abs((double)wide * own.High / high / own.Wide - 1) > 0.01)
                     throw new InvalidDataException($"it needs the proportions of {own.Wide} x {own.High}, this one is {wide} x {high}");
             }
@@ -305,6 +318,25 @@ namespace Labryothek.Core
                 at += 8 + size + size % 2;
             }
             throw new InvalidDataException("there is no sound in it");
+        }
+
+        /// <summary>
+        /// Only plain TrueType: every other kind of font is one more thing that has to be read without a mistake.
+        /// </summary>
+        private static void Letters(byte[] file)
+        {
+            uint Number(int at) => BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(at));
+            if (file.Length < 12 || Number(0) != 0x00010000)
+                throw new InvalidDataException("it is not a TrueType font (TTF)");
+            var parts = new HashSet<string>();
+            for (int i = 0; i < Number(4) >> 16; i++)
+            {
+                parts.Add(Encoding.ASCII.GetString(file, 12 + 16 * i, 4));
+                if ((long)Number(20 + 16 * i) + Number(24 + 16 * i) > file.Length)
+                    throw new InvalidDataException("the font is cut off");
+            }
+            if (new[] { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" }.Except(parts).Any() || parts.Overlaps(new[] { "fvar", "gvar", "CBDT", "COLR", "SVG ", "sbix" }))
+                throw new InvalidDataException("the game takes only plain TrueType fonts, neither variable nor coloured ones");
         }
 
         /// <summary>

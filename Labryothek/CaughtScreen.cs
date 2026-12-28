@@ -13,7 +13,7 @@ public partial class CaughtScreen : Control
     public const float Dark = 0.45f;
     private const float Leaves = 2.1f, Gone = 2.9f;
 
-    private readonly ShaderMaterial claws = new() { Shader = GD.Load<Shader>("res://caught.gdshader") };
+    private readonly ShaderMaterial claws = Skin.Paint(new() { Shader = GD.Load<Shader>("res://caught.gdshader") }, "claws");
     private readonly ColorRect rect;
     private readonly VBoxContainer words = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
     private readonly Label title, below;
@@ -38,8 +38,8 @@ public partial class CaughtScreen : Control
             words.AddChild(label);
             return label;
         }
-        title = Line("Caught!", 150, new Color("efe0bd"));
-        below = Line("The ghost drags you back to where you began", 32, new Color("c98a74"));
+        title = Line("Caught!", 150, Skin.Tint("caught"));
+        below = Line("The ghost drags you back to where you began", 32, Skin.Tint("caught_quiet"));
     }
 
     public void Start() => (age, Visible) = (0, true);

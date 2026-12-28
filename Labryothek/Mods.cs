@@ -33,6 +33,13 @@ public static class Mods
     public sealed record Found(string Id, string Place, bool Mine, bool On, Mod? Its, string Problem, List<string> Unused);
 
     /// <summary>
+    /// The one that is on and has an interface; there is only one screen.
+    /// </summary>
+    public static Mod? Face => active.FirstOrDefault(HasFace);
+
+    private static bool HasFace(Mod? mod) => mod?.Kinds.Contains("interface") == true;
+
+    /// <summary>
     /// Every mod that is there, by its name.
     /// </summary>
     public static List<Found> All()
@@ -99,7 +106,7 @@ public static class Mods
     /// <returns>The mods that are on.</returns>
     private static List<Mod> Unpack()
     {
-        var on = Look().Where(m => m.On && m.Its != null).Select(m => m.Its!).ToList();
+        var on = Look().Where(m => m.On && m.Its != null).OrderBy(m => !m.Mine).Select(m => m.Its!).ToList(); // where two have the same file, the one being made goes first
         if (Directory.Exists(mazes))
             Directory.Delete(mazes, true);
         foreach (var mod in on.Where(m => m.Mazes.Count > 0))
@@ -191,7 +198,11 @@ public static class Mods
         lock (turn)
         {
             var dark = File.Exists(off) ? File.ReadAllLines(off).ToHashSet() : new();
-            if (on ? dark.Remove(id) : dark.Add(id))
+            bool other = on ? dark.Remove(id) : dark.Add(id);
+            if (on && Look().Where(m => HasFace(m.Its)).Select(m => m.Id).ToList() is var faces && faces.Remove(id))
+                foreach (string face in faces)
+                    other |= dark.Add(face);
+            if (other)
                 File.WriteAllLines(off, dark);
             Unpack();
         }
@@ -211,8 +222,8 @@ public static class Mods
     /// </summary>
     public static bool Waiting(List<Found> all)
     {
-        static IEnumerable<(string, int)> Changing(IEnumerable<Mod?> mods) => mods.Where(m => m?.Changes == true).Select(m => (m!.Info.Id, m.Info.Version));
-        return !Changing(active).SequenceEqual(Changing(all.Where(m => m.On).Select(m => m.Its)));
+        static HashSet<(string, int)> Changing(IEnumerable<Mod?> mods) => mods.Where(m => m?.Changes == true).Select(m => (m!.Info.Id, m.Info.Version)).ToHashSet();
+        return !Changing(active).SetEquals(Changing(all.Where(m => m.On).Select(m => m.Its)));
     }
 
     /// <summary>

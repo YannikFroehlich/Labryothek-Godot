@@ -188,7 +188,7 @@ public partial class LoadingScreen : ColorRect
             look.SetShaderParameter(name, ImageTexture.CreateFromImage(picture));
         }
         text.AddThemeFontSizeOverride("font_size", 28);
-        text.AddThemeColorOverride("font_color", new Color("e2c48a"));
+        text.AddThemeColorOverride("font_color", Skin.Tint("loading"));
         text.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
         text.AddThemeConstantOverride("shadow_outline_size", 10);
         AddChild(text);

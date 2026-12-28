@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "blood-moon",
+  "name": "Blood Moon",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Black and red, sharp and slanted. Even the moonlight on the book has turned red.",
+    "de": "Schwarz und Rot, scharf und schräg. Sogar das Mondlicht auf dem Buch ist rot geworden.",
+    "es": "Negro y rojo, afilado e inclinado. Hasta la luz de la luna sobre el libro se ha vuelto roja.",
+    "fr": "Noir et rouge, tranchant et penché. Même le clair de lune sur le livre a viré au rouge.",
+    "pt": "Preto e vermelho, afiado e inclinado. Até o luar sobre o livro ficou vermelho.",
+    "ru": "Чёрное и красное, острое и наклонное. Даже лунный свет на книге стал красным.",
+    "zh": "黑与红，锋利而倾斜。就连照在书上的月光也变成了红色。"
+  }
+}

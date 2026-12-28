@@ -34,9 +34,9 @@ public partial class Notice : Control
             band.AddChild(strip);
             return strip;
         }
-        Strip(new Color(0.05f, 0.028f, 0.016f, 0.86f), 0, High);
+        Strip(Skin.Tint("notice"), 0, High);
         foreach (float line in new[] { 5, High - 7 })
-            Strip(new Color("c99a3a"), line, line + 2);
+            Strip(Skin.Tint("notice_edge"), line, line + 2);
 
         glow = Image(new GradientTexture2D
         {
@@ -44,8 +44,8 @@ public partial class Notice : Control
             Gradient = new Gradient { Colors = new[] { new Color(1, 1, 1, 0.75f), new Color(1, 1, 1, 0) } }
         }, PictureSize * 2);
         picture = Image(null, PictureSize);
-        title = Line(46, new Color("f5deb3"));
-        below = Line(25, new Color("c9ab74"));
+        title = Line(46, Skin.Tint("notice_text"));
+        below = Line(25, Skin.Tint("notice_quiet"));
     }
 
     private TextureRect Image(Texture2D? texture, float size)

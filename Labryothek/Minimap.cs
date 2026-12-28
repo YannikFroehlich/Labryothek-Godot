@@ -10,7 +10,7 @@ public partial class Minimap : ColorRect
 {
     private const float Diameter = 220;
 
-    private readonly ShaderMaterial look = new() { Shader = GD.Load<Shader>("res://minimap.gdshader") };
+    private readonly ShaderMaterial look = Skin.Paint(new() { Shader = GD.Load<Shader>("res://minimap.gdshader") }, "map_ground", "map_edge", "map_wall", "map_rim");
     private readonly Node2D arrow = new() { Position = Vector2.One * Diameter / 2 };
 
     public Minimap()
@@ -21,15 +21,15 @@ public partial class Minimap : ColorRect
         (OffsetLeft, OffsetRight, OffsetTop, OffsetBottom) = (-Diameter - 20, -20, 26, 26 + Diameter);
 
         var shape = new Vector2[] { new(0, -11), new(9, 10), new(0, 5), new(-9, 10) };
-        arrow.AddChild(new Polygon2D { Polygon = shape, Color = Colors.White });
+        arrow.AddChild(new Polygon2D { Polygon = shape, Color = Skin.Tint("map_you") });
         arrow.AddChild(new Line2D { Points = shape, Closed = true, Width = 1.5f, DefaultColor = Colors.Black, Antialiased = true });
         AddChild(mate);
         AddChild(arrow);
 
         var north = new Label { Text = "N", Position = new Vector2(Diameter / 2 - 15, -15), Size = new Vector2(30, 30) };
         (north.HorizontalAlignment, north.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
-        north.AddThemeColorOverride("font_color", new Color("e04a3a"));
-        var badge = new StyleBoxFlat { BgColor = new Color("1a120b"), BorderColor = new Color("9f8858") };
+        north.AddThemeColorOverride("font_color", Skin.Tint("map_north"));
+        var badge = new StyleBoxFlat { BgColor = Skin.Tint("map_ground"), BorderColor = Skin.Tint("map_edge") };
         badge.SetCornerRadiusAll(15);
         badge.SetBorderWidthAll(3);
         north.AddThemeStyleboxOverride("normal", badge);
@@ -93,7 +93,7 @@ public partial class Minimap : ColorRect
         {
             var fresh = new byte[wide * deep * 4];
             var levels = new byte[plan.Storeys.Count > 0 ? wide * deep * 2 : 0];
-            Color floor = new("b89f72"), hall = new("d0b888");
+            Color floor = Skin.Tint("map_floor"), hall = Skin.Tint("map_hall");
             Parallel.For(0, deep, row => // or the loading screen would stand still
             {
                 for (int column = 0; column < wide; column++)
@@ -123,7 +123,7 @@ public partial class Minimap : ColorRect
         {
             var on = (byte[])drawn.pixels.Clone();
             foreach (var shelf in plan.Shelves.Values)
-                Fill(on, shelf, "2a1d14");
+                Fill(on, shelf, Skin.Hex("map_wall"));
             foreach (var wardrobe in plan.Wardrobes)
                 Fill(on, wardrobe, "7a5232");
             foreach (var door in plan.Doors.Where(d => !d.Open))
@@ -134,20 +134,21 @@ public partial class Minimap : ColorRect
         }
         var pixels = (byte[])furnished.pixels.Clone();
         foreach (var at in hint ?? Array.Empty<Vector2>())
-            Dot(pixels, at.X, at.Y, 0.17, "f2d45c");
+            Dot(pixels, at.X, at.Y, 0.17, Skin.Hex("map_hint"));
+        var (red, green, blue) = Skin.Tint("map_wall") is var stone ? ((byte)stone.R8, (byte)stone.G8, (byte)stone.B8) : default;
         if (level is { } here && plan.Storeys.Count > 0)
         {
             var levels = drawn.levels;
             for (int pixel = 0; pixel < wide * deep; pixel++)
                 if (levels[pixel * 2] != here && levels[pixel * 2 + 1] != here && pixel * 4 is var at)
-                    (pixels[at], pixels[at + 1], pixels[at + 2]) = ((byte)((pixels[at] * 3 + 0x2a * 5) / 8), (byte)((pixels[at + 1] * 3 + 0x1d * 5) / 8), (byte)((pixels[at + 2] * 3 + 0x14 * 5) / 8));
+                    (pixels[at], pixels[at + 1], pixels[at + 2]) = ((byte)((pixels[at] * 3 + red * 5) / 8), (byte)((pixels[at + 1] * 3 + green * 5) / 8), (byte)((pixels[at + 2] * 3 + blue * 5) / 8));
             Dot(pixels, plan.Goal.X, plan.Goal.Z, 0.4, "e0b23a"); // seen from everywhere
         }
         if (!forMinimap)
             for (int at = 0; at < pixels.Length; at += 4) // the walls, as the shader does it
             {
                 double wall = Math.Clamp(0.5 + (pixels[at + 3] - 127.5) / 127 * Fine, 0, 1);
-                (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (Mix(pixels[at], 0x2a, wall), Mix(pixels[at + 1], 0x1d, wall), Mix(pixels[at + 2], 0x14, wall), 255);
+                (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (Mix(pixels[at], red, wall), Mix(pixels[at + 1], green, wall), Mix(pixels[at + 2], blue, wall), 255);
             }
         return Image.CreateFromData(wide, deep, false, Image.Format.Rgba8, pixels);
     }
@@ -162,7 +163,7 @@ public partial class Minimap : ColorRect
         foreach (var cell in game.Map)
             image.SetPixel(cell.X, cell.Y, cell.Type switch
             {
-                CellType.Wall => new Color("2a1d1480"),
+                CellType.Wall => Skin.Tint("map_wall") with { A = 0.5f },
                 CellType.Start => new Color("5e9c4a"),
                 CellType.End => new Color("e0b23a"),
                 CellType.Key when !game.HasKey(cell.KeyColor) => new Color(cell.KeyColor switch { KeyColor.Gold => "ffe08a", KeyColor.Blue => "9cc8ff", _ => "d2a8ff" }),
@@ -170,14 +171,14 @@ public partial class Minimap : ColorRect
                 _ when game.Furniture.TryGetValue((cell.X, cell.Y), out var piece) => new Color(piece == Furniture.Table ? "7a5232" : "4a3f36"), // a table hides like a wardrobe
                 _ when game.HidingSpots.ContainsKey((cell.X, cell.Y)) => new Color("7a5232"), // a wardrobe
                 _ when cell.Stairs is { } stairs => new Color("8f5f3a").Lerp(new Color("e8c48c"), stairs.Part / 2f), // lighter upwards
-                _ => new Color("b89f72")
+                _ => Skin.Tint("map_floor")
             });
         foreach (var cell in hint ?? new List<Cell>())
             if (cell.Type is CellType.Path or CellType.Door)
-                image.SetPixel(cell.X, cell.Y, new Color("f2d45c"));
+                image.SetPixel(cell.X, cell.Y, Skin.Tint("map_hint"));
         foreach (var cell in game.Map)
             if (level != null && cell.Type != CellType.Wall && cell.Level != level && !(cell.Stairs != null && cell.Level == level - 1))
-                image.SetPixel(cell.X, cell.Y, image.GetPixel(cell.X, cell.Y).Lerp(new Color("2a1d14"), cell.Type is CellType.Key or CellType.End ? 0.3f : 0.62f));
+                image.SetPixel(cell.X, cell.Y, image.GetPixel(cell.X, cell.Y).Lerp(Skin.Tint("map_wall"), cell.Type is CellType.Key or CellType.End ? 0.3f : 0.62f));
         return ImageTexture.CreateFromImage(image);
     }
 
