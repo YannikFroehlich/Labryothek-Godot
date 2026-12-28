@@ -142,7 +142,7 @@ namespace Labryothek.Test
         [TestMethod]
         public void LockedDoorsAndWallsStopTheGhost()
         {
-            var plan = PlanGenerator.Generate(26, new Random(3), "star", 1);
+            var plan = PlanGenerator.Generate(26, new Random(2), "star", 1); // with enough room for it on the player's side
             var map = new List<Cell> { new() { X = 1, Y = 1, Type = CellType.Start }, new() { X = 2, Y = 1, Type = CellType.End } };
             map.AddRange(Enumerable.Range(0, 16).Select(i => (x: i % 4, y: i / 4)).Where(c => c.y != 1 || c.x is 0 or 3).Select(c => new Cell { X = c.x, Y = c.y, Type = CellType.Wall }));
             var game = new GameLogic(map);
@@ -171,6 +171,30 @@ namespace Labryothek.Test
             Assert.IsFalse(plan.Clear(door.At - door.Way, door.At + door.Way));
             door.Open = true;
             Assert.IsTrue(plan.Clear(door.At - door.Way * 0.5, door.At + door.Way * 0.5));
+        }
+
+        /// <summary>
+        /// Somebody walks straight to the key, and is caught again and again. In these mazes the start lies in a small part before a locked door:
+        /// the ghost was in there with them and had them after one second, every time.
+        /// </summary>
+        [TestMethod]
+        [DataRow(60)]
+        [DataRow(84)]
+        [DataRow(96)]
+        [DataRow(148)]
+        public void NobodyIsCaughtRightAtTheStart(int seed)
+        {
+            var plan = PlanGenerator.Generate(26, new Random(seed), keys: 1);
+            var ghost = Ghost.Create(StoryTests.Any(), plan, new Random(seed));
+            var way = plan.WayOn(plan.Start, _ => false);
+            for (int life = 1; life <= 20; life++, ghost.Reset())
+                for (int i = 0; i < 100; i++) // five seconds
+                {
+                    var at = way[Math.Min(way.Count - 1, i / 2)]; // there is one every fifth of a cell
+                    if (i % 6 == 0)
+                        ghost.Hear(at.X, at.Z, Ghost.WalkNoise);
+                    Assert.IsFalse(ghost.Update(0.05, at.X, at.Z, false), $"caught after {i * 0.05:0.0} s in life {life}");
+                }
         }
 
         [TestMethod]

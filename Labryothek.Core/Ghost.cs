@@ -27,6 +27,12 @@ namespace Labryothek.Core
         public const double FeelRange = 1.0;   // this close it notices the player in any direction
         public const double CatchRange = 0.55;
 
+        /// <summary>
+        /// How far from the start (in cells along the corridors) it begins, and begins again once it caught the player: out of sight and earshot.
+        /// From closer by it has whoever starts in a dead end again and again before they get anywhere.
+        /// </summary>
+        public const double FairStart = 24;
+
         // How far (in cells along the corridors) a noise of the player carries
         public const double SprintNoise = 9, WalkNoise = 5, SneakNoise = 1.5, BumpNoise = 6, KeyNoise = 5, DoorNoise = 7;
         private const double EyeHeight = 0.9; // of both
@@ -41,7 +47,8 @@ namespace Labryothek.Core
         private readonly Dictionary<(int, int), Cell> cells;
         private readonly Random random;
         private readonly Plan? plan; // null = it floats from cell to cell
-        private readonly Spot home;
+        private readonly Func<Spot> findHome;
+        private Spot home;
         private readonly List<Spot> path = new();
         private Spot? lastSeen;
         private (double x, double z) seenAt; // the player's exact spot while hunting: the last bit of the way is straight
@@ -64,30 +71,25 @@ namespace Labryothek.Core
         /// </summary>
         public event Action<GhostMood>? MoodChanged;
 
-        private Ghost(GameLogic game, Spot home, Random random, Plan? plan = null)
+        private Ghost(GameLogic game, Func<Spot> findHome, Random random, Plan? plan = null)
         {
             this.game = game;
             this.plan = plan;
-            this.home = home;
+            this.findHome = findHome;
             this.random = random;
             cells = game.Map.ToDictionary(c => (c.X, c.Y));
             Reset();
         }
 
         /// <summary>
-        /// A ghost that starts far from the player, on the same side of the locked doors: in a random cell at least 60 % of the longest way from the start.
+        /// A ghost that starts far from the player, see <see cref="Far"/>.
         /// </summary>
         /// <returns>Null if the maze is too small for a fair chase.</returns>
         public static Ghost? Create(GameLogic game, Random random, bool blind = false)
         {
             var cells = game.Map.ToDictionary(c => (c.X, c.Y));
-            var distances = Distances(game, cells, (game.Player.X, game.Player.Y));
-            int longest = distances.Values.Max();
-            if (longest < 8)
-                return null;
-
-            var far = distances.Where(d => d.Value >= longest * 0.6).Select(d => d.Key).ToList();
-            return new Ghost(game, Middle(far[random.Next(far.Count)]), random) { Blind = blind };
+            Dictionary<(int x, int y), double> Ways(bool locked) => Distances(game, cells, (game.Player.X, game.Player.Y), locked);
+            return Ways(true).Values.Max() < 8 ? null : new Ghost(game, () => Middle(Far(Ways, random)), random) { Blind = blind };
         }
 
         /// <summary>
@@ -95,22 +97,37 @@ namespace Labryothek.Core
         /// </summary>
         public static Ghost Create(GameLogic game, Plan plan, Random random, bool blind = false)
         {
-            var steps = plan.Steps(Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length), plan.Shut());
-            double longest = steps.Values.Max(s => s.Far);
-            var far = steps.Where(s => s.Value.Far >= longest * 0.6).Select(s => plan.Place(s.Key)).ToList();
-            return new Ghost(game, far[random.Next(far.Count)], random, plan) { Blind = blind };
+            int start = Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length);
+            Dictionary<int, double> Ways(bool locked) => plan.Steps(start, plan.Shut(locked)).ToDictionary(s => s.Key, s => s.Value.Far);
+            return new Ghost(game, () => plan.Place(Far(Ways, random)), random, plan) { Blind = blind };
         }
 
         /// <summary>
-        /// A ghost that starts in this cell.
+        /// A random place at least 60 % of the longest way from the start, and <see cref="FairStart"/>. It is on the player's side of the locked doors;
+        /// only where that side is too small, it may wait behind them. Where nothing is that far, it is the farthest place of all.
         /// </summary>
-        public static Ghost At(GameLogic game, (int x, int y) home, Random random, bool blind = false) => new(game, Middle(home), random) { Blind = blind };
+        /// <param name="ways">How far it is from the start to every place; false = as if no door was locked.</param>
+        private static T Far<T>(Func<bool, Dictionary<T, double>> ways, Random random) where T : notnull
+        {
+            var reached = ways(true);
+            if (reached.Values.Max() < FairStart)
+                reached = ways(false);
+            double longest = reached.Values.Max(), least = Math.Max(longest * 0.6, Math.Min(longest, FairStart));
+            var far = reached.Where(w => w.Value >= least).Select(w => w.Key).ToList();
+            return far[random.Next(far.Count)];
+        }
 
         /// <summary>
-        /// Back to where it started, unaware of the player (after it caught them).
+        /// A ghost that starts in this cell, every time.
+        /// </summary>
+        public static Ghost At(GameLogic game, (int x, int y) home, Random random, bool blind = false) => new(game, () => Middle(home), random) { Blind = blind };
+
+        /// <summary>
+        /// Back to the beginning, unaware of the player (after it caught them): far away, and rather somewhere else than the last time.
         /// </summary>
         public void Reset()
         {
+            home = findHome();
             (X, Z) = (home.X, home.Z);
             path.Clear();
             lastSeen = null;
@@ -402,18 +419,20 @@ namespace Labryothek.Core
             return null;
         }
 
-        private static Dictionary<(int x, int y), int> Distances(GameLogic game, Dictionary<(int, int), Cell> cells, (int x, int y) from)
+        private static Dictionary<(int x, int y), double> Distances(GameLogic game, Dictionary<(int, int), Cell> cells, (int x, int y) from, bool locked)
         {
-            var distances = new Dictionary<(int x, int y), int> { [from] = 0 };
+            var distances = new Dictionary<(int x, int y), double> { [from] = 0 };
             var queue = new Queue<(int x, int y)>();
             queue.Enqueue(from);
             while (queue.Count > 0)
             {
                 var cell = queue.Dequeue();
-                foreach (var next in Neighbours(cells, cell).Where(n => game.IsFloor(cells[n]) && !Shut(game, cells[n])))
+                foreach (var next in Neighbours(cells, cell).Where(n => game.IsFloor(cells[n]) && !(locked && Shut(game, cells[n]))))
                     if (distances.TryAdd(next, distances[cell] + 1))
                         queue.Enqueue(next);
             }
+            foreach (var door in distances.Keys.Where(d => Shut(game, cells[d])).ToList())
+                distances.Remove(door); // nobody starts in there
             return distances;
         }
 

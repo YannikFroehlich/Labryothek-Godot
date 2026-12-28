@@ -115,7 +115,8 @@ namespace Labryothek.Core
         /// <summary>
         /// The corridors with a door that is still locked, or the bookcase of the riddle.
         /// </summary>
-        public HashSet<int> Shut() => Doors.Where(d => !d.Open).Select(d => Enumerable.Range(0, Corridors.Count).First(c => Across(c)?.At == d.At)).Concat(Secret != null ? new[] { Riddle!.Corridor } : Array.Empty<int>()).ToHashSet();
+        /// <param name="locked">False = as if no door was: only that bookcase.</param>
+        public HashSet<int> Shut(bool locked = true) => Doors.Where(d => locked && !d.Open).Select(d => Enumerable.Range(0, Corridors.Count).First(c => Across(c)?.At == d.At)).Concat(Secret != null ? new[] { Riddle!.Corridor } : Array.Empty<int>()).ToHashSet();
 
         private ILookup<int, int>? leading;
         private ILookup<int, int> Leading => leading ??= Enumerable.Range(0, Corridors.Count)

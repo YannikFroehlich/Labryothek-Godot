@@ -44,10 +44,15 @@ public partial class Main
         foreach (var one in new[] { ghostFigure, secondGhostFigure }.OfType<GhostFigure>().Where(f => f.GetParent() != null))
             RemoveChild(one); // silent, too
         (caughtTime, caughtBy, dreadDark) = (-1, null, 0);
-        (spotted, calmFor, secondSpotted, secondCalm) = (0, 0, 0, 0);
+        WarnAgain();
         figure = game.Ghost is { } first ? Appear(first, ghostFigure ??= NewFigure(), on => (spotted, calmFor) = on, () => calmFor) : null;
         secondFigure = second != null ? Appear(second, secondGhostFigure ??= NewFigure(), on => (secondSpotted, secondCalm) = on, () => secondCalm) : null;
     }
+
+    /// <summary>
+    /// Each ghost screams and stands still again before it comes: nobody is caught at the start without a warning.
+    /// </summary>
+    private void WarnAgain() => (spotted, calmFor, secondSpotted, secondCalm) = (0, 0, 0, 0);
 
     private GhostFigure NewFigure()
     {

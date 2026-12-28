@@ -99,9 +99,11 @@ public partial class MazeMesh
         var (clock, cupboard) = (Scan(1, "clock"), Scan(3, "cabinet", wide: true));
         pieces["bust"] = (Bust(pieces["bust"].Mesh, surfaces["marble"], files[2].Result), new());
         pieces["clock"] = (clock.Result, new());
-        foreach (int i in Enumerable.Range(0, pieces["clock"].Mesh.GetSurfaceCount())) // its enamel is so white that it shone in the dark
+        // Its dial shone in the dark: the enamel is so white, and in the scan it is all polished metal, a mirror for every candle in the room. The grey of
+        // that picture (red is full, green = rough, blue = metal) makes the metal matt and leaves the polished wood as it is
+        foreach (int i in Enumerable.Range(0, pieces["clock"].Mesh.GetSurfaceCount()))
             if (pieces["clock"].Mesh.SurfaceGetMaterial(i) is StandardMaterial3D its && its != Pane)
-                (its.AlbedoColor, its.Metallic) = (new Color("d0b496"), 0.7f);
+                (its.AlbedoColor, its.Metallic, its.RoughnessTextureChannel) = (new Color("d0b496"), 0.7f, BaseMaterial3D.TextureChannel.Grayscale);
         pieces["cupboard"] = (cupboard.Result, new()); // instead of a cabinet in a study
         return pieces;
     }
