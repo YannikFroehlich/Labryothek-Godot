@@ -238,7 +238,7 @@ def case_file():
             hud_text="#f7efda", panel="#2b241ae0", panel_edge="#dccba680", key="#fbf5e4", key_edge="#8a7a58", key_text="#2b241a", key_lit="#c9372c", touch="#2b241a",
             notice="#f7ecd0f2", notice_edge="#a3231b", notice_text="#2b241a", notice_quiet="#7a3a22", caught="#fbf5e4", caught_quiet="#e0806f", claws="#e0201a", loading="#f0dfb6",
             map_ground="#efe4c6", map_edge="#6b5a3a", map_floor="#fffaf0", map_hall="#ffefc0", map_wall="#b7a47a", map_rim="#2b241a", map_hint="#d9574c", map_you="#a3231b", map_north="#a3231b",
-            letters="Courier New, serif-monospace, monospace", pointer_x=23, pointer_y=23),
+            letters="Courier New, monospace", pointer_x=23, pointer_y=23),
         text=dict(en="The library as an investigation: light paper, typewriter, red stamp and a magnifying glass.", de="Die Bibliothek als Ermittlungsakte: helles Papier, Schreibmaschine, roter Stempel und eine Lupe.",
                   es="La biblioteca como expediente: papel claro, máquina de escribir, sello rojo y una lupa.", fr="La bibliothèque comme une enquête : papier clair, machine à écrire, tampon rouge et une loupe.",
                   pt="A biblioteca como uma investigação: papel claro, máquina de escrever, carimbo vermelho e uma lupa.", ru="Библиотека как следственное дело: светлая бумага, пишущая машинка, красная печать и лупа.", zh="把图书馆当作一桩案件：浅色纸张、打字机、红色印章和一把放大镜。"),
@@ -405,6 +405,7 @@ if __name__ == "__main__":
     game = asked[asked.index("--game") + 1:][:2] if "--game" in asked else None
     names = [n for n in asked if n in MADE] or list(MADE)
     for one in names:
+        random.seed(one)  # the same noise every time
         mod = MADE[one]()
         write(one, mod)
         if game:

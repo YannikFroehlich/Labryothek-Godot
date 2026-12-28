@@ -80,6 +80,8 @@ public static class Skin
         static SystemFont Known(params string[] names) => new() { FontNames = names, FontWeight = 700 };
         var own = new FontFile { Data = File("letters.ttf") ?? Sounds.Asset("Font/Jaro-Regular.ttf"), Fallbacks = new() { Known("Impact", "Arial"), Known("Microsoft YaHei UI", "Microsoft YaHei", "SimHei") } };
         string[] asked = values["letters"].GetString()!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (asked.Length > 0) // for a name Android does not know it would take any font, and never look at the next name
+            asked = asked.Intersect(OS.GetSystemFonts().Concat(new[] { "sans-serif", "serif", "monospace", "cursive" }), StringComparer.OrdinalIgnoreCase).ToArray();
         return asked.Length == 0 ? own : new SystemFont { FontNames = asked, FontWeight = 700, FontStretch = 75, Fallbacks = new() { own } };
     }
 
