@@ -81,13 +81,13 @@ In `Interface/interface.json` stehen die Farben und Formen von allem, was auf de
   "text": "#eaf2ff",
   "button": "#0d3470e6",
   "corners": 0,
-  "letters": "Bahnschrift, sans-serif-condensed"
+  "letters": "Bahnschrift, sans-serif"
 }
 ```
 
 - Farben sind `#rrggbb`, mit zwei weiteren Stellen, wenn etwas durchscheinen soll.
 - `shade` verdunkelt hinter den Menüs die Bibliothek, damit man `text` lesen kann. Ist er hell, muss der Text dunkel sein; so macht es [Case File](case-file).
-- `letters` sind Schriften vom Computer des Spielers. Genommen wird die erste, die er hat, und wenn er keine davon hat, die Schrift des Spiels. Android kennt `sans-serif`, `sans-serif-condensed`, `serif`, `monospace`, `serif-monospace` und `cursive`.
+- `letters` sind Schriften vom Computer des Spielers. Genommen wird die erste, die er hat, und wenn er keine davon hat, die Schrift des Spiels. Android kennt `sans-serif` (eine schmale), `serif`, `monospace`, `serif-monospace` (dünn) und `cursive`.
 - `corners`, `edge` und `slant` formen die Knöpfe, `paper_ornaments` und `paper_grid` die Seiten, `saturation` nimmt dem Labyrinth die Farbe, und `pixels` macht die Seiten, die Karte und die Krallen des Geists grob.
 
 Außerdem kann in `Interface/` liegen:

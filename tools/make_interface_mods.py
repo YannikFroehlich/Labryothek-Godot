@@ -62,7 +62,7 @@ def blueprint():
             hud_text="#eaf2ff", panel="#0b2a5bd9", panel_edge="#9cc3ff99", key="#eaf2ff", key_edge="#7fa6e0", key_text="#0b2a5b", key_lit="#ffb703", touch="#0b2a5b",
             notice="#0b2a5be6", notice_edge="#cfe0ff", notice_text="#ffffff", notice_quiet="#a9c6f5", caught="#ffffff", caught_quiet="#a9c6f5", claws="#4d8dff", loading="#cfe0ff",
             map_ground="#0b2a5b", map_edge="#cfe0ff", map_floor="#1c4f96", map_hall="#2a63b3", map_wall="#0b2a5b", map_rim="#eaf2ff", map_hint="#ffd166", map_you="#ffffff", map_north="#ffd166",
-            letters="Bahnschrift, sans-serif-condensed", pointer_x=24, pointer_y=24),
+            letters="Bahnschrift, sans-serif", pointer_x=24, pointer_y=24),
         text=dict(en="White lines on blue paper: menus, map and pages as if an architect had drawn them.", de="Weiße Linien auf blauem Papier: Menüs, Karte und Seiten wie vom Architekten gezeichnet.",
                   es="Líneas blancas sobre papel azul: menús, mapa y páginas como trazados por un arquitecto.", fr="Des lignes blanches sur papier bleu : menus, carte et pages comme tracés par un architecte.",
                   pt="Linhas brancas em papel azul: menus, mapa e páginas como desenhados por um arquiteto.", ru="Белые линии на синей бумаге: меню, карта и страницы словно начерчены архитектором.", zh="蓝纸白线：菜单、地图和书页仿佛出自建筑师之手。"),

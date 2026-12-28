@@ -81,13 +81,13 @@ These mazes are played alone. **Together** knows only the mazes the game makes i
   "text": "#eaf2ff",
   "button": "#0d3470e6",
   "corners": 0,
-  "letters": "Bahnschrift, sans-serif-condensed"
+  "letters": "Bahnschrift, sans-serif"
 }
 ```
 
 - Colours are `#rrggbb`, with two more digits if something shall shine through.
 - `shade` is what darkens the library behind the menus, so that `text` can be read. With a light one the text has to be dark; [Case File](case-file) does that.
-- `letters` are fonts of the player's computer; the first one it has is taken, and if it has none of them, the font of the game. Android knows `sans-serif`, `sans-serif-condensed`, `serif`, `monospace`, `serif-monospace` and `cursive`.
+- `letters` are fonts of the player's computer; the first one it has is taken, and if it has none of them, the font of the game. Android knows `sans-serif` (a narrow one), `serif`, `monospace`, `serif-monospace` (thin) and `cursive`.
 - `corners`, `edge` and `slant` give the buttons their shape, `paper_ornaments` and `paper_grid` the pages, `saturation` takes the colours out of the maze, and `pixels` makes the pages, the map and the claws of the ghost coarse.
 
 Besides, there may be in `Interface/`:
