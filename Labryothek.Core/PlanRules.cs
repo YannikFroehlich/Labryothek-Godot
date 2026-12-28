@@ -390,6 +390,19 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// All of them at once to where they stood when the maze was left.
+        /// </summary>
+        internal void StandShelves(IReadOnlyCollection<int> corridors)
+        {
+            var gone = Shelves.Keys.Except(corridors).ToList(); // first all away: one after the other they could cut something off
+            foreach (int corridor in gone)
+                Shelves.Remove(corridor);
+            foreach (int corridor in corridors.Where(c => c >= 0 && c < Corridors.Count).Except(Shelves.Keys).Take(gone.Count).ToList())
+                if (ShelfFits(corridor))
+                    PutShelf(corridor);
+        }
+
+        /// <summary>
         /// The way to the goal, or if a door is in between, to the nearest key that can be fetched now, or else to the next book of the riddle.
         /// </summary>
         public List<Spot> WayOn(Spot from, Func<KeyColor, bool> held)

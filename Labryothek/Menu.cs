@@ -85,6 +85,7 @@ public partial class Menu : Control
     public Menu(Options options)
     {
         this.options = options;
+        kept = KeptRun.Read(options.Text("run", "kept"));
         into = column;
         SetAnchorsPreset(LayoutPreset.FullRect);
         Theme = Look();
@@ -147,9 +148,12 @@ public partial class Menu : Control
             case Page.Main:
                 Text("Labryothek", 96, Wheat);
                 bool fell = Mods.Fell;
-                Text(fell ? "The game did not end properly last time, so all mods are off" : "Find the golden book in the dark maze", 28, fell ? Wheat : Frame);
+                Text(fell ? "The game did not end properly last time, so all mods are off" : Kept != null ? LeftOff(Kept) : "Find the golden book in the dark maze", 28, fell ? Wheat : Frame);
                 Gap(40);
-                Button("Play", () => Open(Page.NewGame));
+                if (Kept != null)
+                    Pair(("Continue", () => Resume?.Invoke()), ("Play", () => Open(Page.NewGame)));
+                else
+                    Button("Play", () => Open(Page.NewGame));
                 if (Phone)
                     Pair(("Story", () => Open(Page.Story)), ("Together", () => Waiting("")));
                 else

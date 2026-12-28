@@ -65,6 +65,11 @@ public partial class Goal : Node3D
     private bool taken;
 
     /// <summary>
+    /// The book was taken before the maze was left: nothing bursts any more.
+    /// </summary>
+    public void TakenBefore() => (taken, foundFor) = (true, 10);
+
+    /// <summary>
     /// The player has it: the book rises and bursts into light.
     /// </summary>
     public void Found()

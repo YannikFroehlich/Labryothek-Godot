@@ -134,11 +134,12 @@ public partial class Menu
                 }
                 Slider("Button size", "touchsize", Percent, Resize);
                 Slider("Opacity", "touchalpha", Percent, Resize);
+                Slider("Vibration", "vibration", Percent, () => Main.Buzz(options["vibration"], 0.06f));
                 var shown = Row("");
                 foreach (var example in examples)
                     shown.AddChild(example);
                 Resize();
-                Defaults("mouse", "invertmouse", "sneaktoggle", "sprinttoggle", "touchsize", "touchalpha");
+                Defaults("mouse", "invertmouse", "sneaktoggle", "sprinttoggle", "touchsize", "touchalpha", "vibration");
                 break;
             case "Controller":
                 var pads = Input.GetConnectedJoypads();

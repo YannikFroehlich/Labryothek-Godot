@@ -68,12 +68,14 @@ public partial class Locks : Node3D
     public Locks(GameLogic game, Plan plan, IReadOnlyList<MazeMesh.Nook> nooks)
     {
         this.game = game;
-        foreach (var (at, color) in plan.Keys)
+        foreach (var (at, color) in plan.Keys.Where(k => !game.HasKey(k.Color)))
             AddKey(color, new Vector3((float)at.X, (float)plan.FloorAt(at.X, at.Z), (float)at.Z), nooks.MinBy(n => new Vector2(n.Front.X - (float)at.X, n.Front.Z - (float)at.Z).Length()));
         foreach (var block in plan.Doors)
         {
             AddDoor(new Cell { Type = CellType.Door, KeyColor = block.Color!.Value, X = (int)block.At.X, Y = (int)block.At.Z }, new Vector3((float)block.At.X, (float)plan.FloorAt(block.At.X, block.At.Z), (float)block.At.Z), Across(block));
             doors[^1].Block = block;
+            if (block.Open && game.Unlock(doors[^1].Cell)) // before the maze was left
+                (doors[^1].Opened, doors[^1].Side) = (0.99f, 1);
         }
     }
 

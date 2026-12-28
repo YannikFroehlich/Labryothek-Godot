@@ -232,17 +232,18 @@ public static class Records
 public partial class Main
 {
     private Run run = new();
-    private double wayGone; // in this maze
+    private double wayGone; // in this maze, since it was counted
     private int timesHidden;
+    private (double Seconds, int Caught) countedBefore; // of this maze
 
     /// <summary>
-    /// Adds what was done in this maze to the statistics; once for each maze, whether it was finished or left.
+    /// Adds what was done in this maze since the last time to the statistics, whether it was finished or left.
     /// </summary>
     private void CountRun(bool won)
     {
         if (!backdrop && !learning && !menu.Testing && !autopilot)
-            Records.Count(options, won, played, wayGone, caught, timesHidden);
-        (wayGone, timesHidden) = (0, 0);
+            Records.Count(options, won, played - countedBefore.Seconds, wayGone, caught - countedBefore.Caught, timesHidden);
+        (wayGone, timesHidden, countedBefore) = (0, 0, (played, caught));
     }
 
     /// <summary>

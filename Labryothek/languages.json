@@ -31,6 +31,7 @@
 "Quit": ["Beenden", "Salir", "Quitter", "Sair", "Выход", "退出"],
 "Paused": ["Pause", "En pausa", "En pause", "Pausado", "Пауза", "已暂停"],
 "Continue": ["Weiter", "Continuar", "Continuer", "Continuar", "Продолжить", "继续"],
+"Left unfinished: {0}, {1}": ["Noch offen: {0}, {1}", "Sin terminar: {0}, {1}", "Inachevé : {0}, {1}", "Inacabado: {0}, {1}", "Не закончено: {0}, {1}", "未完成：{0}，{1}"],
 "Start again": ["Neu starten", "Empezar de nuevo", "Recommencer", "Recomeçar", "Начать заново", "重新开始"],
 "New maze": ["Neues Labyrinth", "Nuevo laberinto", "Nouveau labyrinthe", "Novo labirinto", "Новый лабиринт", "新迷宫"],
 "Back to editor": ["Zurück zum Editor", "Volver al editor", "Retour à l'éditeur", "Voltar ao editor", "Назад в редактор", "返回编辑器"],

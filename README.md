@@ -6,6 +6,7 @@ doors, keep your torch burning, and hide from the archivist who has been reading
 - Every maze is new: winding corridors, furnished rooms and towers of three or four floors, in three difficulties
 - Two ghosts: the archivist, who sees you, and Tilda, who is blind but hears everything
 - A nightmare with both of them at once
+- Leave a maze in the middle and go on with it later, even after the game was closed
 - A story in six chapters, and 18 achievements
 - A flooded cellar and a creaking attic; riddles with books that open a secret way
 - Together: two players in one maze, in the same network or over the internet
@@ -137,6 +138,8 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - The nightmare (Play > Ghost > Nightmare, `Haunting.cs`): Ansgar and Tilda in the same maze, half as many lighters and no hint.
 - Riddles (`Riddle.cs` in the core, `Riddles.cs`): from medium on many mazes hide a way behind a bookcase. A note says in which order three books with a sun, a moon and a star on their backs have to be pulled; a wrong one makes noise and all slide back.
 - Places (`Realm.cs` in the core, `Realms.cs`): in the cellar water stands on the floor (`water.gdshader`) and every step is louder, in the attic some boards creak. A place is part of the map code.
+- A maze left in the middle (`KeptRun.cs` in the core, `Kept.cs`): written into `settings.cfg` at every pause, also when a phone puts the game into the background, and gone on with by "Continue" in the main menu. The maze is made anew from its code or drawing; doors, shelves, books, keys, torch, time and place come from there, the ghosts start far away. One maze only, after 15 seconds, and none for two players.
+- On a phone the device itself vibrates (`Main.Buzz`), with the same strength option as the controller (Settings > Touch).
 - The story (`Story.cs` in the core, `Pages.cs`): six chapters, each a fixed maze with its own ghosts. In the last one the golden book has to be carried back to the start.
 - Achievements and statistics (`Deeds.cs` in the core, `Pages.cs`), in the main menu. They are kept in `settings.cfg`; mazes from the level builder on trial and the tutorial do not count.
 - Together (`Together.cs`): one player opens the game, the other one types what it says there: over the internet the code of a room (`Online.cs`, WebSocket to the relay, which only passes messages on), in the same network the address (UDP port 24817). Both make the same maze from its code; the host leads the ghosts and the shelves, keys and doors count for both, each has a torch of their own. The partner is an orange dot on the map. Both need the same version.

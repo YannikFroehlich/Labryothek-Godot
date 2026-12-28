@@ -40,13 +40,21 @@ public partial class Main
             riddleThings.Add(thing);
         }
         foreach (var (nook, sign) in riddle.Books)
-            Put(signBooks[sign] = SignBook(sign), nook);
+        {
+            var book = signBooks[sign] = SignBook(sign);
+            Put(book, nook);
+            if (!riddle.IsOut(sign))
+                continue;
+            book.Position += book.Basis.Z * BookOut; // pulled before the maze was left
+            Shine(book, true);
+        }
         note = new Node3D();
         note.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(0.15f, 0.2f) }, MaterialOverride = pageLook ??= PageLook(), Position = new Vector3(0, 0.1f, 0.02f), Rotation = new Vector3(-0.3f, 0, -0.08f) });
         note.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.09f }, MaterialOverride = SignLook(Sign.Star, 0.4f), Position = new Vector3(0, 0.1f, 0.035f), Rotation = new Vector3(-0.3f, 0, -0.08f) });
         Put(note, riddle.Note);
         level.AddChild(secretShelf = maze.Block());
         StandShelf(secretShelf, riddle.Bookcase);
+        secretShelf.Visible = plan.Secret != null;
     }
 
     private static readonly Dictionary<Sign, ImageTexture> signs = new();
@@ -97,6 +105,8 @@ public partial class Main
         return book;
     }
 
+    private static void Shine(Node3D book, bool isOut) => ((StandardMaterial3D)book.GetNode<MeshInstance3D>("Sign").MaterialOverride).EmissionEnergyMultiplier = isOut ? 2.2f : 0.35f;
+
     private Sign? BookNear() => game.PlayerHidden || plan?.Riddle is not { Solved: false } riddle ? null
         : riddle.Books.Where(b => !riddle.IsOut(b.Sign) && signBooks.TryGetValue(b.Sign, out var book) && AtHand(book.Position, FrontOf(book), BookReach)).Select(b => (Sign?)b.Sign).FirstOrDefault();
 
@@ -139,7 +149,7 @@ public partial class Main
             tween.TweenProperty(book, "position", home.Place + home.Turn.Z * (isOut || other == sign ? BookOut : 0), 0.35).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
             if (!isOut) // it was the wrong one: back it goes
                 tween.TweenProperty(book, "position", home.Place, 0.3).SetDelay(0.15);
-            ((StandardMaterial3D)book.GetNode<MeshInstance3D>("Sign").MaterialOverride).EmissionEnergyMultiplier = isOut ? 2.2f : 0.35f;
+            Shine(book, isOut);
         }
         if (!right)
         {

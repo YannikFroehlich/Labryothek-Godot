@@ -126,6 +126,7 @@ public partial class Main : Node3D
     private float backdropYaw;
 
     private string? mapFile;   // the own maze being played; null = a generated one or a test run
+    private string? drawing;   // what it was built from
     private List<Cell>? testMaze; // tried out from the level builder
     private Draft? testDraft;     // the same, drawn in free shapes
     private Editor editor = null!;
@@ -298,8 +299,12 @@ public partial class Main : Node3D
                 Uncover(Play);
             }
             else
+            {
+                DropKept();
                 Load(Play, test: testMaze, learn: learning, draft: testDraft);
+            }
         };
+        menu.Resume += Resume;
         menu.Learn += Learn;
         menu.Again += () => Load(Play, mapFile, testMaze, draft: testDraft);
         menu.Continue += Play;
@@ -437,6 +442,8 @@ public partial class Main : Node3D
 
     private void OpenMenu(Menu.Page page)
     {
+        if (page == Menu.Page.Pause)
+            Keep();
         hud.Visible = false;
         Input.MouseMode = Input.MouseModeEnum.Visible;
         menu.Open(page);
@@ -622,9 +629,26 @@ public partial class Main : Node3D
     /// <param name="strength">0 to 1.</param>
     private void Rumble(float strength, float seconds)
     {
-        if (Controls.UsingPad && options["vibration"] > 0)
+        if (Controls.Touching)
+            Buzz(strength * options["vibration"], seconds);
+        else if (Controls.UsingPad && options["vibration"] > 0)
             foreach (int pad in Input.GetConnectedJoypads())
                 Input.StartJoyVibration(pad, strength * options["vibration"], strength * strength * options["vibration"], seconds);
+    }
+
+    private const float LeastBuzz = 0.1f; // weaker nobody feels it; and a phone that only knows on and off would shake as hard as ever
+    private static (float Strength, ulong Until) buzzing;
+
+    /// <summary>
+    /// The phone itself vibrates. Each time ends the one before, so a weaker one does not cut off a stronger one.
+    /// </summary>
+    public static void Buzz(float strength, float seconds)
+    {
+        ulong now = Time.GetTicksMsec();
+        if (strength < LeastBuzz || now < buzzing.Until && strength < buzzing.Strength)
+            return;
+        buzzing = (strength, now + (ulong)(seconds * 1000));
+        Input.VibrateHandheld((int)(seconds * 1000), Math.Min(1, strength));
     }
 
     public static string? Argument(string name) =>
@@ -648,36 +672,44 @@ public partial class Main : Node3D
             CountRun(won: false);
         (counted, partnerWon) = (false, false);
         made = Wanted;
+        var left = resuming;
+        resuming = null;
 
         (testMaze, testDraft) = (test, draft);
         menu.Testing = test != null || draft != null;
         menu.Learning = learning = learn;
-        mapFile = test != null || draft != null || learn ? null : map ?? (options["own"] == 1 && menu.Fixed == null ? menu.OwnFile : null);
-        var sketch = draft ?? (mapFile != null ? PlanEditor.Read(mapFile) : null);
+        mapFile = left != null ? left.File : test != null || draft != null || learn ? null : map ?? (options["own"] == 1 && menu.Fixed == null ? menu.OwnFile : null);
+        var sketch = left != null ? Draft.Read(left.Drawing ?? "") : draft ?? (mapFile != null ? PlanEditor.Read(mapFile) : null);
+        drawing = sketch?.ToJson();
         var sketching = System.Threading.Tasks.Task.Run(() => sketch?.Build(out _));
         while (!Done(sketching))
             yield return 0;
         var drawn = sketching.Result;
         drawnRealm = sketch?.Realm ?? Realm.Library;
+        if (left?.Maze == null && drawn == null)
+            left = null;
         // A file that got lost or damaged since it was chosen: a generated maze instead
         var chosen = learn ? Tutorial.Map() : test ?? (mapFile != null && Editor.LoadMaze(mapFile, out string problem) is { } loaded && problem == "" ? loaded : null);
         if (chosen == null && drawn == null)
             mapFile = null;
         // A daily maze or one by code, or a new one; the checks always get the same
-        code = chosen != null || drawn != null ? null : menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3")));
-        fixedRecord = code != null && menu.Fixed != null ? menu.FixedRecord((int)options["difficulty"]) : null;
+        code = chosen != null || drawn != null ? null : left?.Maze ?? menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3")));
+        fixedRecord = left != null ? left.Record : code != null && menu.Fixed != null ? menu.FixedRecord((int)options["difficulty"]) : null;
         var random = code is { } known ? new Random(known.Seed) : new Random();
         int difficulty = code?.Difficulty ?? (int)options["difficulty"];
         tower = code?.Tower == true;
         menu.Code = code;
         // The older checks play in cells, "--plan=star" (or any other word) in a free ground plan
-        bool free = chosen == null && drawn == null && (checkFolder == null || Argument("plan") != null || Argument("scores") != null || menu.Shared != null || menu.Story != null), high = tower;
+        bool free = chosen == null && drawn == null && (checkFolder == null || Argument("plan") != null || Argument("scores") != null || menu.Shared != null || menu.Story != null || left != null), high = tower;
         var thinking = System.Threading.Tasks.Task.Run(() =>
         {
             var plan = drawn != null ? drawn : !free ? null : high ? GenerateTowerPlan(difficulty, random) : GeneratePlan(difficulty, random);
             if (code is { } its)
                 plan?.Dress(its);
-            return (plan, cells: plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random));
+            var cells = plan != null ? CellsOf(plan) : chosen ?? Generate(difficulty, high, random);
+            if (plan != null)
+                left?.ApplyTo(plan);
+            return (plan, cells);
         });
         while (!Done(thinking) || !Done(furnishing))
             yield return 0;
@@ -686,14 +718,17 @@ public partial class Main : Node3D
         if (plan != null)
             chosen = thinking.Result.cells;
         game = new GameLogic(thinking.Result.cells, furnished: plan == null) { UnlockByHand = true, TakeKeysByHand = true };
+        foreach (var color in left?.Keys ?? Array.Empty<KeyColor>())
+            game.TakeKey(color); // nobody listens yet: without sound and notice
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = plan?.Storeys.Count > 1 || game.Map.Any(c => c.Level > 0);
         var haunting = learn ? Haunting.Asleep : options.Ghosts;
         game.Ghost = haunting == Haunting.Asleep ? null : plan != null ? Ghost.Create(game, plan, random, haunting == Haunting.Tilda) : Ghost.Create(game, random, haunting == Haunting.Tilda);
         second = haunting == Haunting.Nightmare && plan != null ? Ghost.Create(game, plan, random, blind: true) : null;
-        run = new Run { Tower = tower, Difficulty = difficulty, Ghosts = haunting, Realm = Realm, Daily = options["own"] == 3 && menu.Chapter < 0 };
+        run = left?.Run ?? new Run { Tower = tower, Difficulty = difficulty, Ghosts = haunting, Realm = Realm, Daily = options["own"] == 3 && menu.Chapter < 0 };
         backdrop = sneaking = sprinting = false;
-        (played, caught) = (0, 0);
+        (played, caught) = countedBefore = (run.Seconds, run.Caught);
+        kept = left != null;
         caughtScreen.Stop();
 
         yield return 0;
@@ -737,7 +772,7 @@ public partial class Main : Node3D
             keyIcons.AddChild(new TextureRect
             {
                 Name = color.ToString(), Texture = Picture($"key_{ColorName(color)}"), CustomMinimumSize = new Vector2(76, 76),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Modulate = new Color(1, 1, 1, 0.2f)
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Modulate = new Color(1, 1, 1, game.HasKey(color) ? 1 : 0.2f)
             });
 
         var end = game.Map.First(c => c.Type == CellType.End);
@@ -759,6 +794,8 @@ public partial class Main : Node3D
         LayLighters();
         LayPage();
         LayRiddle();
+        if (left != null)
+            GoOnWith(left);
         FloodCellar();
         yield return 0;
         StartLessons();
@@ -771,6 +808,8 @@ public partial class Main : Node3D
     {
         if (learning)
             notice.Stop();
+        else if (plan?.Homewards == true)
+            notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
         else
             notice.Show("Find the golden book", Nightmare ? "Ansgar and Tilda are both awake" : game.Ghost?.Blind == true ? "Tilda is blind, but she hears every step" : tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
@@ -815,6 +854,7 @@ public partial class Main : Node3D
     {
         Mods.Watch(false);
         discord?.Dispose();
+        Keep();
         if (!counted && game != null)
             CountRun(won: false);
         while (elsewhere > 0) // they would go on with an engine that is gone
@@ -863,7 +903,10 @@ public partial class Main : Node3D
         else if (input.IsActionPressed("new_maze") && Together)
             BeginTogether();
         else if (input.IsActionPressed("new_maze"))
+        {
+            DropKept();
             Load(Play, test: testMaze, learn: learning, draft: testDraft);
+        }
         else if (input.IsActionPressed("hide"))
             Interact();
         else if (input.IsActionPressed("hint"))
@@ -1336,6 +1379,7 @@ public partial class Main : Node3D
         effects.Play("victory");
         hud.Visible = false;
         Input.MouseMode = Input.MouseModeEnum.Visible;
+        DropKept();
         var before = !menu.Testing && !learning ? options.RecordTime(RecordName, played) : null;
         menu.OpenVictory(MapName, played, before, caught, learning || menu.Testing ? new() : Earn());
         if (run.Daily && !Together && !autopilot && fixedRecord is ['d', 'a', 'i', 'l', 'y', ..] && DateOnly.TryParseExact(fixedRecord[5..13], "yyyyMMdd", out var day))
