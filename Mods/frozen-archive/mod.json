@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "frozen-archive",
+  "name": "Frozen Archive",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Frost on every button, snow along the walls of the map, and ice that rings when you click.",
+    "de": "Reif auf jedem Knopf, Schnee an den Wänden der Karte und Eis, das beim Klicken klingt.",
+    "es": "Escarcha en cada botón, nieve junto a los muros del mapa y hielo que suena al pulsar.",
+    "fr": "Du givre sur chaque bouton, de la neige le long des murs de la carte et de la glace qui tinte à chaque clic.",
+    "pt": "Geada em cada botão, neve ao longo das paredes do mapa e gelo que tilinta a cada clique.",
+    "ru": "Иней на каждой кнопке, снег вдоль стен на карте и лёд, звенящий при нажатии.",
+    "zh": "每个按钮都结了霜，地图的墙边积着雪，点击时冰块叮当作响。"
+  }
+}

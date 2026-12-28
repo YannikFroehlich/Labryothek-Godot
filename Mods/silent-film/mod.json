@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "silent-film",
+  "name": "Silent Film",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "The maze nearly without colour, menus like title cards, and the clatter of the projector.",
+    "de": "Das Labyrinth fast ohne Farbe, Menüs wie Zwischentitel und das Rattern des Projektors.",
+    "es": "El laberinto casi sin color, menús como rótulos de cine mudo y el traqueteo del proyector.",
+    "fr": "Le labyrinthe presque sans couleur, des menus comme des intertitres et le cliquetis du projecteur.",
+    "pt": "O labirinto quase sem cor, menus como letreiros do cinema mudo e o matraquear do projetor.",
+    "ru": "Лабиринт почти без цвета, меню как титры немого кино и стрёкот проектора.",
+    "zh": "几乎褪去色彩的迷宫、字幕卡般的菜单，还有放映机的咔嗒声。"
+  }
+}

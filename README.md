@@ -11,7 +11,7 @@ doors, keep your torch burning, and hide from the archivist who has been reading
 - Together: two players in one maze, in the same network or over the internet
 - Daily mazes that are the same for everybody, with a list of the best, map codes to play a maze again, and a diary of twelve pages to find
 - A level builder for mazes of free shapes
-- Mods: mazes, sounds and looks made by others, installed and updated right in the game ([make your own](Mods/README.md))
+- Mods: mazes, sounds, looks and whole interfaces made by others, installed and updated right in the game ([make your own](Mods/README.md))
 - Seven languages, mouse and keyboard or controller
 
 More pictures: [project page](https://yfserver.de/en/projects/labryothek/)
@@ -35,7 +35,7 @@ left thumb walks, right thumb looks around, the rest are buttons on the screen. 
 
 Every key and controller button can be changed in the settings.
 
-While Discord is running, friends see "Playing Labryothek" there, with the difficulty (`Labryothek.Core/Discord.cs`). The switch for it is in Discord: Settings > Activity Privacy.
+While the Discord app is running on the same PC, friends see "Playing Labryothek" there, with the difficulty (`Labryothek.Core/Discord.cs`). It makes no difference whether the game was installed or is a single EXE. The switch for it is in Discord: Settings > Activity Privacy; the game says under Settings > Game how it stands with Discord.
 
 The first start asks for language, brightness, graphics and the volumes, then offers a short tutorial (later under **Tutorial** in the main menu).
 
@@ -54,7 +54,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - `Leaderboard/`: the server for the list of the daily maze (Python, no packages); `python Leaderboard/server.py --selftest` checks it
 - `Relay/`: joins two players over the internet (Python, no packages); `python Relay/server.py --selftest` checks it. It runs from `Relay/compose.yaml`, behind a tunnel at `labryothek.yfserver.de`.
   A web server in front of it (`nginx.conf`) hands out the mods from `Relay/mods` under `/mods/`
-- `Mods/`: how to make a mod ([README](Mods/README.md)), three examples, and the tool that looks at mods and puts them on the list
+- `Mods/`: how to make a mod ([README](Mods/README.md)), our own (three examples and seven interfaces), and the tool that looks at mods and puts them on the list
 - `Sculpting/`: writes the figures (player, torch, ghost) into `Labryothek/Figures/`: `node Sculpting/build.mjs`, then `blender --background --python Sculpting/refine.py`;
   furniture and plants: `blender --background --python Sculpting/furniture.py`; paintings: `Sculpting/paintings.py`; the book on the loading screen: `Sculpting/loading.py`; the pages of the book on the lectern: `Sculpting/folio.py` (see their first lines); to see how the player stands in the main menu without opening the game: `Sculpting/film.py`
 - `tools/height_from_normal.py`: works out the height map of a photographed surface (Python with numpy and Pillow)
@@ -142,8 +142,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
 - Together (`Together.cs`): one player opens the game, the other one types what it says there: over the internet the code of a room (`Online.cs`, WebSocket to the relay, which only passes messages on), in the same network the address (UDP port 24817). Both make the same maze from its code; the host leads the ghosts and the shelves, keys and doors count for both, each has a torch of their own. The partner is an orange dot on the map. Both need the same version.
 - The list of the daily maze (`Scores.cs`, `Leaderboard/`) is switched off: `Menu.ScoreServer` is empty, so there is no button for it, nothing is asked or sent, and the own best times stay on the computer. With an address there, nothing is sent until the player types a name under Play > Daily > Today's best. The server keeps name, time and a hashed random number for 30 days. It would run with `docker compose up -d` in `Leaderboard/`, behind a tunnel for `labryothek.yfserver.de`.
 - Level builder (`PlanEditor.cs`, `Draft.cs` in the core): rooms in seven shapes, corridors, start, golden book, keys and doors, drawn on a board; "Generate" makes a maze to go on with. Undo, redo, and it says what is still missing. The draft is kept as `user://plan-draft.json`, saved mazes lie in `Documents/Labryothek` and under **Play > Custom**.
-- Mods (`Mod.cs` in the core, `Mods.cs`, `ModsPage.cs`): ZIPs in `user://mods`, and on a PC also ZIPs and folders in `Documents/Labryothek/Mods`. They are looked at before they are taken: only pictures, sounds, models and mazes the game knows by name, within limits, never code.
+- Mods (`Mod.cs` in the core, `Mods.cs`, `ModsPage.cs`): ZIPs in `user://mods`, and on a PC also ZIPs and folders in `Documents/Labryothek/Mods`. They are looked at before they are taken: only pictures, sounds, models, mazes and colours the game knows by name, and plain fonts, within limits, never code.
   `Sounds.Asset`, `Sounds.Picture` and `Photos` ask `Mods.Read` first, so sounds and looks change with a start; the mazes are unpacked to `user://mods/mazes`. The list is `index.json` at `labryothek.yfserver.de/mods`, asked for only when the page is opened.
+  The interface takes its colours and shapes from `Interface/interface.json` (`Skin.cs`), and those a mod changes from the mod; `--only=face` takes pictures of all of it, with `--face=<id>` of a mod in `<folder>/maps/Mods`.
   While the game runs with mods there is a file `running`; if it is still there at the next start, the game fell, and all mods are off. In the checks `--mods=<address>` gives another list; `tools/check_mods.sh <godot> <folder>` installs the examples, plays with them and falls.
 - The old level builder (`Editor.cs`), used only by the checks (it draws in cells), drawn on a 3D model of the maze (`EditorView.cs`: low walls, no ceiling, rooms with their furniture;
   only the chunks around a change are built anew): draw with the left button, right button = bring back what was there before, wheel = zoom, middle button = turn, WASD = move, F = whole maze, number keys pick
@@ -166,7 +167,7 @@ The first start asks for language, brightness, graphics and the volumes, then of
   (`--plan=any` or a style such as `--plan=snail`: in one of the new maps of free shapes instead of cells; with `--rooms=1` pictures of its rooms and furniture, with `--dark=1` without the torch),
   prints the frame rate and exits with 1 if it did not arrive. `--fps=60` limits the frame rate; `--ghost=0` to `2`: asleep, awake, blind; `--poses=1`: only the pictures; `--quality=0` to `3`: graphics; `--hidden=1`: off the screen, without the focus and without VSync (`tools/hidden.sh`); `--difficulty=0` to `2`: maze; `--tower=1`: a tower (with `--plan=any` one of free shapes);
   `--menu=1`: clicks through the menus instead (`--menu=2` without its long parts, which `--only=hero,torch,halls,wardrobe,lens,decor,notice,door,walls,tower,floors,stride,mood,figures,languages` run on their own, side by side); `--maps=1`: walks all hand-made mazes; `--editor=1`: builds, plays and saves a maze;
-  `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=1`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
+  `--icons=1`: takes the pictures of the tools (`Pictures/tool_*.png`) from the models anew; `--headless --check=folder --examples=Pictures`: draws the examples on the page to choose a maze (`Pictures/maze*.png`, `tower*.png`) anew, after a change of the generators;
   `--only=weak --plan=any`: what a frame costs in five places on each preset, or with `--sets=aa=1;shadows=0,fog=1` for changes to low (`--base=3`: to ultra; `--tall=1440`: another size of the picture); a weak PC on a strong one: `--rendering-driver d3d12 --gpu-index 1` before the `--` paints with the processor, `start /affinity 3` leaves two threads;
   `--only=phone --finger=58 --wide=1600 --tall=1000`: the menus as on a tablet, with `--finger=90 --wide=2000` as on a phone (`--finger`: how high a button has to be; `--wide`: how wide the window is);
   `--settings=1`: settings, other keys and controller, switches to fullscreen for a moment.

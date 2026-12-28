@@ -10,7 +10,7 @@ public partial class PlanEditor : Control
 {
     private enum Tool { Move, Room, Corridor, Start, Goal, Key, Door, Erase }
 
-    private static readonly Color Wheat = new("f5deb3"), Frame = new("9f8858"), Ink = new("2a1d14"), Hall = new("d0b888"), Floor = new("b89f72");
+    private static readonly Color Wheat = Skin.Tint("text"), Frame = Skin.Tint("quiet"), Ink = Skin.Tint("map_wall"), Hall = Skin.Tint("map_hall"), Floor = Skin.Tint("map_floor");
     private static readonly RoomShape[] Shapes = Enum.GetValues<RoomShape>();
     private const int MostUndo = 100;
 
@@ -40,7 +40,7 @@ public partial class PlanEditor : Control
     {
         (this.keepIn, Theme, Visible) = (keepIn, theme, false);
         SetAnchorsPreset(LayoutPreset.FullRect);
-        var back = new ColorRect { Color = new Color("150d07") };
+        var back = new ColorRect { Color = Skin.Tint("board") };
         back.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(back);
         var edge = new MarginContainer();
@@ -342,7 +342,7 @@ public partial class PlanEditor : Control
     private void Say(string text, bool bad = false)
     {
         says.Text = text;
-        says.AddThemeColorOverride("font_color", bad ? new Color("ff8a70") : Wheat);
+        says.AddThemeColorOverride("font_color", bad ? Skin.Tint("warning") : Wheat);
     }
 
     private void Refresh()

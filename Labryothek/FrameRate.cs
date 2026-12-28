@@ -7,14 +7,13 @@ namespace Labryothek;
 /// </summary>
 public partial class FrameRate : PanelContainer
 {
-    private readonly Label number = Line(28, "f5deb3"), unit = Line(17, "c9ab74");
+    private readonly Label number = Line(28, "hud_text"), unit = Line(17, "notice_quiet");
 
     public FrameRate()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        var plate = new StyleBoxFlat { BgColor = new Color("1a120be0"), BorderColor = new Color("9f8858"), ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 3, ContentMarginBottom = 3, ShadowColor = new Color(0, 0, 0, 0.35f), ShadowSize = 4 };
-        plate.SetBorderWidthAll(2);
-        plate.SetCornerRadiusAll(10);
+        var plate = Skin.Box(Skin.Tint("map_ground") with { A = 0.88f }, Skin.Tint("map_edge"), round: 10);
+        (plate.ContentMarginLeft, plate.ContentMarginRight, plate.ContentMarginTop, plate.ContentMarginBottom, plate.ShadowColor, plate.ShadowSize) = (14, 14, 3, 3, new Color(0, 0, 0, 0.35f), 4);
         AddThemeStyleboxOverride("panel", plate);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 7);
@@ -30,7 +29,7 @@ public partial class FrameRate : PanelContainer
     {
         var label = new Label { VerticalAlignment = VerticalAlignment.Center, SizeFlagsVertical = SizeFlags.Fill };
         label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeColorOverride("font_color", new Color(color));
+        label.AddThemeColorOverride("font_color", Skin.Tint(color));
         return label;
     }
 

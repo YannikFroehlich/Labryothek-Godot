@@ -17,9 +17,11 @@ public class DiscordTests
         return (BitConverter.ToInt32(head), JsonDocument.Parse(text).RootElement);
     }
 
-    private static async Task Answer(Stream pipe, CancellationToken end)
+    private static NamedPipeServerStream Open(string name) => new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+    private static async Task Answer(Stream pipe, CancellationToken end, string says = "{}")
     {
-        byte[] text = Encoding.UTF8.GetBytes("{}");
+        byte[] text = Encoding.UTF8.GetBytes(says);
         await pipe.WriteAsync(BitConverter.GetBytes(1).Concat(BitConverter.GetBytes(text.Length)).Concat(text).ToArray(), end);
     }
 
@@ -34,7 +36,7 @@ public class DiscordTests
         using var discord = new Discord("42", name, 0.05) { Doing = "Main menu" };
         for (int start = 0; start < 2; start++)
         {
-            using var pipe = new NamedPipeServerStream(name + 0, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            using var pipe = Open(name + 0);
             await pipe.WaitForConnectionAsync(end);
             var hello = await Read(pipe, end);
             Assert.AreEqual(0, hello.Kind);
@@ -50,5 +52,35 @@ public class DiscordTests
                 await Answer(pipe, end);
             }
         }
+    }
+
+    /// <summary>
+    /// A Discord that hangs on the first pipe does not keep the next one from hearing it, and the game can say how it stands.
+    /// </summary>
+    [TestMethod]
+    public async Task AHangingDiscordIsNotInTheWay()
+    {
+        var end = new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token;
+        string name = $"labryothek-test-{Guid.NewGuid():N}-";
+        using var discord = new Discord("42", name, 0.05) { Doing = "Main menu" };
+        async Task Until(Discord.Standing how)
+        {
+            while (discord.Now != how)
+                await Task.Delay(10, end);
+        }
+        Assert.AreEqual(Discord.Standing.Missing, discord.Now);
+        using var hangs = Open(name + 0);
+        await hangs.WaitForConnectionAsync(end); // and never says a word
+        var works = Open(name + 1);
+        await works.WaitForConnectionAsync(end);
+        await Read(works, end);
+        await Answer(works, end);
+        Assert.AreEqual("Main menu", (await Read(works, end)).Json.GetProperty("args").GetProperty("activity").GetProperty("details").GetString());
+        await Until(Discord.Standing.Shown);
+        await Answer(works, end, """{ "evt": "ERROR", "data": { "message": "No such application" } }""");
+        await Until(Discord.Standing.Refused);
+        Assert.AreEqual("No such application", discord.Refusal);
+        works.Dispose();
+        await Until(Discord.Standing.Missing);
     }
 }

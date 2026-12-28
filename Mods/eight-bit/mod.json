@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "eight-bit",
+  "name": "8-Bit Library",
+  "version": 1,
+  "author": "Labryothek",
+  "text": {
+    "en": "Fat pixels, a font of its own, bleeps, and a pointer from the home computers of old.",
+    "de": "Dicke Pixel, eigene Schrift, Piepser und ein Mauszeiger wie aus der Zeit der Heimcomputer.",
+    "es": "Píxeles gordos, letra propia, pitidos y un puntero de la época de los primeros ordenadores.",
+    "fr": "De gros pixels, sa propre police, des bips et un curseur du temps des premiers ordinateurs.",
+    "pt": "Pixels enormes, letra própria, bipes e um ponteiro do tempo dos primeiros computadores.",
+    "ru": "Крупные пиксели, свой шрифт, писк и указатель из эпохи домашних компьютеров.",
+    "zh": "粗大的像素、自制字体、哔哔声和来自家用电脑时代的鼠标指针。"
+  }
+}

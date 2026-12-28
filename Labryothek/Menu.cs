@@ -12,7 +12,8 @@ public partial class Menu : Control
 
     public event Action? Start, Again, Continue, ToMain, Build, Quit;
 
-    private static readonly Color Wheat = new("f5deb3"), Gold = new("e0b23a"), Frame = new("9f8858"), Wood = new("2a1a10");
+    private static readonly Color Wheat = Skin.Tint("text"), Gold = Skin.Tint("accent"), Frame = Skin.Tint("quiet");
+    private static readonly Color OnButton = Skin.Tint("button_text"), GoldOnButton = Skin.Tint("button_accent"), QuietOnButton = Skin.Tint("button_quiet"), Warning = Skin.Tint("warning");
     private static readonly string[] OffOn = { "Off", "On" };
     private static readonly string[] Levels = { "Easy", "Medium", "Hard" };
 
@@ -28,7 +29,7 @@ public partial class Menu : Control
     private readonly VBoxContainer column = new() { Alignment = BoxContainer.AlignmentMode.Center, SizeFlagsVertical = SizeFlags.ExpandFill };
     private readonly AudioStreamPlayer sound = new() { VolumeDb = -8, Bus = Sounds.Interface };
     private readonly AudioStreamPlayer sample = new(); // of the volume being set
-    private readonly Gradient shadow = new() { Colors = new[] { new Color(0, 0, 0, 0.88f), new Color(0, 0, 0, 0.75f), new Color(0, 0, 0, 0) } };
+    private readonly Gradient shadow = new() { Colors = new[] { 0.88f, 0.75f, 0 }.Select(much => Skin.Tint("shade") with { A = much }).ToArray() };
     private Container into; // where new texts and buttons go
     private Page root; // where "Back" ends: the main menu, the pause menu or the victory screen
     private double wonIn;
@@ -97,13 +98,25 @@ public partial class Menu : Control
         };
         shade.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(shade);
-        glory.Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://glory.gdshader") };
+        glory.Material = Skin.Paint(new() { Shader = GD.Load<Shader>("res://glory.gdshader") }, "glory");
         glory.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(glory);
 
         column.AddThemeConstantOverride("separation", 14);
         AddChild(view);
         view.AddChild(column);
+        column.MinimumSizeChanged += Reach;
+    }
+
+    /// <summary>
+    /// Dark letters cannot be read beside a light shade: it reaches under all of them.
+    /// </summary>
+    private void Reach()
+    {
+        if (Size.X == 0 || column.SizeFlagsHorizontal != SizeFlags.ShrinkBegin || Skin.Tint("shade").Luminance < 0.5f)
+            return;
+        float end = (view.OffsetLeft + column.GetCombinedMinimumSize().X + 20) / Size.X;
+        shadow.Offsets = new[] { 0, Mathf.Clamp(end, shadow.Offsets[1], 0.98f), Mathf.Clamp(end + 0.2f, shadow.Offsets[2], 1) };
     }
 
     public void Open(Page page)
@@ -204,6 +217,7 @@ public partial class Menu : Control
                 ShowTogether();
                 break;
         }
+        Reach();
         if (page != Page.NewGame)
             column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
     }
@@ -239,8 +253,8 @@ public partial class Menu : Control
         Label Ink(Container where, string text, int size, string color) => InkOn(where, text, size, color);
         if (Learning)
         {
-            Ink(lines, "You are ready!", 90, "7a1f14");
-            Ink(lines, "The real maze is new every time", 30, "5b4326");
+            Ink(lines, "You are ready!", 90, "ink_title");
+            Ink(lines, "The real maze is new every time", 30, "ink_soft");
             into = column;
             Gap(24);
             foreach (var button in new[] { Button("Play", () =>
@@ -251,14 +265,14 @@ public partial class Menu : Control
                 button.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
             return;
         }
-        Ink(lines, "Victory!", 110, "7a1f14");
-        Ink(lines, "The golden book is yours", 28, "5b4326");
+        Ink(lines, "Victory!", 110, "ink_title");
+        Ink(lines, "The golden book is yours", 28, "ink_soft");
         Gap(8);
-        var time = Ink(lines, Time(0), 84, "2a1a10");
+        var time = Ink(lines, Time(0), 84, "ink");
         var result = Ink(lines, Testing ? "A test run, without a best time" : bestBefore is not { } old ? "Your first best time!"
-            : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "9a5a00" : "5b4326");
+            : best ? Languages.Say("New best time!  {0} faster", Time(old - wonIn)) : Languages.Say("Best time {0}  (+{1})", Time(old), Time(wonIn - old)), 30, best ? "ink_accent" : "ink_soft");
         Earned(lines);
-        placed = options["own"] == 3 && !Together && !Testing && ScoreServer != "" && ScoreName != "" ? Ink(lines, "One moment …", 28, "9a5a00") : null;
+        placed = options["own"] == 3 && !Together && !Testing && ScoreServer != "" && ScoreName != "" ? Ink(lines, "One moment …", 28, "ink_accent") : null;
         Gap(14);
         var facts = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         facts.AddThemeConstantOverride("separation", 44);
@@ -269,11 +283,13 @@ public partial class Menu : Control
                 continue;
             var fact = new VBoxContainer();
             facts.AddChild(fact);
-            Ink(fact, name, 20, "8a6a3c");
-            var says = Ink(fact, value, 28, "2a1a10");
+            Ink(fact, name, 20, "ink_quiet");
+            var says = Ink(fact, value, 28, "ink");
             if (name == "Map code")
                 says.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         }
+        if (facts.GetCombinedMinimumSize().X - 524 is > 0 and var over) // so wide that the seal would lie on the last one: they move over
+            facts.AddChild(new Control { CustomMinimumSize = new Vector2(Math.Clamp(over - 44, 0, 34), 0) });
         into = column;
         Gap(12);
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -281,7 +297,7 @@ public partial class Menu : Control
         column.AddChild(buttons);
         into = buttons;
         if (Guest)
-            Text("Your partner chooses the next maze", 24, Wheat);
+            Text("Your partner chooses the next maze", 24, Skin.Tint("hud_text"));
         else if (!Testing && (Together || options["own"] != 1))
             Button(Fixed != null && !Together ? "Same maze again" : "Next maze", () => Start?.Invoke());
         if (!Testing)
@@ -302,7 +318,7 @@ public partial class Menu : Control
         show.TweenMethod(Callable.From<double>(t => time.Text = Time(t)), 0.0, wonIn, 1.1).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
         show.TweenProperty(result, "modulate", Colors.White, 0.3);
         if (best)
-            show.TweenMethod(Callable.From<float>(much => paper.SetShaderParameter("seal", much)), 0f, 1f, 0.15);
+            show.TweenMethod(Callable.From<float>(much => paper.SetShaderParameter("pressed", much)), 0f, 1f, 0.15);
     }
 
     /// <summary>
@@ -332,18 +348,26 @@ public partial class Menu : Control
         void Describe()
         {
             foreach (var (label, maze) in records)
+            {
                 label.Text = maze == "" ? options["ghost"] switch { > 2 => "Ansgar and Tilda at once, few lighters and no hint", > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
+                if (label.ClipText) // on a card, where the letters of a mod may be too wide
+                    label.AddThemeFontSizeOverride("font_size", Theme.DefaultFont.GetStringSize(Tr(label.Text), fontSize: 26).X > 200 ? 21 : 26);
+            }
         }
 
         Button Card(string name, string line, string line2, Texture2D? picture, string? maze, bool chosen, string problem = "")
         {
             var card = new Button { Name = name, ToggleMode = true, ButtonGroup = group, ButtonPressed = chosen, Disabled = problem != "", CustomMinimumSize = custom ? new Vector2(224, CardHeight - 36) : new Vector2(230, CardHeight) }; // the next row peeps out
             Sounding(card);
-            foreach (string state in new[] { "pressed", "hover_pressed" })
+            foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "focus", "disabled" })
             {
-                var look = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
-                look.BgColor = new Color("4a2f16"); // darker than a chosen button: small text stands on it
-                look.SetBorderWidthAll(4);
+                bool taken = state.EndsWith("pressed");
+                var look = Large(taken ? "hover" : state, CardHeight);
+                if (taken && look is StyleBoxFlat flat) // and not a picture
+                {
+                    flat.BgColor = Skin.Tint("card"); // darker than a chosen button: small text stands on it
+                    flat.SetBorderWidthAll(2 * flat.BorderWidthLeft);
+                }
                 card.AddThemeStyleboxOverride(state, look);
             }
             var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
@@ -365,16 +389,16 @@ public partial class Menu : Control
             if (picture == null)
             {
                 top.AddThemeFontSizeOverride("font_size", 80);
-                top.AddThemeColorOverride("font_color", Frame);
+                top.AddThemeColorOverride("font_color", QuietOnButton);
             }
             box.AddChild(top);
-            Line(name, custom ? 30 : 38, Wheat, label => label.AutoTranslateMode = custom ? AutoTranslateModeEnum.Disabled : AutoTranslateModeEnum.Inherit); // own names stay
+            Line(name, custom ? 30 : 38, OnButton, label => label.AutoTranslateMode = custom ? AutoTranslateModeEnum.Disabled : AutoTranslateModeEnum.Inherit); // own names stay
             if (problem != "")
-                Line(problem, 19, new Color("ff8a70"), label => (label.AutowrapMode, label.ClipText, label.TextOverrunBehavior) = (TextServer.AutowrapMode.WordSmart, false, TextServer.OverrunBehavior.NoTrimming));
-            Line(line, 22, Frame);
-            Line(line2, 22, Frame);
+                Line(problem, 19, Warning, label => (label.AutowrapMode, label.ClipText, label.TextOverrunBehavior) = (TextServer.AutowrapMode.WordSmart, false, TextServer.OverrunBehavior.NoTrimming));
+            Line(line, 22, QuietOnButton);
+            Line(line2, 22, QuietOnButton);
             if (maze != null)
-                Line("", 26, Gold, label => records.Add((label, maze)));
+                Line("", 26, GoldOnButton, label => records.Add((label, maze)));
             cards.AddChild(card);
             return card;
         }
@@ -477,8 +501,7 @@ public partial class Menu : Control
                 Button(text, action).CustomMinimumSize = new Vector2(210, 62);
         if (Finger == 0)
             into = column;
-        foreach (string state in new[] { "normal", "hover" })
-            start.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button")); // the one that matters
+        Stress(start);
         Describe();
         start.Disabled = custom && OwnFile == null || coded && Fixed == null;
         var back = Button("Back", Back);
@@ -543,8 +566,30 @@ public partial class Menu : Control
     private static readonly Dictionary<(int, bool), Texture2D> examples = new();
 
     /// <summary>
+    /// The box of a button for something this high: it leans over no further than a button does.
+    /// </summary>
+    private StyleBox Large(string state, float high)
+    {
+        var box = (StyleBox)Theme.GetStylebox(state, "Button").Duplicate();
+        if (box is StyleBoxFlat flat)
+            flat.Skew *= 62 / high;
+        return box;
+    }
+
+    /// <summary>
+    /// The one button of a page that matters looks as if it were pressed.
+    /// </summary>
+    private void Stress(Button button)
+    {
+        foreach (string state in new[] { "normal", "hover" })
+            button.AddThemeStyleboxOverride(state, Theme.GetStylebox(state == "normal" ? "pressed" : "hover_pressed", "Button"));
+        foreach (string state in new[] { "", "hover_", "focus_" })
+            button.AddThemeColorOverride($"font_{state}color", Skin.Tint("button_text_pressed"));
+    }
+
+    /// <summary>
     /// A maze like the ones of this difficulty (the real one is new every time). The pictures are files: to make these mazes takes seconds.
-    /// "--check=folder --examples=1" draws them anew.
+    /// "--check=folder --examples=Pictures" draws them anew, with another folder after it for a mod: in its colours.
     /// </summary>
     private static Texture2D Example(int difficulty, bool tower)
     {
@@ -553,7 +598,7 @@ public partial class Menu : Control
         return examples[(difficulty, tower)] = ImageTexture.CreateFromImage(Sounds.Picture($"{(tower ? "tower" : "maze")}{difficulty}"));
     }
 
-    public static void DrawExamples()
+    public static void DrawExamples(string folder)
     {
         foreach (bool tower in new[] { false, true })
             for (int i = 0; i < Levels.Length; i++)
@@ -561,7 +606,7 @@ public partial class Menu : Control
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var plan = tower ? Main.GenerateTowerPlan(i, new Random(i + 5)) : Main.GeneratePlan(i, new Random(i + 5));
                 string name = $"{(tower ? "tower" : "maze")}{i}";
-                Minimap.Drawn(plan).SavePng(ProjectSettings.GlobalizePath($"res://Pictures/{name}.png"));
+                Minimap.Drawn(plan).SavePng(Path.Combine(ProjectSettings.GlobalizePath("res://"), folder, $"{name}.png"));
                 GD.Print($"{name}: {watch.ElapsedMilliseconds} ms");
             }
     }
@@ -665,7 +710,9 @@ public partial class Menu : Control
     {
         var sheet = new PanelContainer { CustomMinimumSize = new Vector2(820, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
         sheet.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
-        var paper = new ShaderMaterial { Shader = GD.Load<Shader>("res://parchment.gdshader") };
+        var paper = Skin.Paint(new() { Shader = GD.Load<Shader>("res://parchment.gdshader") }, "paper", "paper_dark", "paper_frame", "seal");
+        foreach (string number in new[] { "paper_ornaments", "paper_grid" })
+            paper.SetShaderParameter(number, Skin.Number(number));
         sheet.AddChild(new ColorRect { Material = paper, MouseFilter = MouseFilterEnum.Ignore });
         sheet.Resized += () => paper.SetShaderParameter("size", sheet.Size);
         column.AddChild(sheet);
@@ -679,10 +726,11 @@ public partial class Menu : Control
         return lines;
     }
 
-    private Label InkOn(Container where, string text, int size, string color)
+    /// <param name="ink">Its name in the <see cref="Skin"/>.</param>
+    private Label InkOn(Container where, string text, int size, string ink)
     {
         into = where;
-        var label = Text(text, size, new Color(color));
+        var label = Text(text, size, Skin.Tint(ink));
         label.HorizontalAlignment = HorizontalAlignment.Center;
         return label;
     }
@@ -847,6 +895,7 @@ public partial class Menu : Control
     public override void _Process(double delta)
     {
         Count();
+        Ask();
         if (Finger > 0 && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
             Cover(DisplayServer.VirtualKeyboardGetHeight() * Size.Y / DisplayServer.WindowGetSize().Y);
     }
@@ -877,7 +926,7 @@ public partial class Menu : Control
             {
                 float far = half - (Math.Abs(x + 0.5f - size / 2f) + Math.Abs(y + 0.5f - size / 2f)); // inwards from the edge
                 float light = 1.15f - 0.4f * y / size;
-                var color = far < 4 ? rim : far < 6 ? new Color("1d1008") : far > half - 4 ? rim : fill * light;
+                var color = far < 4 ? rim : far < 6 ? Skin.Tint("groove") : far > half - 4 ? rim : fill * light;
                 image.SetPixel(x, y, color with { A = Mathf.Clamp(far / 1.4f, 0, 1) });
             }
         return ImageTexture.CreateFromImage(image);
@@ -885,49 +934,59 @@ public partial class Menu : Control
 
     private static Theme Look()
     {
-        static StyleBoxFlat Box(Color fill, Color border)
+        static StyleBox Box(Color fill, Color border, StyleBox? picture = null)
         {
-            var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = 20, ContentMarginRight = 20 };
-            box.SetBorderWidthAll(2);
-            box.SetCornerRadiusAll(6);
+            var flat = Skin.Box(fill, border);
+            flat.Skew = new Vector2(Skin.Number("slant"), 0);
+            flat.ExpandMarginLeft = flat.ExpandMarginRight = -Math.Abs(flat.Skew.X) * Math.Max(62, Finger) / 2; // its corners stay in its place
+            var box = picture ?? flat;
+            box.ContentMarginLeft = box.ContentMarginRight = 20;
             box.ContentMarginTop = box.ContentMarginBottom = Math.Max(2, (Finger - 34) / 2); // 34 = a line of text
             return box;
         }
 
-        // ponytail: Russian and Chinese letters come from fonts every Windows has; put font files into Font/ for other systems
-        static SystemFont Known(params string[] names) => new() { FontNames = names, FontWeight = 700 };
-        var font = new FontFile { Data = Sounds.Asset("Font/Jaro-Regular.ttf"), Fallbacks = new() { Known("Impact", "Arial"), Known("Microsoft YaHei UI", "Microsoft YaHei", "SimHei") } };
-        var theme = new Theme { DefaultFont = font, DefaultFontSize = 28 };
+        var theme = new Theme { DefaultFont = Skin.Letters(), DefaultFontSize = 28 };
         theme.SetColor("font_color", "Label", Wheat);
-        theme.SetStylebox("normal", "Button", Box(Wood with { A = 0.85f }, Frame with { A = 0.6f }));
-        theme.SetStylebox("hover", "Button", Box(new Color("4a2e1b"), Gold));
-        theme.SetStylebox("pressed", "Button", Box(new Color("7a5220"), Gold));
-        theme.SetStylebox("hover_pressed", "Button", Box(new Color("8a5f28"), Gold));
+        Color button = Skin.Tint("button"), edge = Skin.Tint("button_edge");
+        theme.SetStylebox("normal", "Button", Box(button, edge, Skin.Button("button")));
+        theme.SetStylebox("hover", "Button", Box(Skin.Tint("button_hover"), Gold, Skin.Button("button_hover")));
+        theme.SetStylebox("pressed", "Button", Box(Skin.Tint("button_pressed"), Gold, Skin.Button("button_pressed")));
+        theme.SetStylebox("hover_pressed", "Button", Box(Skin.Tint("button_chosen"), Gold, Skin.Button("button_pressed", 1.15f)));
         theme.SetStylebox("focus", "Button", Box(Colors.Transparent, Gold));
-        theme.SetStylebox("disabled", "Button", Box(Wood with { A = 0.4f }, Frame with { A = 0.25f }));
-        theme.SetColor("font_disabled_color", "Button", Wheat with { A = 0.35f });
+        theme.SetStylebox("disabled", "Button", Box(button with { A = button.A * 0.47f }, edge with { A = edge.A * 0.42f }, Skin.Button("button", solid: 0.45f)));
+        theme.SetColor("font_disabled_color", "Button", OnButton with { A = 0.35f });
 
         // Sliders: a dark groove that fills with gold, and a gilded lozenge to hold
         static StyleBoxFlat Groove(Color fill, Color border, int high)
         {
-            var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginTop = high, ContentMarginBottom = high };
-            box.SetBorderWidthAll(2);
-            box.SetCornerRadiusAll(high);
+            var box = Skin.Box(fill, border, round: high);
+            box.ContentMarginTop = box.ContentMarginBottom = high;
             return box;
         }
         foreach (string kind in new[] { "HSlider", "VScrollBar" })
         {
             bool slider = kind == "HSlider";
-            theme.SetStylebox(slider ? "slider" : "scroll", kind, Groove(new Color("140b06"), Frame with { A = 0.7f }, 6));
-            theme.SetStylebox(slider ? "grabber_area" : "grabber", kind, Groove(new Color("7a5220"), Frame, 6));
-            theme.SetStylebox(slider ? "grabber_area_highlight" : "grabber_highlight", kind, Groove(new Color("a8752c"), Gold, 6));
+            theme.SetStylebox(slider ? "slider" : "scroll", kind, Groove(Skin.Tint("groove"), Frame with { A = 0.7f }, 6));
+            theme.SetStylebox(slider ? "grabber_area" : "grabber", kind, Groove(Skin.Tint("slider"), Frame, 6));
+            theme.SetStylebox(slider ? "grabber_area_highlight" : "grabber_highlight", kind, Groove(Skin.Tint("slider_hover"), Gold, 6));
         }
-        theme.SetStylebox("grabber_pressed", "VScrollBar", Groove(new Color("a8752c"), Gold, 6));
-        theme.SetIcon("grabber", "HSlider", Lozenge(17, new Color("8a5f28"), Gold));
+        theme.SetStylebox("grabber_pressed", "VScrollBar", Groove(Skin.Tint("slider_hover"), Gold, 6));
+        theme.SetIcon("grabber", "HSlider", Lozenge(17, Skin.Tint("knob"), Gold));
         theme.SetIcon("grabber_highlight", "HSlider", Lozenge(20, Gold, Wheat));
-        theme.SetIcon("grabber_disabled", "HSlider", Lozenge(17, Wood, Frame));
-        foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
-            theme.SetColor(state, "Button", Wheat);
+        theme.SetIcon("grabber_disabled", "HSlider", Lozenge(17, button with { A = 1 }, Frame));
+
+        // Text fields: the engine's own, in other colours
+        static StyleBoxFlat Field(string state) => (StyleBoxFlat)ThemeDB.GetDefaultTheme().GetStylebox(state, "LineEdit").Duplicate();
+        StyleBoxFlat field = Field("normal"), chosen = Field("focus");
+        var written = Skin.Tint("field_text");
+        (field.BgColor, chosen.BorderColor) = (Skin.Tint("field"), written with { A = 0.75f });
+        theme.SetStylebox("normal", "LineEdit", field);
+        theme.SetStylebox("focus", "LineEdit", chosen);
+        foreach (var (name, solid) in new[] { ("font_color", 1f), ("font_placeholder_color", 0.6f), ("caret_color", 1f) })
+            theme.SetColor(name, "LineEdit", written with { A = solid });
+
+        foreach (var (state, name) in new[] { ("", ""), ("focus_", ""), ("hover_", "_hover"), ("pressed_", "_pressed"), ("hover_pressed_", "_pressed") })
+            theme.SetColor($"font_{state}color", "Button", Skin.Tint("button_text" + name));
         return theme;
     }
 }

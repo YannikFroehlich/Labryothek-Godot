@@ -2,12 +2,13 @@
 
 [Deutsch](LIESMICH.md)
 
-A mod is a ZIP with mazes, sounds, pictures or models for [Labryothek](../README.md). Players install it in the game under **Mods**, on a PC and on a phone.
+A mod is a ZIP with mazes, sounds, pictures, models or a new interface for [Labryothek](../README.md). Players install it in the game under **Mods**, on a PC and on a phone.
 There is no code in a mod: you do not have to be a programmer to make one, and nobody has to be afraid of installing it.
 
 | Kind | What you can change | What you need |
 |---|---|---|
 | Mazes | adds mazes of your own to Play > Custom | the Level Builder of the game |
+| Interface | the colours, buttons, pages, map, font and mouse pointer | a text editor; for buttons and pointer a program for pictures |
 | Sound | the room, music, steps, doors, the ghost | a program for sounds, such as Audacity |
 | Look | wood, stone, leather, cloth, paintings, the ghost, the player, the torch, the furniture | a program for pictures, such as Krita or GIMP; for models Blender |
 
@@ -20,12 +21,12 @@ You need a PC for this. Mods you make there run on phones as well.
 1. In the game choose **Mods > Open folder**. This is `Documents/Labryothek/Mods`.
 2. Take one of our mods as a template and unpack it there into a folder of its own:
    [Three Old Plans](https://labryothek.yfserver.de/mods/three-old-plans-1.zip) (mazes),
-   [Rainy Night](https://labryothek.yfserver.de/mods/rainy-night-1.zip) (sound) or
-   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (look).
+   [Rainy Night](https://labryothek.yfserver.de/mods/rainy-night-1.zip) (sound),
+   [Moonlit Library](https://labryothek.yfserver.de/mods/moonlit-library-1.zip) (look) or, for an interface, one of the folders [here](.), such as [Blueprint](blueprint).
 3. Open `mod.json` with a text editor and give the mod its own `id`, `name` and `author`.
 4. Put your files in the place of those of the template.
 5. Go back to the game: **Mods > Installed** shows your mod, and what is wrong with it if the game cannot use it.
-   Mazes are there at once, sounds and looks after **Restart now**.
+   Mazes are there at once, everything else after **Restart now**.
 
 ## What is in it
 
@@ -38,6 +39,7 @@ my-first-mod/
   Looks/dark_wood_color.png
   Pictures/gemaelde.jpg
   Figures/geist.glb
+  Interface/interface.json      the colours of the interface; see below
   README.txt                    if you like: notes, and where things are from
 ```
 
@@ -59,7 +61,7 @@ Only the files you want to change have to be there. What the game has no use for
 }
 ```
 
-- `format`: always 1.
+- `format`: 1, or 2 if there is an `Interface/` in it. Versions of the game before 1.10 do not know those.
 - `id`: 5 to 40 small letters, digits or hyphens. It stays the same forever, the game knows your mod by it.
 - `name`, `author`: up to 40 letters. Any name will do as the author, it does not have to be your real one.
 - `version`: a whole number. Make it higher with every change you publish: that is how the game finds updates.
@@ -69,6 +71,35 @@ Only the files you want to change have to be there. What the game has no use for
 
 Build a maze in the **Level Builder** and save it: the file is then in `Documents/Labryothek`. Copy it into `Mazes/`. It has to have a start, a golden book that can be reached, and a key for every door; the Level Builder says what is missing.
 These mazes are played alone. **Together** knows only the mazes the game makes itself.
+
+## Interface
+
+`Interface/interface.json` has the colours and shapes of everything that is written on the screen. [The one of the game](../Labryothek/Interface/interface.json) names them all and says what they are for. Yours needs only what it changes:
+
+```json
+{
+  "text": "#eaf2ff",
+  "button": "#0d3470e6",
+  "corners": 0,
+  "letters": "Bahnschrift, sans-serif"
+}
+```
+
+- Colours are `#rrggbb`, with two more digits if something shall shine through.
+- `shade` is what darkens the library behind the menus, so that `text` can be read. With a light one the text has to be dark; [Case File](case-file) does that.
+- `letters` are fonts of the player's computer; the first one it has is taken, and if it has none of them, the font of the game. Android knows `sans-serif` (a narrow one), `serif`, `monospace`, `serif-monospace` (thin) and `cursive`.
+- `corners`, `edge` and `slant` give the buttons their shape, `paper_ornaments` and `paper_grid` the pages, `saturation` takes the colours out of the maze, and `pixels` makes the pages, the map and the claws of the ghost coarse.
+
+Besides, there may be in `Interface/`:
+
+| File | What it is |
+|---|---|
+| `letters.ttf` | a font of your own: plain TrueType, neither variable nor coloured. What it has no letters for, Russian and Chinese for example, comes from other fonts |
+| `button.png`, `button_hover.png`, `button_pressed.png` | pictures of the buttons, from 8 x 8 to 512 x 512: as they are, under the pointer, and pressed or switched on. `slice` pixels on each side keep their size, the middle repeats. They stand behind larger things as well, such as the cards of the mazes; the chosen card gets `button_hover` |
+| `pointer.png` | the mouse pointer, square, from 16 x 16 to 128 x 128. `pointer_x` and `pointer_y` say where its tip is |
+
+The cards of the mazes (`Pictures/maze0.png` and so on) keep the colours of the game until you bring your own. Only one mod with an interface is on at a time: switching one on switches the other off.
+Look at every page once, also in a language with long words such as German, and on a phone if you can.
 
 ## Sounds
 
@@ -125,13 +156,14 @@ They keep the game running on phones.
 | ZIP | up to 100 MB and 300 files |
 | Pictures | up to 2048 x 2048; phones show surfaces with 1024 x 1024, so that is enough for most |
 | Preview | up to 1 MB |
+| Fonts | up to 16 MB |
 | Sounds | up to 3 minutes and 24 MB; WAV as 16 bit PCM, one or two channels, up to 96000 Hz |
 | Models | up to 40 MB, with up to 24 pictures inside |
 
 ## What you may use
 
 - What you have made yourself.
-- What others allow everybody to use, such as CC0. If a licence asks for a name, as CC BY does, write it into `README.txt` in the ZIP.
+- What others allow everybody to use, such as CC0. If a licence asks for a name, as CC BY does, write it into `README.txt` in the ZIP. With fonts look for the SIL Open Font License, and put its text into the ZIP as `LICENSE.txt`.
 - The sounds, surfaces, pictures and models of Labryothek: you may change them and pass them on in mods for Labryothek that cost nothing. For anything else please ask first. This does not include the steps (`step_...`): they are recordings whose author is not known any more, so make your own or leave them out.
 
 Music from the radio, characters from films and files from other games are not yours, even if you changed them.
@@ -170,4 +202,4 @@ jq 'del(.mods[] | select(.id == "the-id"))' index.json > new && mv new index.jso
 ```
 
 Copies may be left in the cache of the tunnel for a day, but the game shows only what is in `index.json`.
-The three mods in this folder are made by `python tools/make_mods.py`; `tools/check_mods.sh` plays through everything about mods with them.
+The mods in this folder are made by `python tools/make_mods.py` (mazes, sound, look) and `python tools/make_interface_mods.py` (the seven with an interface); `tools/check_mods.sh` plays through everything about mods with them.

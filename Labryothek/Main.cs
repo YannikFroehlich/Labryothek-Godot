@@ -320,9 +320,12 @@ public partial class Main : Node3D
         // The older checks still build with cells
         menu.Build += () => menu.Visible = !(checkFolder != null && Argument("plan") == null ? editor.Visible = true : planEditor.Visible = true);
         menu.Quit += () => GetTree().Quit();
+        Skin.Point();
+        var written = (Theme)menu.Theme.Duplicate(); // on the maze, not on the menu's shade
+        written.SetColor("font_color", "Label", Skin.Tint("hud_text"));
         foreach (var control in hud.GetChildren().OfType<Control>())
         {
-            control.Theme = menu.Theme;
+            control.Theme = written;
             if (control != touch)
                 control.MouseBehaviorRecursive = Control.MouseBehaviorRecursiveEnum.Disabled; // no finger gets caught on what is only written there
         }
@@ -378,7 +381,7 @@ public partial class Main : Node3D
         if (checkFolder == null)
         {
             if (!OS.HasFeature("mobile")) // there it cannot be told
-                discord = new Discord("1585783911492096044");
+                menu.Friends = discord = new Discord("1585783911492096044");
             if (!menu.Welcomed)
                 ChoosePreset();
             menu.Visible = false;
@@ -397,7 +400,7 @@ public partial class Main : Node3D
             TakeIcons();
         else if (Argument("examples") != null)
         {
-            Menu.DrawExamples();
+            Menu.DrawExamples(Argument("examples")!);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             menu.Open(Menu.Page.NewGame);
             GD.Print($"the page to choose a maze: {watch.ElapsedMilliseconds} ms");
@@ -501,10 +504,10 @@ public partial class Main : Node3D
     {
         Controls.Apply(options);
 
-        environment.AdjustmentEnabled = options["brightness"] != 1 || options["contrast"] != 1 || options["saturation"] != 1;
+        environment.AdjustmentEnabled = options["brightness"] != 1 || options["contrast"] != 1 || options["saturation"] * Skin.Number("saturation") != 1;
         environment.AdjustmentBrightness = options["brightness"];
         environment.AdjustmentContrast = options["contrast"];
-        environment.AdjustmentSaturation = options["saturation"];
+        environment.AdjustmentSaturation = options["saturation"] * Skin.Number("saturation");
         var vsync = (Argument("hidden") != null ? 0 : options["vsync"]) switch { 0 => DisplayServer.VSyncMode.Disabled, 1 => DisplayServer.VSyncMode.Enabled, _ => DisplayServer.VSyncMode.Adaptive };
         if (DisplayServer.WindowGetVsyncMode() != vsync)
             DisplayServer.WindowSetVsyncMode(vsync);

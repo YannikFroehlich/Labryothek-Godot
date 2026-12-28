@@ -764,11 +764,96 @@ public partial class Main
             await Wait(0.3f);
             await Shot("mods_workshop");
             Expect(Shown().Contains("My rain") && Shown().Contains(": Idea.txt") && ModButton("remove_rainy-night") == null && Shown().Contains(": \"id\" has to be"), $"one's own: {Shown()}");
+            foreach (string face in new[] { "face-one", "face-two" })
+            {
+                string place = Path.Combine(Mods.Workshop, face);
+                Directory.CreateDirectory(Path.Combine(place, "Interface"));
+                File.WriteAllText(Path.Combine(place, "mod.json"), $$"""{ "format": 2, "id": "{{face}}", "name": "Face", "version": 1, "author": "Me", "text": { "en": "Colours" } }""");
+                File.WriteAllText(Path.Combine(place, "Interface", "interface.json"), """{ "text": "#ffffff" }""");
+                File.Copy(Path.Combine(Mods.Workshop, "mine", "preview.png"), Path.Combine(place, "preview.png"));
+                Mods.Switch(face, true);
+            }
+            Expect(string.Join(",", Mods.All().Where(m => m.Id.StartsWith("face-") && m.On).Select(m => m.Id)) == "face-two" && Mods.All().Single(m => m.Id == "rainy-night").On, "one interface at a time, beside everything else");
             Directory.Delete(Mods.Workshop, true);
         }
         await Click("Discover");
         await Click("get_moonlit-library");
         await UntilDone(() => ModButton("get_moonlit-library")?.Text == "Installed", 60, "for the next start");
+    }
+
+    /// <summary>
+    /// Every part of the interface once, to look at. With "--face=blueprint" that mod has to be on: it lies in the folder, under maps/Mods.
+    /// </summary>
+    private async Task CheckFace()
+    {
+        if (Argument("face") is { } face)
+            Expect(Mods.Face?.Info.Id == face && Mods.All().Single() is { Problem: "", Unused.Count: 0 }, $"it is on: {string.Join("|", Mods.All().Select(m => $"{m.Id} {m.Problem} {string.Join(",", m.Unused)}"))}");
+        ShowMainMenu();
+        await Wait(2);
+        async Task Look(string name)
+        {
+            await Wait(0.4f);
+            await Shot($"face_{name}");
+            Expect(menu.FindChildren("*", "Button", true, false).Cast<Button>().Where(b => b.IsVisibleInTree()).All(b => b.GetGlobalRect().End.X <= menu.Size.X), $"{name} is too wide");
+        }
+        await Look("main");
+        menu.ShowWelcome(0);
+        await Look("welcome");
+        menu.Open(Menu.Page.Story);
+        await Look("story");
+        options["own"] = 0;
+        menu.Open(Menu.Page.NewGame);
+        await Look("new");
+        foreach (int tab in new[] { 0, 1, 4 })
+        {
+            menu.ShowTab(tab);
+            await Look($"settings{tab}");
+        }
+        menu.OpenMods();
+        await UntilDone(() => !Shown().Contains("One moment"), 12, "the mods");
+        await Click("Installed");
+        await Look("mods");
+        menu.Open(Menu.Page.Deeds);
+        await Look("deeds");
+        menu.OpenChapter(0);
+        await Look("chapter");
+        menu.Waiting("");
+        await Look("together");
+        menu.OpenVictory(null, 83.2, 90, 1, Deeds.All.Take(2).ToList());
+        await Wait(2);
+        await Look("victory");
+        menu.Visible = false;
+        planEditor.Visible = true;
+        await Look("editor");
+        planEditor.Visible = false;
+
+        testMaze = null;
+        NewMaze();
+        Play();
+        game.Ghost = null;
+        menu.Visible = false;
+        await Wait(0.9f);
+        await Look("play");
+        notice.Show("Gold key", "Opens every gold door", Picture("key_gold"), KeyLight(KeyColor.Gold));
+        await Wait(0.8f);
+        await Look("notice");
+        notice.Stop();
+        prompt.Show((new[] { "F" }, "Hide in the wardrobe"), (new[] { "Mouse left", "Mouse wheel", "Mouse look" }, "Look around"), (new[] { "Touch hide", "Touch sprint" }, "Sprint"));
+        await Shot("face_keys");
+        caughtScreen.Start();
+        foreach (int time in new[] { 1, 2 })
+        {
+            await Wait(0.2f + 0.4f * (time - 1));
+            await Shot($"face_caught{time}");
+        }
+        caughtScreen.Stop();
+        Pause();
+        await Look("pause");
+        menu.Visible = hud.Visible = false;
+        loading.Open();
+        loading.Animate(5, 0.7f);
+        await Shot("face_loading");
+        loading.Visible = false;
     }
 
     /// <summary>
