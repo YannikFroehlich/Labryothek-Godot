@@ -40,13 +40,21 @@ public partial class Main
             riddleThings.Add(thing);
         }
         foreach (var (nook, sign) in riddle.Books)
-            Put(signBooks[sign] = SignBook(sign), nook);
+        {
+            var book = signBooks[sign] = SignBook(sign);
+            Put(book, nook);
+            if (!riddle.IsOut(sign))
+                continue;
+            book.Position += book.Basis.Z * BookOut; // pulled before the maze was left
+            Shine(book, true);
+        }
         note = new Node3D();
         note.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(0.15f, 0.2f) }, MaterialOverride = pageLook ??= PageLook(), Position = new Vector3(0, 0.1f, 0.02f), Rotation = new Vector3(-0.3f, 0, -0.08f) });
         note.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 0.09f }, MaterialOverride = SignLook(Sign.Star, 0.4f), Position = new Vector3(0, 0.1f, 0.035f), Rotation = new Vector3(-0.3f, 0, -0.08f) });
         Put(note, riddle.Note);
         level.AddChild(secretShelf = maze.Block());
         StandShelf(secretShelf, riddle.Bookcase);
+        secretShelf.Visible = plan.Secret != null;
     }
 
     private static readonly Dictionary<Sign, ImageTexture> signs = new();
@@ -97,6 +105,8 @@ public partial class Main
         return book;
     }
 
+    private static void Shine(Node3D book, bool isOut) => ((StandardMaterial3D)book.GetNode<MeshInstance3D>("Sign").MaterialOverride).EmissionEnergyMultiplier = isOut ? 2.2f : 0.35f;
+
     private Sign? BookNear() => game.PlayerHidden || plan?.Riddle is not { Solved: false } riddle ? null
         : riddle.Books.Where(b => !riddle.IsOut(b.Sign) && signBooks.TryGetValue(b.Sign, out var book) && AtHand(book.Position, FrontOf(book), BookReach)).Select(b => (Sign?)b.Sign).FirstOrDefault();
 
@@ -139,7 +149,7 @@ public partial class Main
             tween.TweenProperty(book, "position", home.Place + home.Turn.Z * (isOut || other == sign ? BookOut : 0), 0.35).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
             if (!isOut) // it was the wrong one: back it goes
                 tween.TweenProperty(book, "position", home.Place, 0.3).SetDelay(0.15);
-            ((StandardMaterial3D)book.GetNode<MeshInstance3D>("Sign").MaterialOverride).EmissionEnergyMultiplier = isOut ? 2.2f : 0.35f;
+            Shine(book, isOut);
         }
         if (!right)
         {
@@ -185,14 +195,25 @@ public partial class Main
 
     // ---- The golden book on its way home ----
 
-    private void TakeBook()
+    private bool carries; // it is the player who has it, not the partner
+
+    /// <param name="partner">They have it and must get out with it; the other one can only help them.</param>
+    private void TakeBook(bool partner = false)
     {
+        carries = !partner;
         plan!.Homewards = true;
         goal.Found();
         goal.Taken = true;
         effects.Play("key_found");
-        notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
-        Noise(x, z, 100); // both of them know
+        if (partner)
+            notice.Show("Your partner has the golden book", "Keep the ghosts away until it is back at the door", Picture("tool_target"), KeyLight(KeyColor.Gold));
+        else
+        {
+            notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            Noise(x, z, 100); // both of them know
+            if (Together)
+                Rpc(MethodName.BookTaken);
+        }
         wayHome ??= HomeLight();
         wayHome.Visible = true;
         planWay.Clear();
@@ -203,10 +224,12 @@ public partial class Main
     /// <summary>
     /// The ghost takes it back to its place.
     /// </summary>
-    private void LoseBook()
+    private void LoseBook(bool partner = false)
     {
-        if (plan?.Homewards != true)
+        if (plan?.Homewards != true || carries == partner)
             return;
+        if (Together && !partner)
+            Rpc(MethodName.BookLost);
         plan.Homewards = goal.Taken = wayHome!.Visible = false;
         planWay.Clear();
         ShowHint(false);

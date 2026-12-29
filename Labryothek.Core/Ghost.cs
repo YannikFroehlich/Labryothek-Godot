@@ -125,9 +125,10 @@ namespace Labryothek.Core
         /// <summary>
         /// Back to the beginning, unaware of the player (after it caught them): far away, and rather somewhere else than the last time.
         /// </summary>
-        public void Reset()
+        /// <param name="player">Where the player goes on in the middle of the maze: as far as possible from there, too.</param>
+        public void Reset(Spot? player = null)
         {
-            home = findHome();
+            home = player is { } at ? Enumerable.Range(0, 12).Select(_ => findHome()).MaxBy(h => (h - at).Length) : findHome();
             (X, Z) = (home.X, home.Z);
             path.Clear();
             lastSeen = null;

@@ -11,9 +11,11 @@ public partial class Main
 {
     public const int Port = 24817;
     private const float TellEvery = 1 / 20f;
+    private const string Speaks = "2"; // another number whenever two versions would not understand each other
 
     private long partnerId;    // 0 = plays alone
     private bool partnerReady; // stands in the same maze
+    private bool ready;        // so does the player, and has read what the chapter tells
     private bool guest;
     private bool told;         // what happens now was done by the partner: do not tell them
     private float tellIn;
@@ -37,6 +39,7 @@ public partial class Main
 
     private void CreateTogether()
     {
+        AddChild(signMark);
         Multiplayer.PeerConnected += id =>
         {
             partnerId = id;
@@ -118,6 +121,8 @@ public partial class Main
         if (partner.Figure != null)
             partner.Figure.Visible = partner.Light.Visible = false;
         minimap.Mate = null;
+        signLeft = 0;
+        AnimateSign(0);
         if (Multiplayer.MultiplayerPeer is { } peer and (ENetMultiplayerPeer or OnlinePeer))
         {
             peer.Close();
@@ -131,6 +136,8 @@ public partial class Main
             return;
         bool wasGuest = guest, waiting = menu.Visible && menu.Current == Menu.Page.Together;
         Disconnect();
+        if (wonTime < 0)
+            LoseBook(partner: true);
         if (waiting)
             menu.Waiting("Your partner has left");
         else
@@ -151,24 +158,38 @@ public partial class Main
     {
         if (!Together || guest || Loading)
             return;
-        var code = checkFolder != null ? new MapCode(false, (int)options["difficulty"], int.Parse(Argument("seed") ?? "1239")) : MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]);
-        int ghosts = (int)options["ghost"];
-        Rpc(MethodName.Begin, code.ToString(), ghosts, options["shift"] > 0);
-        EnterTogether(code, (Haunting)ghosts);
+        int chapter = menu.SharedChapter;
+        var code = chapter >= 0 ? Story.Chapters[chapter].Code : checkFolder != null ? new MapCode(false, (int)options["difficulty"], int.Parse(Argument("seed") ?? "1239")) : MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]);
+        int ghosts = chapter >= 0 ? (int)Story.Chapters[chapter].Ghosts : (int)options["ghost"];
+        Rpc(MethodName.Begin, $"{Speaks} {chapter} {code}", ghosts, options["shift"] > 0);
+        EnterTogether(code, (Haunting)ghosts, chapter);
     }
 
-    private void EnterTogether(MapCode code, Haunting ghosts)
+    private void EnterTogether(MapCode code, Haunting ghosts, int chapter)
     {
-        partnerReady = false;
-        menu.Tell(-1);
+        partnerReady = ready = false;
+        menu.Tell(chapter);
         (menu.Shared, menu.Together, menu.Guest, options.Told) = (code, true, guest, ghosts);
         Load(() =>
         {
             Play();
             partner.At = partner.Shown = new Vector3(x, FloorAt(x, z), z);
-            if (Together)
-                Rpc(MethodName.MazeReady);
+            if (chapter < 0)
+                TellReady();
+            else // both read first, and nobody is caught meanwhile
+            {
+                OpenMenu(Menu.Page.Pause);
+                menu.OpenChapter(chapter);
+            }
         });
+    }
+
+    private void TellReady()
+    {
+        if (!Together || ready)
+            return;
+        ready = true;
+        Rpc(MethodName.MazeReady);
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -176,7 +197,9 @@ public partial class Main
     {
         if (!Guest)
             return;
-        if (MapCode.Read(text, out string _) is not { } code || ghosts is < 0 or > 3)
+        // An older game only sent the code; and it does not take this for one, so it says the same
+        if (text.Split(' ') is not [Speaks, var number, var letters] || !int.TryParse(number, out int chapter) || chapter < -1 || chapter >= Story.Chapters.Length || MapCode.Read(letters, out string _) is not { } code
+            || chapter >= 0 && code != Story.Chapters[chapter].Code || ghosts is < 0 or > 3)
         {
             Disconnect();
             menu.Waiting("Your partner has another version of the game");
@@ -184,7 +207,7 @@ public partial class Main
         }
         making = null; // whatever is being made: this one counts
         looks = 0;
-        EnterTogether(code, (Haunting)ghosts);
+        EnterTogether(code, (Haunting)ghosts, chapter);
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -199,6 +222,7 @@ public partial class Main
     {
         if (!PartnerPlays)
             return;
+        AnimateSign(dt);
         tellIn -= dt;
         if (tellIn <= 0)
         {
@@ -315,9 +339,22 @@ public partial class Main
         if (menu.Visible)
             Play();
         partnerWon = true;
-        notice.Show("Your partner has the golden book", "You have won together", Picture("tool_target"), KeyLight(KeyColor.Gold));
+        notice.Show(plan!.Homewards ? "The golden book is out of the house" : "Your partner has the golden book", "You have won together", Picture("tool_target"), KeyLight(KeyColor.Gold));
         Finish();
     });
+
+    /// <summary>
+    /// In the last chapter. If both take it at the same moment, it is the host who has it.
+    /// </summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void BookTaken() => AsTold(() =>
+    {
+        if (menu.Story is { Escape: true } && (guest || !plan!.Homewards))
+            TakeBook(partner: true);
+    });
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void BookLost() => AsTold(() => LoseBook(partner: true));
 
     private bool partnerWon; // far away: there is no book to look at
 
@@ -378,6 +415,11 @@ public partial class Menu
     /// </summary>
     public bool Guest { get; set; }
 
+    /// <summary>
+    /// The chapter of the story the two will play, from 0; -1 = a maze of their choice.
+    /// </summary>
+    public int SharedChapter { get; set; } = -1;
+
     private string waitingFor = "", waitingAt = "";
     private bool waitingOnline;
 
@@ -398,14 +440,26 @@ public partial class Menu
         Text("Two players look for the golden book in the same maze", 26, Frame);
         Gap(12);
         Text("One of you opens the game", 34, Wheat);
-        Choice("Difficulty", "difficulty", Levels);
-        Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" });
-        Choice("Mazes", new[] { "Library", "Cellar", "Attic", "Tower" }, options["own"] == 2 ? 3 : (int)options["realm"], picked =>
+        bool tale = SharedChapter >= 0;
+        Choice("Mazes", new[] { "Library", "Cellar", "Attic", "Tower", "Story" }, tale ? 4 : options["own"] == 2 ? 3 : (int)options["realm"], picked =>
         {
-            options["own"] = picked == 3 ? 2 : 0;
+            SharedChapter = picked == 4 ? Math.Min(Told, Core.Story.Chapters.Length - 1) : -1;
+            if (picked < 4)
+                options["own"] = picked == 3 ? 2 : 0;
             if (picked < 3)
                 options["realm"] = picked;
+            if (tale == (picked == 4))
+                return;
+            Open(Page.Together); // there are other rows now
+            column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.ToggleMode && b.ButtonPressed).GrabFocus();
         });
+        if (tale)
+            Cycle("Story", Enumerable.Range(0, Math.Min(Told + 1, Core.Story.Chapters.Length)).Select(i => $"{i + 1}   {Tr(Core.Story.Chapters[i].Title)}").ToArray(), SharedChapter, i => SharedChapter = i);
+        else
+        {
+            Choice("Difficulty", "difficulty", Levels);
+            Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" });
+        }
         Pair(410, ("Open over the internet", () => HostOnline?.Invoke()), ("Open in this network", () => Host?.Invoke()));
         Gap(12);
         Text("The other one joins", 34, Wheat);
@@ -431,6 +485,8 @@ public partial class Menu
         }).CustomMinimumSize = new Vector2(200, 62);
         into = column;
         Gap(4);
+        if (!Controls.Touching) // there the button is seen
+            Text(Languages.Say("In the maze {0} shows your partner a place, or a ghost you look at", Controls.Name(options, "sign", Controls.UsingPad)), 20, Frame);
         Text(waitingFor, 30, Gold);
         if (waitingAt != "")
         {
