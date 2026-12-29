@@ -33,7 +33,7 @@ def board(data, today):
         raise Refused("day") from None
     if abs((day - today).days) > 1:
         raise Refused("day")
-    return whole(data.get("version"), 1, 1000), day.isoformat(), whole(data.get("difficulty"), 0, 2), whole(data.get("ghost"), 0, 3)
+    return whole(data.get("version"), 1, 1000), day.isoformat(), whole(data.get("difficulty"), 0, 2), whole(data.get("ghost"), 0, 4)
 
 
 def name_of(text):

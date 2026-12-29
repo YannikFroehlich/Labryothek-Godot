@@ -2,9 +2,10 @@ shader_type spatial;
 // Faded damask: the pattern shines where the ground is dull. Strips that come off, water that ran down.
 
 #include "fire.gdshaderinc"
+#include "stars.gdshaderinc"
 
 instance uniform float own = 0.0;
-instance uniform float shade = 0.0; // which of the three colours
+instance uniform float shade = 0.0; // which of the three colours; 3 = the night of the observatory, with golden stars
 varying vec2 at;
 uniform sampler2D photo : source_color, repeat_enable, filter_linear_mipmap_anisotropic; // of stone, for the wall behind
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -40,6 +41,13 @@ void fragment() {
 	float d = damask(q), soft = fwidth(d) + 0.05, woven = 1.0 - smoothstep(-soft, soft, d);
 	vec3 ground = shade < 0.5 ? vec3(0.055, 0.105, 0.075) : shade < 1.5 ? vec3(0.16, 0.040, 0.040) : vec3(0.050, 0.075, 0.125);
 	vec3 thread = shade < 0.5 ? vec3(0.17, 0.215, 0.12) : shade < 1.5 ? vec3(0.32, 0.135, 0.085) : vec3(0.15, 0.185, 0.235);
+	vec2 sky = p * 7.0, star = star_at(floor(sky));
+	float large = 0.10 + 0.20 * pow(star_hash(floor(sky) + 21.0), 3.0), gold = shade < 2.5 ? 0.0 : pointed(sky - star, large, large > 0.19 ? 8.0 : 5.0, 0.012 + fwidth(sky.x));
+	if (shade > 2.5) {
+		ground = vec3(0.016, 0.027, 0.080);
+		thread = vec3(0.62, 0.43, 0.16);
+		woven = gold;
+	}
 	float fine = fire_noise(vec3(p * 160.0, 1.0)), worn = fire_noise(vec3(p * 3.0, own * 50.0)) * 0.65 + fire_noise(vec3(p * 11.0, own * 50.0)) * 0.35;
 	vec3 paper = mix(ground, thread, woven * mix(0.9, 0.4, worn)) * (0.75 + 0.5 * worn) * (0.88 + 0.24 * fine);
 	// Water from above, darker at its rim
@@ -57,5 +65,6 @@ void fragment() {
 	vec2 bent = (texture(relief, p * mix(0.35, 0.8, off) + own).xy * 2.0 - 1.0) * mix(0.25, 0.9, off);
 	NORMAL = normalize(TANGENT * bent.x + BINORMAL * bent.y + NORMAL);
 	ROUGHNESS = mix(0.9, 0.5, woven * (1.0 - worn) * (1.0 - off));
+	METALLIC = 0.6 * gold * (1.0 - off);
 	SPECULAR = 0.35;
 }

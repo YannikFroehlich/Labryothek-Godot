@@ -4,15 +4,16 @@ using Labryothek.Core;
 namespace Labryothek;
 
 /// <summary>
-/// The ghosts of a maze: none, one of the two, or in the nightmare both. <see cref="GameLogic.Ghost"/> is the first one, the second one only exists in the nightmare.
+/// The ghosts of a maze: none, one of the three, or in the nightmare Ansgar and Tilda together. <see cref="GameLogic.Ghost"/> is the first one, the second one only exists in the nightmare.
 /// </summary>
 public partial class Main
 {
     private Ghost? second;
-    private GhostFigure? secondFigure;       // null = there is only one
+    private Phantom? secondFigure;           // null = there is only one
+    private BrassFigure? brassFigure;
     private GhostFigure? secondGhostFigure;  // kept for all mazes, as the first one
     private float secondSpotted, secondCalm;
-    private GhostFigure? caughtBy;
+    private Phantom? caughtBy;
     private float dreadDark; // seconds the ghosts stand still because they have the partner
 
     private bool Nightmare => second != null;
@@ -22,7 +23,7 @@ public partial class Main
     /// <summary>
     /// The ghost that is nearest to the player.
     /// </summary>
-    private GhostFigure? Closest => figure == null || secondFigure == null ? figure : Distance(secondFigure) < Distance(figure) ? secondFigure : figure;
+    private Phantom? Closest => figure == null || secondFigure == null ? figure : Distance(secondFigure) < Distance(figure) ? secondFigure : figure;
 
     private bool Hunted => Ghosts.Any(g => g.Mood == GhostMood.Hunting);
     private bool Startled => spotted > 0 || secondSpotted > 0;
@@ -41,12 +42,12 @@ public partial class Main
 
     private void CreateGhosts()
     {
-        foreach (var one in new[] { ghostFigure, secondGhostFigure }.OfType<GhostFigure>().Where(f => f.GetParent() != null))
+        foreach (var one in new Phantom?[] { ghostFigure, secondGhostFigure, brassFigure }.OfType<Phantom>().Where(f => f.GetParent() != null))
             RemoveChild(one); // silent, too
         (caughtTime, caughtBy, dreadDark) = (-1, null, 0);
         WarnAgain();
-        figure = game.Ghost is { } first ? Appear(first, ghostFigure ??= NewFigure(), on => (spotted, calmFor) = on, () => calmFor) : null;
-        secondFigure = second != null ? Appear(second, secondGhostFigure ??= NewFigure(), on => (secondSpotted, secondCalm) = on, () => secondCalm) : null;
+        figure = game.Ghost is { } first ? Appear(first, first.Clockwork ? brassFigure ??= NewFigure<BrassFigure>() : ghostFigure ??= NewFigure<GhostFigure>(), on => (spotted, calmFor) = on, () => calmFor) : null;
+        secondFigure = second != null ? Appear(second, secondGhostFigure ??= NewFigure<GhostFigure>(), on => (secondSpotted, secondCalm) = on, () => secondCalm) : null;
     }
 
     /// <summary>
@@ -54,9 +55,9 @@ public partial class Main
     /// </summary>
     private void WarnAgain() => (spotted, calmFor, secondSpotted, secondCalm) = (0, 0, 0, 0);
 
-    private GhostFigure NewFigure()
+    private T NewFigure<T>() where T : Phantom, new()
     {
-        var made = new GhostFigure();
+        var made = new T();
         made.Stepped += strength =>
         {
             strength *= Mathf.Clamp(1 - Distance(made) / 6, 0, 1);
@@ -67,14 +68,19 @@ public partial class Main
         return made;
     }
 
-    private GhostFigure Appear(Ghost ghost, GhostFigure its, Action<(float, float)> startle, Func<float> calm)
+    private Phantom Appear(Ghost ghost, Phantom its, Action<(float, float)> startle, Func<float> calm)
     {
-        its.Blind = ghost.Blind;
+        if (its is GhostFigure old)
+            old.Blind = ghost.Blind;
         its.Forget();
         AddChild(its);
+        var last = ghost.Mood;
         ghost.MoodChanged += mood =>
         {
-            if (mood != GhostMood.Hunting)
+            (var before, last) = (last, mood);
+            if (mood == GhostMood.RunDown)
+                run = run with { Outstared = true };
+            if (mood != GhostMood.Hunting || before == GhostMood.Watched)
                 return;
             run = run with { Seen = true };
             if (calm() > 0)
@@ -95,7 +101,7 @@ public partial class Main
             Haunt(second, secondFigure, ref secondSpotted, ref secondCalm, dt);
     }
 
-    private void Haunt(Ghost? ghost, GhostFigure? its, ref float startled, ref float calm, float dt)
+    private void Haunt(Ghost? ghost, Phantom? its, ref float startled, ref float calm, float dt)
     {
         if (ghost == null || its == null)
             return;
@@ -121,6 +127,8 @@ public partial class Main
                     break;
             }
         its.Prey = ghost.Blind ? null : camera.Position;
+        if (its is BrassFigure brass)
+            (brass.Wound, brass.StarFalls) = ((float)ghost.Wound, StarFalls);
         its.Animate(dt, At(), (float)ghost.Facing, ghost.Mood);
         // Behind the walls and too far for its light to come round a corner: not drawn (its sounds go on)
         its.Visible = Distance(its) < 8 || InSight(its.Position + Vector3.Up * EyeHeight);
@@ -131,13 +139,27 @@ public partial class Main
     /// </summary>
     private List<Ghost.Prey> Prey()
     {
-        var all = new List<Ghost.Prey> { new(x, z, sneaking, fuel <= 0, game.PlayerHidden) };
+        var all = new List<Ghost.Prey> { new(x, z, sneaking, fuel <= 0, game.PlayerHidden, Watching) };
         if (PartnerPlays)
-            all.Add(new(partner.At.X, partner.At.Z, partner.Sneaks, partner.Dark, partner.Hidden));
+            all.Add(new(partner.At.X, partner.At.Z, partner.Sneaks, partner.Dark, partner.Hidden, partner.Watches));
         return all;
     }
 
-    private void Catch(GhostFigure its)
+    /// <summary>
+    /// Whether the player sees the one of brass at this moment: any part of him that is wide enough, not behind a corner, and near enough for the light.
+    /// </summary>
+    private bool Watching
+    {
+        get
+        {
+            if (figure is not BrassFigure || game.PlayerHidden || Distance(figure) > (fuel > 0 || StarFalls ? 14 : 4))
+                return false;
+            var aside = ((figure.Position - camera.Position) with { Y = 0 }).Normalized().Cross(Vector3.Up) * 0.13f;
+            return new[] { Vector3.Zero, aside, -aside }.Any(s => InSight(figure.Position + s + Vector3.Up * EyeHeight) && new[] { 0.3f, 0.8f, 1.15f }.Any(high => camera.IsPositionInFrustum(figure.Position + s + Vector3.Up * high)));
+        }
+    }
+
+    private void Catch(Phantom its)
     {
         caught++;
         caughtTime = 0;

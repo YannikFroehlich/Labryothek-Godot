@@ -74,7 +74,7 @@ public partial class Main : Node3D
     private HintPath hint = null!;
     private List<Cell>? hintWay; // null = the hint is off
 
-    private GhostFigure? figure;      // null = no ghost in this maze
+    private Phantom? figure;          // null = no ghost in this maze
     private GhostFigure? ghostFigure; // the same one for all mazes: it takes a moment to load
     private readonly CaughtScreen caughtScreen = new();
     private int caught; // how often in this maze
@@ -266,7 +266,7 @@ public partial class Main : Node3D
             options["own"] = 2;
         ApplyOptions();
         ApplyWindow();
-        if (options.Ghosts != Haunting.Asleep)
+        if (options.Ghosts is not (Haunting.Asleep or Haunting.Balthasar))
             Figure.Prepare("geist");
         options.Changed += changed =>
         {
@@ -707,7 +707,7 @@ public partial class Main : Node3D
         if (chosen == null && drawn == null)
             mapFile = null;
         // A daily maze or one by code, or a new one; the checks always get the same
-        code = chosen != null || drawn != null ? null : left?.Maze ?? menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3")));
+        code = chosen != null || drawn != null ? null : left?.Maze ?? menu.Fixed ?? (checkFolder == null ? MapCode.New(options["own"] == 2, (int)options["difficulty"], new Random(), (Realm)options["realm"]) : new(options["own"] == 2, (int)options["difficulty"], int.Parse(Argument("seed") ?? "3"), High: Argument("realm") == "3"));
         fixedRecord = left != null ? left.Record : code != null && menu.Fixed != null ? menu.FixedRecord((int)options["difficulty"]) : null;
         var random = code is { } known ? new Random(known.Seed) : new Random();
         int difficulty = code?.Difficulty ?? (int)options["difficulty"];
@@ -737,7 +737,7 @@ public partial class Main : Node3D
         cells = game.Map.ToDictionary(c => (c.X, c.Y));
         floors = plan?.Storeys.Count > 1 || game.Map.Any(c => c.Level > 0);
         var haunting = learn ? Haunting.Asleep : options.Ghosts;
-        game.Ghost = haunting == Haunting.Asleep ? null : plan != null ? Ghost.Create(game, plan, random, haunting == Haunting.Tilda) : Ghost.Create(game, random, haunting == Haunting.Tilda);
+        game.Ghost = haunting == Haunting.Asleep ? null : plan != null ? Ghost.Create(game, plan, random, haunting == Haunting.Tilda, haunting == Haunting.Balthasar) : Ghost.Create(game, random, haunting == Haunting.Tilda, haunting == Haunting.Balthasar);
         second = haunting == Haunting.Nightmare && plan != null ? Ghost.Create(game, plan, random, blind: true) : null;
         run = left?.Run ?? new Run { Tower = tower, Difficulty = difficulty, Ghosts = haunting, Realm = Realm, Daily = options["own"] == 3 && menu.Chapter < 0 };
         backdrop = sneaking = sprinting = false;
@@ -810,7 +810,7 @@ public partial class Main : Node3D
         LayRiddle();
         if (left != null)
             GoOnWith(left);
-        FloodCellar();
+        DressRealm();
         yield return 0;
         StartLessons();
         SayWhatToDo();
@@ -823,8 +823,9 @@ public partial class Main : Node3D
     /// </summary>
     private void HearOn()
     {
-        foreach (var its in new[] { figure, secondFigure }.OfType<GhostFigure>())
-            captions.Hear("ghost_whisper", its.Position, 9);
+        foreach (var its in new[] { figure, secondFigure }.OfType<Phantom>())
+            if (its.Murmur is { } murmur)
+                captions.Hear(murmur, its.Position, 9);
         if (!goal.Taken)
             captions.Hear("goal_hum", goal.Eye, 7);
         if (heart.VolumeDb > -12)
@@ -838,7 +839,7 @@ public partial class Main : Node3D
         else if (plan?.Homewards == true)
             notice.Show("You have the golden book", "Carry it back to where you came in", Picture("tool_target"), KeyLight(KeyColor.Gold));
         else
-            notice.Show("Find the golden book", Nightmare ? "Ansgar and Tilda are both awake" : game.Ghost?.Blind == true ? "Tilda is blind, but she hears every step" : tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
+            notice.Show("Find the golden book", Nightmare ? "Ansgar and Tilda are both awake" : game.Ghost?.Blind == true ? "Tilda is blind, but she hears every step" : game.Ghost?.Clockwork == true ? "Balthasar only moves while nobody looks at him" : tower ? "It lies at the very top of the tower" : game.Map.Any(c => c.Type == CellType.Door) || plan?.Doors.Count > 0 ? "Its doors need a key" : "It lies somewhere in the dark", Picture("tool_target"), KeyLight(KeyColor.Gold));
     }
 
     /// <summary>
@@ -893,7 +894,7 @@ public partial class Main : Node3D
         WorkerThreadPool.WaitForTaskCompletion(WorkerThreadPool.AddTask(Callable.From(() => { })));
         // Lights and meshes outside of the tree: one left over, and Godot crashes now and then while it takes the renderer down
         making?.Dispose();
-        foreach (var one in new Node?[] { ghostFigure, secondGhostFigure, level, partner.Light, partner.Figure }.Concat(Figure.Unused))
+        foreach (var one in new Node?[] { ghostFigure, secondGhostFigure, brassFigure, level, partner.Light, partner.Figure }.Concat(Figure.Unused))
             if (IsInstanceValid(one) && one!.GetParent() == null)
                 one.Free();
     }

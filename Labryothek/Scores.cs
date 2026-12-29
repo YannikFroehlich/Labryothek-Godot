@@ -63,7 +63,7 @@ public partial class Menu
         Text("Everybody gets the same mazes today, and new ones tomorrow", 22, Frame);
         Gap(6);
         Choice("Difficulty", "difficulty", Levels, () => Open(Page.Scores));
-        Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" }, () => Open(Page.Scores));
+        Choice("Ghost", "ghost", Hauntings, () => Open(Page.Scores));
         var list = new VBoxContainer { CustomMinimumSize = new Vector2(700, 380) };
         list.AddThemeConstantOverride("separation", 0);
         column.AddChild(list);

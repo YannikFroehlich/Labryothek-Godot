@@ -3,28 +3,34 @@ namespace Labryothek.Core
     /// <summary>
     /// A generated maze in eight letters: whoever types them in gets the same one. Says which seed, difficulty and kind it was made with.
     /// </summary>
-    public readonly record struct MapCode(bool Tower, int Difficulty, int Seed)
+    /// <param name="High">In the observatory. It came later than the other parts of the house, whose codes stay as they were.</param>
+    public readonly record struct MapCode(bool Tower, int Difficulty, int Seed, bool High = false)
     {
         /// <summary>
-        /// Count up (0 to 15) whenever the generators make something else of the same seed; <c>MapCodeTests</c> notices it.
+        /// Count up (0 to 7) whenever the generators make something else of the same seed; <c>MapCodeTests</c> notices it.
         /// </summary>
         public const int Version = 3;
 
         public const int Seeds = 1 << 28;
+        private const int Above = 8; // added to the version in codes of the observatory
 
         private const string Letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // none that look alike
 
-        public static MapCode New(bool tower, int difficulty, Random random, Realm realm = Realm.Library) => new(tower, difficulty, random.Next(Seeds / 3) * 3 + (int)realm);
+        public static MapCode New(bool tower, int difficulty, Random random, Realm realm = Realm.Library) => realm == Realm.Observatory && !tower ? new(false, difficulty, random.Next(Seeds), High: true) : new(tower, difficulty, random.Next(Seeds / 3) * 3 + (int)realm % 3);
 
         /// <summary>
         /// Which part of the house it lies in; towers belong to the library.
         /// </summary>
-        public Realm Realm => Tower ? Realm.Library : (Realm)(Seed % 3);
+        public Realm Realm => Tower ? Realm.Library : High ? Realm.Observatory : (Realm)(Seed % 3);
 
         /// <summary>
         /// The maze of a day, the same one for everybody.
         /// </summary>
-        public static MapCode Daily(DateOnly day, int difficulty) => new(false, difficulty, (int)(Mix((ulong)(day.DayNumber * 4 + difficulty)) % Seeds));
+        public static MapCode Daily(DateOnly day, int difficulty)
+        {
+            ulong mixed = Mix((ulong)(day.DayNumber * 4 + difficulty));
+            return new(false, difficulty, (int)(mixed % Seeds), High: mixed >> 62 == 0); // every fourth one
+        }
 
         private static ulong Mix(ulong value) // splitmix64: neighbouring days have nothing in common
         {
@@ -36,7 +42,7 @@ namespace Labryothek.Core
 
         public override string ToString()
         {
-            ulong all = ((ulong)Version << 31) | ((ulong)(Difficulty * 2 + (Tower ? 1 : 0)) << 28) | (uint)Seed;
+            ulong all = ((ulong)(Version + (High ? Above : 0)) << 31) | ((ulong)(Difficulty * 2 + (Tower ? 1 : 0)) << 28) | (uint)Seed;
             all = (all << 5) | (Mix(all) % 32); // finds typing errors
             string text = string.Concat(Enumerable.Range(0, 8).Select(i => Letters[(int)(all >> (35 - 5 * i)) & 31]));
             return $"{text[..4]}-{text[4..]}";
@@ -55,16 +61,17 @@ namespace Labryothek.Core
                     return null;
                 all = (all << 5) | (uint)value;
             }
-            int kind = (int)(all >> 33) & 7;
-            if (count != 8 || Mix(all >> 5) % 32 != all % 32 || kind > 5)
+            int kind = (int)(all >> 33) & 7, version = (int)(all >> 36);
+            bool high = version >= Above, tower = kind % 2 == 1;
+            if (count != 8 || Mix(all >> 5) % 32 != all % 32 || kind > 5 || high && tower)
                 return null;
-            if ((int)(all >> 36) != Version)
+            if (version % Above != Version)
             {
                 problem = "This code comes from another version of the game";
                 return null;
             }
             problem = "";
-            return new MapCode(kind % 2 == 1, kind / 2, (int)((all >> 5) % Seeds));
+            return new MapCode(tower, kind / 2, (int)((all >> 5) % Seeds), high);
         }
     }
 }

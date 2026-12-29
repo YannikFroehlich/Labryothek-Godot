@@ -12,8 +12,8 @@ public partial class Main
     private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
         LightLens = new() { Code = LensShader.Code.Replace("shader_type canvas_item;", "shader_type canvas_item;\n#define LIGHT") };
 
-    // Everything that includes fire.gdshaderinc
-    private static readonly Shader[] Noisy = new[] { "book", "drape", "embers", "foliage", "lens", "loading", "moonbeam", "plaster", "rags", "torch", "wallpaper" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToArray();
+    // Everything that includes fire.gdshaderinc: one that is missing here is loaded twice at the same time, and the game never starts
+    private static readonly Shader[] Noisy = new[] { "book", "dome", "drape", "embers", "foliage", "lens", "loading", "moonbeam", "plaster", "rags", "starchart", "starfloor", "torch", "wallpaper" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToArray();
 
     /// <summary>
     /// Random numbers for the noise in the shaders: to look them up is far cheaper than to work them out for every pixel, above all in the fire.
