@@ -10,7 +10,7 @@ public partial class Main
 {
     private async Task UntilDone(Func<bool> done, float most, string what)
     {
-        ulong end = Time.GetTicksMsec() + (ulong)(most * 1000);
+        ulong end = Time.GetTicksMsec() + (ulong)(most * (OS.HasFeature("mobile") ? 10000 : 1000)); // an emulator draws a few pictures a second
         while (!done() && Time.GetTicksMsec() < end)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Expect(done(), what);
