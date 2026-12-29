@@ -13,7 +13,7 @@ public partial class Touch : Control
     // From which corner, how far from there, how large. What the right thumb needs most lies closest to it; the left one leans while it does not walk
     private static readonly (string action, Vector2 corner, Vector2 from, float size)[] Places =
     {
-        ("hide", new(1, 1), new(-135, -150), 148), ("sprint", new(1, 1), new(-305, -115), 120), ("sneak", new(1, 1), new(-110, -325), 120), ("hint", new(1, 1), new(-280, -275), 96),
+        ("hide", new(1, 1), new(-135, -150), 148), ("sprint", new(1, 1), new(-305, -115), 120), ("sneak", new(1, 1), new(-110, -325), 120), ("hint", new(1, 1), new(-280, -275), 96), ("sign", new(1, 1), new(-425, -235), 96),
         ("lean_left", new(0, 1), new(90, -490), 104), ("lean_right", new(0, 1), new(220, -490), 104), ("pause", new(1, 0), new(-310, 76), 88)
     };
     private static readonly Vector2 Thumb = new(225, -215); // where the joystick waits for it
@@ -27,6 +27,8 @@ public partial class Touch : Control
         ["sprint"] = "<circle cx='64' cy='14' r='4'/><path d='M57 31 L44 57 L62 68 L55 90 M44 57 L33 75 L11 75 M56 34 L71 48 L86 39 M56 34 L36 35 L25 50'/>",
         ["sneak"] = "<path d='M34 10 L48 22 L62 10'/><circle cx='70' cy='41' r='4'/><path d='M59 53 L32 60 L60 71 L55 91 M32 60 L32 78 L12 91 M58 54 L70 69 L87 65'/>",
         ["hint"] = "<path d='M18 88 L18 56 L64 56 L64 16 M44 34 L64 14 L84 34'/>",
+        ["sign"] = "<path d='M50 90 C32 66 22 54 22 38 A28 28 0 0 1 78 38 C78 54 68 66 50 90 Z'/><circle cx='50' cy='38' r='5'/>",
+        ["ghost"] = "<path d='M50 12 L92 86 L8 86 Z M50 40 L50 60 M50 72 L50 73'/>", // only a sign for the partner
         ["pause"] = "<path stroke-width='14' d='M34 24 L34 76 M66 24 L66 76'/>",
         ["lean_left"] = Leaning,
         ["lean_right"] = $"<g transform='matrix(-1 0 0 1 100 0)'>{Leaning}</g>",
@@ -81,23 +83,26 @@ public partial class Touch : Control
         return box;
     }
 
+    public static ImageTexture Drawn(string action)
+    {
+        if (Pictures.TryGetValue(action, out var drawn))
+            return drawn;
+        var image = new Image();
+        image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><g fill='none' stroke='#fff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'>{Drawings[action]}</g></svg>", 1.5f);
+        image.GenerateMipmaps(); // drawn smaller than it is
+        return Pictures[action] = ImageTexture.CreateFromImage(image);
+    }
+
     /// <summary>
     /// A button as it lies on the glass, also for the texts that speak of it.
     /// </summary>
     public static Control Icon(string action, float size)
     {
-        if (!Pictures.TryGetValue(action, out var drawn))
-        {
-            var image = new Image();
-            image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><g fill='none' stroke='#fff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'>{Drawings[action]}</g></svg>", 1.5f);
-            image.GenerateMipmaps(); // drawn smaller than it is
-            Pictures[action] = drawn = ImageTexture.CreateFromImage(image);
-        }
         var plate = new Panel { CustomMinimumSize = new Vector2(size, size), MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
         plate.AddThemeStyleboxOverride("panel", Round(Plate with { A = 0.6f }));
         plate.AddChild(new TextureRect
         {
-            Texture = drawn, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, SelfModulate = Bone, MouseFilter = MouseFilterEnum.Ignore,
+            Texture = Drawn(action), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps, SelfModulate = Bone, MouseFilter = MouseFilterEnum.Ignore,
             AnchorLeft = 0.2f, AnchorTop = 0.2f, AnchorRight = 0.8f, AnchorBottom = 0.8f
         });
         return plate;
@@ -136,12 +141,17 @@ public partial class Touch : Control
     }
 
     /// <summary>
+    /// Whether that button is there at all.
+    /// </summary>
+    public void Offer(string action, bool there) => buttons[action].Visible = there;
+
+    /// <summary>
     /// Where the button lies, "walk" = the joystick; for the check.
     /// </summary>
     public Vector2 Middle(string action) => action == "walk" ? new Vector2(Edge, Size.Y) + Thumb * much : buttons[action].GetGlobalRect().GetCenter();
 
     private string At(Vector2 place) => Prompt is { Visible: true } && Prompt.GetGlobalRect().HasPoint(place) ? "hide"
-        : buttons.Where(b => b.Value.GetRect().GetCenter().DistanceTo(place) < b.Value.Size.X * 0.6f).Select(b => b.Key).FirstOrDefault("");
+        : buttons.Where(b => b.Value.Visible && b.Value.GetRect().GetCenter().DistanceTo(place) < b.Value.Size.X * 0.6f).Select(b => b.Key).FirstOrDefault("");
 
     public override void _GuiInput(InputEvent input)
     {

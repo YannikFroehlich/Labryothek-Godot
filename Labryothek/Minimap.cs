@@ -24,6 +24,7 @@ public partial class Minimap : ColorRect
         arrow.AddChild(new Polygon2D { Polygon = shape, Color = Skin.Tint("map_you") });
         arrow.AddChild(new Line2D { Points = shape, Closed = true, Width = 1.5f, DefaultColor = Colors.Black, Antialiased = true });
         AddChild(mate);
+        AddChild(sign);
         AddChild(arrow);
 
         var north = new Label { Text = "N", Position = new Vector2(Diameter / 2 - 15, -15), Size = new Vector2(30, 30) };
@@ -187,14 +188,24 @@ public partial class Minimap : ColorRect
     /// </summary>
     public Vector2? Mate { get; set; }
 
+    /// <summary>
+    /// What one of the two shows the other.
+    /// </summary>
+    public (Vector2 At, Color Color)? Sign { get; set; }
+
+    private readonly Polygon2D sign = new() { Polygon = new Vector2[] { new(0, -11), new(11, 0), new(0, 11), new(-11, 0) }, Visible = false };
+
     private const float Cells = 7.5f; // from the middle to the rim, as in the shader
     private readonly Polygon2D mate = new() { Polygon = Enumerable.Range(0, 16).Select(i => Vector2.FromAngle(i * Mathf.Tau / 16) * 7).ToArray(), Color = new Color("ff9d3c"), Visible = false };
 
     public void Follow(float x, float z, float yaw)
     {
-        mate.Visible = Mate != null;
+        Vector2 On(Vector2 other) => Vector2.One * Diameter / 2 + ((other - new Vector2(x, z)) / Cells).LimitLength(0.9f) * Diameter / 2;
+        (mate.Visible, sign.Visible) = (Mate != null, Sign != null);
         if (Mate is { } other)
-            mate.Position = Vector2.One * Diameter / 2 + ((other - new Vector2(x, z)) / Cells).LimitLength(0.9f) * Diameter / 2;
+            mate.Position = On(other);
+        if (Sign is { } shown)
+            (sign.Position, sign.Color) = (On(shown.At), shown.Color);
         look.SetShaderParameter("centre", new Vector2(x, z));
         arrow.Rotation = yaw;
     }

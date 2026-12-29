@@ -68,7 +68,10 @@ public partial class Menu
         InkOn(lines, chapter.Title, 56, "ink_title");
         Gap(6);
         Paragraph(lines, chapter.Text, 260);
-        Buttons(("Begin", () =>
+        if (Together) // the maze is there already
+            Buttons(("Begin", () => Continue?.Invoke()), ("Main menu", () => ToMain?.Invoke()));
+        else
+            Buttons(("Begin", () =>
         {
             Tell(chapterShown);
             Start?.Invoke();
@@ -104,7 +107,7 @@ public partial class Menu
     {
         int done = Chapter;
         bool last = done == Core.Story.Chapters.Length - 1;
-        if (Told <= done)
+        if (Told == done) // a guest may be far ahead of their own story
             options.SetText("story", "chapters", $"{done + 1}");
         var lines = Sheet();
         InkOn(lines, last ? "The end" : Languages.Say("Chapter {0}", done + 1), 24, "ink_quiet");
@@ -114,10 +117,21 @@ public partial class Menu
         InkOn(lines, Time(wonIn), 56, "ink");
         InkOn(lines, wonCaught switch { _ when chapter.Ghosts == Haunting.Asleep => "The golden book is yours", 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }, 26, "ink_soft");
         Earned(lines);
-        if (last)
+        if (last || Guest)
             Buttons(("Main menu", () => ToMain?.Invoke()));
         else
-            Buttons(("Next chapter", () => OpenChapter(done + 1)), ("Main menu", () => ToMain?.Invoke()));
+            Buttons(("Next chapter", () =>
+            {
+                if (Together)
+                {
+                    SharedChapter = done + 1;
+                    Start?.Invoke();
+                }
+                else
+                    OpenChapter(done + 1);
+            }), ("Main menu", () => ToMain?.Invoke()));
+        if (Guest)
+            Text("Your partner chooses the next maze", 24, Skin.Tint("hud_text")).SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
     }
 
     private void Earned(Container lines)
@@ -232,17 +246,18 @@ public static class Records
 public partial class Main
 {
     private Run run = new();
-    private double wayGone; // in this maze
+    private double wayGone; // in this maze, since it was counted
     private int timesHidden;
+    private (double Seconds, int Caught) countedBefore; // of this maze
 
     /// <summary>
-    /// Adds what was done in this maze to the statistics; once for each maze, whether it was finished or left.
+    /// Adds what was done in this maze since the last time to the statistics, whether it was finished or left.
     /// </summary>
     private void CountRun(bool won)
     {
         if (!backdrop && !learning && !menu.Testing && !autopilot)
-            Records.Count(options, won, played, wayGone, caught, timesHidden);
-        (wayGone, timesHidden) = (0, 0);
+            Records.Count(options, won, played - countedBefore.Seconds, wayGone, caught - countedBefore.Caught, timesHidden);
+        (wayGone, timesHidden, countedBefore) = (0, 0, (played, caught));
     }
 
     /// <summary>

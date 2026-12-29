@@ -27,7 +27,7 @@ public class Options
         ["difficulty"] = (0, 2, 1, 1), ["ghost"] = (0, 3, 1, 1), ["realm"] = (0, 2, 1, 0), // ghost 2 = the blind one, 3 = both; realm = library, cellar, attic
         // Game
         ["view"] = (60, 95, 1, 75), ["headbob"] = (0, 1, 1, 1), ["shake"] = (0, 1, 0.05f, 1), ["fear"] = (0, 1, 0.05f, 1), ["torch"] = (0, 1, 1, 1), ["shift"] = (0, 1, 1, 1),
-        ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0),
+        ["minimap"] = (0, 1, 1, 1), ["clock"] = (0, 1, 1, 1), ["help"] = (0, 1, 1, 0), ["fps"] = (0, 1, 1, 0), ["captions"] = (0, 1, 1, 0), ["textsize"] = (0, 2, 1, 0),
         // Keyboard, mouse and controller
         ["mouse"] = (0.25f, 3, 0.05f, 1), ["invertmouse"] = (0, 1, 1, 0), ["sneaktoggle"] = (0, 1, 1, Mobile), ["sprinttoggle"] = (0, 1, 1, Mobile), // the right thumb has to look round
         ["touchsize"] = (0.6f, 1.5f, 0.05f, 1), ["touchalpha"] = (0.2f, 1, 0.05f, 0.7f),

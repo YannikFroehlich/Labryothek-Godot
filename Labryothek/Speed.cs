@@ -52,7 +52,7 @@ public partial class Main
         view.PositionalShadowAtlasSize = detail ? 4096 : 2048;
         if (options["adapt"] == 0)
             share = 1;
-        view.Scaling3DScale = options["fsr"] == 0 ? 1 : Math.Max(Math.Min(Least, options["scale"]), options["scale"] * share);
+        view.Scaling3DScale = options["fsr"] == 0 ? 1 : Math.Min(1, Math.Max(Math.Min(Least, options["scale"]), options["scale"] * share) * (OS.HasFeature("mobile") ? TextScale : 1)); // there larger texts make the whole picture smaller
         RenderingServer.ViewportSetMeasureRenderTime(view.GetViewportRid(), options["adapt"] > 0 || trying >= 0 || checkFolder != null);
     }
 
