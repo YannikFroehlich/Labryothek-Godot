@@ -3,7 +3,7 @@ namespace Labryothek.Core
     /// <summary>
     /// Which part of the house a maze lies in. The plan is the same kind everywhere; what it looks like and how far one is heard differs.
     /// </summary>
-    public enum Realm { Library, Cellar, Attic }
+    public enum Realm { Library, Cellar, Attic, Observatory }
 
     public static class Realms
     {

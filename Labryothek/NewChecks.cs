@@ -286,6 +286,119 @@ public partial class Main
         }
     }
 
+    /// <summary>
+    /// The observatory, and Balthasar who only moves while nobody looks. With "--only=stars".
+    /// </summary>
+    private async Task CheckStars()
+    {
+        testMaze = null;
+        (options["torch"], options["ghost"], options["realm"]) = (1, 1, 0);
+        menu.Open(Menu.Page.NewGame);
+        await Click("Observatory");
+        Expect(options.Ghosts == Haunting.Balthasar, "Balthasar comes with the place");
+        foreach (string language in new[] { "en", "de", "fr", "ru" })
+        {
+            TranslationServer.SetLocale(language);
+            menu.Open(Menu.Page.NewGame);
+            await Shot($"stars_menu_{language}");
+        }
+        TranslationServer.SetLocale("en");
+        await Click("Library");
+        Expect(options.Ghosts == Haunting.Ansgar, "and stays there");
+        options.SetText("story", "chapters", $"{Story.Chapters.Length}");
+        menu.Open(Menu.Page.Story);
+        await Shot("stars_story");
+        menu.OpenChapter(Story.LightsOut + 1);
+        await Shot("stars_chapter");
+        await Click("Begin");
+        Expect(sky != null && game.Ghost is { Clockwork: true } && figure is BrassFigure, "the observatory and Balthasar");
+        await Shot("stars_start");
+        notice.Stop();
+        var (ghost, its) = (game.Ghost!, (BrassFigure)figure!);
+        game.Ghost = null;
+        its.Visible = false;
+
+        void Look(Vector3 from, Vector3 at)
+        {
+            (x, z) = (from.X, from.Z);
+            ground = FloorAt(x, z);
+            (yaw, pitch) = (Mathf.Atan2(at.X - x, z - at.Z), Mathf.Atan2(at.Y - ground - EyeHeight, new Vector2(at.X - x, at.Z - z).Length()));
+            game.MovePlayerTo((int)x, (int)z);
+        }
+        Vector3 At(Spot s, float high) => new((float)s.X, FloorAt((float)s.X, (float)s.Z) + high, (float)s.Z);
+        // The rooms, from their doors, and the sky
+        foreach (var (room, i) in plan!.Rooms.OrderByDescending(r => r.Tall).ThenByDescending(r => r.Reach).Take(4).Select((r, i) => (r, i)))
+        {
+            var door = plan.Arches.Select(a => a.At).MinBy(a => room.Distance(a));
+            Look(At(door, 0), At(room.Middle, room.Tall ? 1.5f : 1));
+            await Wait(0.3f);
+            await Shot($"stars_room{i}");
+            Look(At(door, 0), At(room.Middle, 3.4f));
+            await Wait(0.2f);
+            await Shot($"stars_roof{i}");
+        }
+        foreach (string kind in new[] { "palm", "ficus" })
+            if (plan.Things.FirstOrDefault(t => Instruments(kind, t.Kind)) is { } thing && plan.Corridors.SelectMany(c => c.Line).Concat(plan.Rooms.Select(r => r.Middle)).Where(s => plan.Clear(s, thing.At)).MinBy(s => Math.Abs((s - thing.At).Length - 1.3)) is var stand)
+            {
+                Look(At(stand, 0), At(thing.At, 0.6f));
+                await Wait(0.2f);
+                await Shot($"stars_{kind}");
+            }
+        static bool Instruments(string like, string kind) => like == "palm" ? kind is "palm" or "bigleaf" or "dragontree" : kind is "ficus" or "shrub" or "ivystand";
+
+        // Straight ways: he stands at one end, the player at the other
+        var way = plan.Corridors.SelectMany(c => Enumerable.Range(0, c.Line.Count).SelectMany(a => Enumerable.Range(a + 1, c.Line.Count - a - 1).Select(b => (From: c.Line[a], To: c.Line[b])))).Where(w => (w.From - w.To).Length < 9 && plan.Clear(w.From, w.To, low: true)).MaxBy(w => (w.From - w.To).Length);
+        Look(At(way.From, 0), At(way.To, 1));
+        await Wait(0.2f);
+        float before = sky!.LightEnergy;
+        StarFell(1);
+        await Wait(0.9f);
+        Expect(sky.LightEnergy > before + 0.5f && StarFalls, "a star falls");
+        await Shot("stars_falls");
+        pitch = 1.1f;
+        await Wait(0.3f);
+        await Shot("stars_falls_above");
+        await UntilDone(() => !StarFalls && sky.LightEnergy < 0.05f, 8, "and is gone");
+
+        game.Ghost = ghost;
+        var middle = way.From + (way.To - way.From) * 0.75;
+        ghost.Mirror(middle.X, middle.Z, 0, GhostMood.Wandering);
+        Look(At(way.From, 0), At(way.To, 0.8f));
+        yaw += Mathf.Pi; // not looking
+        calmFor = 99;
+        await UntilDone(() => ghost.Mood == GhostMood.Hunting, 3, "finds the player");
+        await Wait(0.4f);
+        var was = new Vector2((float)ghost.X, (float)ghost.Z);
+        yaw += Mathf.Pi;
+        await Wait(0.15f);
+        Expect(Watching && ghost.Mood == GhostMood.Watched, "looked at");
+        var stood = new Vector2((float)ghost.X, (float)ghost.Z);
+        notice.Stop();
+        await Shot("stars_far");
+        await Wait(0.5f);
+        Expect(stood == new Vector2((float)ghost.X, (float)ghost.Z) && stood.DistanceTo(was) < 1, "stands still");
+        yaw += Mathf.Pi;
+        await UntilDone(() => Distance(its) < 1.5f, 5, "comes closer behind the back");
+        yaw += Mathf.Pi;
+        await Wait(0.2f);
+        Expect(caught == 0 && ghost.Mood == GhostMood.Watched, "stopped again");
+        await Shot("stars_near");
+        pitch = 0.25f;
+        await Wait(0.1f);
+        await Shot("stars_face");
+        await UntilDone(() => ghost.Mood == GhostMood.RunDown, 12, "his spring runs down");
+        await Wait(1.2f);
+        pitch = -0.2f;
+        await Shot("stars_down");
+        Expect(run.Outstared, "counted");
+        yaw += Mathf.Pi;
+        await UntilDone(() => caughtTime > 0.3f, 25, "gets up and catches who stays");
+        await Shot("stars_caught");
+        await UntilDone(() => caughtTime < 0, 5, "back at the start");
+        Expect(ghost.Mood == GhostMood.Wandering, "begins anew");
+        options["ghost"] = 1;
+    }
+
     private async Task CheckStory()
     {
         Engine.TimeScale = 4;
@@ -299,9 +412,10 @@ public partial class Main
             await Shot($"chapter{i + 1}");
             await Click("Begin");
             Expect(plan != null && code == Story.Chapters[i].Code && Realm == Story.Chapters[i].Code.Realm && !InMenu, $"chapter {i + 1} begins");
-            Expect(Ghosts.Count() == new[] { 0, 1, 1, 2 }[(int)Story.Chapters[i].Ghosts], $"its ghosts: {i + 1}");
+            Expect(Ghosts.Count() == new[] { 0, 1, 1, 2, 1 }[(int)Story.Chapters[i].Ghosts], $"its ghosts: {i + 1}");
             Expect(Realm != Realm.Cellar || water != null, "the cellar is wet");
             Expect(Realm != Realm.Attic || boards.Count > 5, "loose boards");
+            Expect(Realm == Realm.Observatory == (sky != null), "a sky over it");
             if (plan!.Riddle is { } riddle)
             {
                 StandBefore(FrontOf(note!), note!.Position);
@@ -329,7 +443,7 @@ public partial class Main
             await Shot($"done{i + 1}");
             GD.Print($"chapter {i + 1} after {Time.GetTicksMsec() / 1000} s: {string.Join(", ", failed)}");
         }
-        Expect(new[] { "first", "tower", "riddle", "cellar", "attic", "nightmare", "story" }.All(d => Records.Has(options, d)), "achievements");
+        Expect(new[] { "first", "tower", "riddle", "cellar", "attic", "nightmare", "story", "observatory", "laststar" }.All(d => Records.Has(options, d)), "achievements");
         await Click("Main menu");
         Expect(menu.Chapter < 0 && options.Told == null, "the story ends");
         await Click("Achievements");
@@ -428,12 +542,12 @@ public partial class Main
         Expect(!menu.FindChildren("*", "Button", true, false).Cast<Button>().Any(b => b.Text == "Continue"), "nothing to go on with");
 
         // The last chapter, with the book in the hands; then caught
-        menu.OpenChapter(Story.Chapters.Length - 1);
+        menu.OpenChapter(Story.LightsOut);
         await Click("Begin");
         TakeBook();
         (played, dreadDark) = (30, float.MaxValue);
         await Return("chapter");
-        Expect(plan!.Homewards && goal.Taken && wayHome != null && menu.Chapter == Story.Chapters.Length - 1 && options.Ghosts == Haunting.Nightmare && notice.Text == "You have the golden book", "still carries the book");
+        Expect(plan!.Homewards && goal.Taken && wayHome != null && menu.Chapter == Story.LightsOut && options.Ghosts == Haunting.Nightmare && notice.Text == "You have the golden book", "still carries the book");
         dreadDark = float.MaxValue;
         await Wait(0.5f);
         Catch(figure!);
@@ -619,7 +733,7 @@ public partial class Main
     }
 
     /// <summary>
-    /// A chapter for two, with "--chapter=0" to "5" for both games: the last one with the book on its way, any other one up to the next chapter.
+    /// A chapter for two, with "--chapter=0" to "7" for both games: those that end a story with the book on its way, any other one up to the next chapter.
     /// </summary>
     private async Task CheckSharedStory(bool host, int tale)
     {
@@ -635,7 +749,7 @@ public partial class Main
         Expect(menu.Chapter == tale && code == Story.Chapters[tale].Code && options.Ghosts == Story.Chapters[tale].Ghosts && RecordName.StartsWith("together:"), $"chapter {tale + 1}: {menu.Chapter} {code} {RecordName}");
         var own = plan!;
         bool last = tale == Story.Chapters.Length - 1;
-        if (last)
+        if (Story.Chapters[tale].Escape)
         {
             // The guest takes the book, loses it, and carries it out; the host stands at the door and cannot win for them
             dreadDark = float.MaxValue; // nobody else is caught
@@ -899,7 +1013,7 @@ public partial class Main
         await Drag(new(6, 8), new(23, 8));
         await Drag(new(6, 8), new(6, 22));
         await Drag(new(15, 8), new(15, 24));
-        await Click("Start game");
+        await Click("Start");
         await Drag(new(6, 8), new(6, 8));
         await Click("Golden book");
         await Drag(new(23, 8), new(23, 8));

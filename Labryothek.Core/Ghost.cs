@@ -8,7 +8,9 @@ namespace Labryothek.Core
         Wandering, // drifts from place to place
         Listening, // heard something and goes to look
         Hunting,   // sees the player and follows
-        Searching  // lost sight of the player and looks where it saw them last
+        Searching, // lost sight of the player and looks where it saw them last
+        Watched,   // the one of brass: stands still because somebody looks at it, or because a star falls
+        RunDown    // the same with its spring at an end: a heap of rods, for a while
     }
 
     /// <summary>
@@ -43,6 +45,11 @@ namespace Labryothek.Core
         public const double BlindHuntSpeed = 3.6; // slower than a running player, but whoever runs is heard
         public const double NearNoise = 4.5;      // a noise this close is no longer looked into but hunted
 
+        // The one of brass
+        public const double StalkSpeed = 1.4, ChaseSpeed = 3.3; // whoever only walks is caught up with, whoever runs is not
+        public const double FirstSpring = 5, LongestSpring = 10; // seconds of being looked at until its spring is at an end: one more each time
+        public const double DownSeconds = 14, StarSeconds = 6;
+
         private readonly GameLogic game;
         private readonly Dictionary<(int, int), Cell> cells;
         private readonly Random random;
@@ -67,6 +74,22 @@ namespace Labryothek.Core
         public bool Blind { get; private init; }
 
         /// <summary>
+        /// Balthasar, the stargazer who built himself of brass: moves only while nobody looks at him (<see cref="Prey.Watching"/>), but then he never stays
+        /// away for long. Being looked at winds his spring down.
+        /// </summary>
+        public bool Clockwork { get; private init; }
+
+        private double spring = FirstSpring, wound = FirstSpring; // seconds that are left, and that it has when it is fully wound
+        private double down, gazing;  // seconds it still lies there, or looks after a falling star
+        private GhostMood before;     // what it was doing when somebody looked
+        private Spot? stalked;        // the nearest player, unless they hide
+
+        /// <summary>
+        /// How far its spring is still wound, 0 to 1.
+        /// </summary>
+        public double Wound => Mood == GhostMood.RunDown ? 0 : spring / wound;
+
+        /// <summary>
         /// Raised when the mood changes, e.g. to play a sound when it starts hunting.
         /// </summary>
         public event Action<GhostMood>? MoodChanged;
@@ -85,21 +108,21 @@ namespace Labryothek.Core
         /// A ghost that starts far from the player, see <see cref="Far"/>.
         /// </summary>
         /// <returns>Null if the maze is too small for a fair chase.</returns>
-        public static Ghost? Create(GameLogic game, Random random, bool blind = false)
+        public static Ghost? Create(GameLogic game, Random random, bool blind = false, bool clockwork = false)
         {
             var cells = game.Map.ToDictionary(c => (c.X, c.Y));
             Dictionary<(int x, int y), double> Ways(bool locked) => Distances(game, cells, (game.Player.X, game.Player.Y), locked);
-            return Ways(true).Values.Max() < 8 ? null : new Ghost(game, () => Middle(Far(Ways, random)), random) { Blind = blind };
+            return Ways(true).Values.Max() < 8 ? null : new Ghost(game, () => Middle(Far(Ways, random)), random) { Blind = blind, Clockwork = clockwork };
         }
 
         /// <summary>
         /// The same on a ground plan.
         /// </summary>
-        public static Ghost Create(GameLogic game, Plan plan, Random random, bool blind = false)
+        public static Ghost Create(GameLogic game, Plan plan, Random random, bool blind = false, bool clockwork = false)
         {
             int start = Enumerable.Range(0, plan.Places).MinBy(p => (plan.Place(p) - plan.Start).Length);
             Dictionary<int, double> Ways(bool locked) => plan.Steps(start, plan.Shut(locked)).ToDictionary(s => s.Key, s => s.Value.Far);
-            return new Ghost(game, () => plan.Place(Far(Ways, random)), random, plan) { Blind = blind };
+            return new Ghost(game, () => plan.Place(Far(Ways, random)), random, plan) { Blind = blind, Clockwork = clockwork };
         }
 
         /// <summary>
@@ -120,7 +143,7 @@ namespace Labryothek.Core
         /// <summary>
         /// A ghost that starts in this cell, every time.
         /// </summary>
-        public static Ghost At(GameLogic game, (int x, int y) home, Random random, bool blind = false) => new(game, () => Middle(home), random) { Blind = blind };
+        public static Ghost At(GameLogic game, (int x, int y) home, Random random, bool blind = false, bool clockwork = false) => new(game, () => Middle(home), random) { Blind = blind, Clockwork = clockwork };
 
         /// <summary>
         /// Back to the beginning, unaware of the player (after it caught them): far away, and rather somewhere else than the last time.
@@ -132,7 +155,9 @@ namespace Labryothek.Core
             (X, Z) = (home.X, home.Z);
             path.Clear();
             lastSeen = null;
-            lookAround = 0;
+            lookAround = down = gazing = 0;
+            spring = wound = FirstSpring;
+            before = GhostMood.Wandering;
             SetMood(GhostMood.Wandering);
         }
 
@@ -144,7 +169,7 @@ namespace Labryothek.Core
         /// <returns>True if the ghost heard it.</returns>
         public bool Hear(double x, double z, double reach)
         {
-            if (!Blind && Mood is GhostMood.Hunting or GhostMood.Searching)
+            if (!Blind && Mood is GhostMood.Hunting or GhostMood.Searching || Mood is GhostMood.Watched or GhostMood.RunDown)
                 return false;
             if (Blind)
                 reach = Math.Max(reach, reach * 1.8 - 1.2); // sneaking stays as quiet as it is
@@ -185,9 +210,9 @@ namespace Labryothek.Core
         /// <summary>
         /// Puts it where it is in the game of the one who leads it.
         /// </summary>
-        public void Mirror(double x, double z, double facing, GhostMood mood)
+        public void Mirror(double x, double z, double facing, GhostMood mood, double wound = 1)
         {
-            (X, Z, Facing) = (x, z, facing);
+            (X, Z, Facing, spring) = (x, z, facing, wound * this.wound);
             if (mood == Mood)
                 return;
             Mood = mood;
@@ -197,7 +222,8 @@ namespace Labryothek.Core
         /// <summary>
         /// Somebody it is after, as in <see cref="Update(double, double, double, bool, bool)"/>.
         /// </summary>
-        public readonly record struct Prey(double X, double Z, bool Sneaking = false, bool Dark = false, bool Hidden = false);
+        /// <param name="Watching">Sees the one of brass at this moment.</param>
+        public readonly record struct Prey(double X, double Z, bool Sneaking = false, bool Dark = false, bool Hidden = false, bool Watching = false);
 
         /// <summary>
         /// One step of the ghost's life: look for the player, then move.
@@ -217,6 +243,13 @@ namespace Labryothek.Core
         public int Update(double dt, IReadOnlyList<Prey> players)
         {
             double Far(int i) => (new Spot(players[i].X, players[i].Z) - new Spot(X, Z)).Length;
+            if (Clockwork)
+            {
+                if (Halts(dt, players.Any(p => p.Watching)))
+                    return -1;
+                var near = players[Enumerable.Range(0, players.Count).MinBy(Far)];
+                stalked = near.Hidden ? null : new(near.X, near.Z);
+            }
             // Hidden in a wardrobe or under a table: unseen, unless it is hunting the player (then it saw them go in)
             int seen = Blind ? -1 : Enumerable.Range(0, players.Count).Where(i => players[i] is var p && (p.Hidden ? Mood == GhostMood.Hunting && after == i : Sees(p.X, p.Z, p.Sneaking, p.Dark))).OrderBy(Far).FirstOrDefault(-1);
             if (Blind)
@@ -250,6 +283,42 @@ namespace Labryothek.Core
         }
 
         /// <summary>
+        /// Whether the one of brass has to stand still: somebody looks, a star falls, or its spring is at an end. Even then it only gets up again once nobody looks.
+        /// </summary>
+        private bool Halts(double dt, bool watched)
+        {
+            down -= dt;
+            gazing -= dt;
+            if (Mood == GhostMood.RunDown && (down > 0 || gazing > 0 || watched))
+                return true;
+            if (!watched && gazing <= 0)
+            {
+                spring = Math.Min(wound, spring + dt / 2); // winds itself up again
+                if (Mood is GhostMood.Watched or GhostMood.RunDown)
+                    SetMood(before);
+                return false;
+            }
+            if (Mood != GhostMood.Watched)
+                before = Mood;
+            SetMood(GhostMood.Watched);
+            if (watched && (spring -= dt) <= 0)
+            {
+                spring = wound = Math.Min(LongestSpring, wound + 1);
+                down = DownSeconds;
+                path.Clear();
+                lastSeen = null;
+                before = GhostMood.Wandering; // has forgotten what it was after
+                SetMood(GhostMood.RunDown);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// A star falls: the one of brass has to begin its count anew, and looks after it.
+        /// </summary>
+        public void StarFalls() => gazing = Clockwork ? StarSeconds : 0;
+
+        /// <summary>
         /// True if the player at (x, z) is in the ghost's field of view, close enough and not behind a wall or a
         /// closed door; or right next to it. It looks over furniture, unless the player crouches behind it.
         /// </summary>
@@ -264,7 +333,7 @@ namespace Labryothek.Core
                 return false;
 
             double angle = Math.Atan2(dx, -dz); // same convention as Facing
-            if (Math.Abs(Math.IEEERemainder(angle - Facing, 2 * Math.PI)) > SightHalfAngle)
+            if (!Clockwork && Math.Abs(Math.IEEERemainder(angle - Facing, 2 * Math.PI)) > SightHalfAngle) // that one has a lens on every side
                 return false;
 
             return Open(x, z, sneaking);
@@ -293,7 +362,7 @@ namespace Labryothek.Core
                 if (distance > 1e-6)
                 {
                     TurnTowards(Math.Atan2(dx, -dz), dt);
-                    double closer = Math.Min(distance, HuntSpeed * dt);
+                    double closer = Math.Min(distance, Pace * dt);
                     X += dx / distance * closer;
                     Z += dz / distance * closer;
                 }
@@ -314,18 +383,13 @@ namespace Labryothek.Core
                     lookAround = 0;
                     SetMood(GhostMood.Wandering);
                 }
-                Follow(Way(plan?.Place(random.Next(plan.Places)) ?? Middle(RandomOpenCell())));
+                Spot Somewhere() => plan?.Place(random.Next(plan.Places)) ?? Middle(RandomOpenCell());
+                Follow(Way(stalked is { } there ? Enumerable.Range(0, 5).Select(_ => Somewhere()).MinBy(s => (s - there).Length) : Somewhere()));
                 if (path.Count == 0)
                     return;
             }
 
-            double speed = Mood switch
-            {
-                GhostMood.Hunting or GhostMood.Searching => Blind ? BlindHuntSpeed : HuntSpeed,
-                GhostMood.Wandering => WanderSpeed,
-                _ => ListenSpeed
-            };
-            double step = speed * dt;
+            double step = Pace * dt;
             while (step > 0 && path.Count > 0)
             {
                 double tx = path[0].X, tz = path[0].Z, dx = tx - X, dz = tz - Z;
@@ -346,6 +410,13 @@ namespace Labryothek.Core
                 }
             }
         }
+
+        private double Pace => Mood switch
+        {
+            GhostMood.Hunting or GhostMood.Searching => Blind ? BlindHuntSpeed : Clockwork ? ChaseSpeed : HuntSpeed,
+            GhostMood.Wandering => Clockwork ? StalkSpeed : WanderSpeed,
+            _ => ListenSpeed
+        };
 
         private void TurnTowards(double target, double dt)
         {

@@ -353,7 +353,7 @@ public partial class Menu : Control
         {
             foreach (var (label, maze) in records)
             {
-                label.Text = maze == "" ? options["ghost"] switch { > 2 => "Ansgar and Tilda at once, few lighters and no hint", > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
+                label.Text = maze == "" ? options["ghost"] switch { > 3 => "Balthasar: only moves while nobody looks at him", > 2 => "Ansgar and Tilda at once, few lighters and no hint", > 1 => "Tilda: sees nothing, hears everything", > 0 => "Ansgar: sees and hears you", _ => "" } : options.Best(maze) is { } best ? Time(best) : "No time yet";
                 if (label.ClipText) // on a card, where the letters of a mod may be too wide
                     label.AddThemeFontSizeOverride("font_size", Theme.DefaultFont.GetStringSize(Tr(label.Text), fontSize: 26).X > 200 ? 21 : 26);
             }
@@ -471,7 +471,11 @@ public partial class Menu : Control
         }
         listed = Listing();
         if (!custom && !tower && !daily && !coded)
-            Choice("Place", "realm", new[] { "Library", "Cellar", "Attic" }, () => Open(Page.NewGame));
+            Choice("Place", "realm", new[] { "Library", "Cellar", "Attic", "Observatory" }, () =>
+            {
+                MoveIn();
+                Open(Page.NewGame);
+            });
         if (daily)
             Text("Everybody gets the same mazes today, and new ones tomorrow", 22, Frame);
         if (coded)
@@ -482,7 +486,7 @@ public partial class Menu : Control
                 Describe();
             });
 
-        into = Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" }, () => Describe());
+        into = Choice("Ghost", "ghost", Hauntings, () => Describe());
         if (!custom)
         {
             var about = Text("", 22, Frame);
@@ -563,6 +567,20 @@ public partial class Menu : Control
         };
         Read(field.Text);
         into = column;
+    }
+
+    private static readonly string[] Hauntings = { "Asleep", "Awake", "Blind", "Nightmare", "Clockwork" };
+
+    /// <summary>
+    /// Balthasar lives in the observatory: if there is a ghost at all, it is he who comes with the place. Any other one can be chosen afterwards.
+    /// </summary>
+    /// <returns>Whether that changed the ghost.</returns>
+    private bool MoveIn()
+    {
+        float before = options["ghost"];
+        if (before > 0)
+            options["ghost"] = (Realm)options["realm"] == Realm.Observatory ? (int)Haunting.Balthasar : before == (int)Haunting.Balthasar ? (int)Haunting.Ansgar : before;
+        return options["ghost"] != before;
     }
 
     private static string NameOf(MapCode code) => $"{Levels[code.Difficulty]} {(code.Tower ? "tower" : "maze")}";

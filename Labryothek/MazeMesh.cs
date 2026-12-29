@@ -30,6 +30,13 @@ public partial class MazeMesh
     public static readonly StandardMaterial3D Stone = Photographed("stone_tiles_02", new Color(0.88f, 0.83f, 0.76f), 0.75f, 1.2f, 0.7f);
     private static readonly StandardMaterial3D Brass = new() { AlbedoColor = new Color("b08a3c"), Metallic = 0.9f, Roughness = 0.35f };
 
+    /// <summary>
+    /// The sky over the observatory. Main lets a star fall in it.
+    /// </summary>
+    public static ShaderMaterial Dome => dome ??= new() { Shader = GD.Load<Shader>("res://dome.gdshader") };
+    private static ShaderMaterial StarFloor => starFloor ??= new() { Shader = GD.Load<Shader>("res://starfloor.gdshader") };
+    private static ShaderMaterial? dome, starFloor;
+
     private readonly Dictionary<(int, int), Cell> cells;
     private readonly (int x, int y)? only; // the one chunk of a model
     private readonly GameLogic game;

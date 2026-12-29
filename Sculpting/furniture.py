@@ -30,7 +30,7 @@ LOOKS = {  # only for the preview, the game has its own
     "wood": (0.16, 0.07, 0.03), "leather": (0.25, 0.03, 0.02), "cloth": (0.05, 0.12, 0.07), "wine": (0.2, 0.02, 0.03), "brass": (0.7, 0.45, 0.13), "iron": (0.05, 0.05, 0.05),
     "stone": (0.35, 0.32, 0.28), "marble": (0.7, 0.68, 0.62), "leaf": (0.07, 0.2, 0.04), "clay": (0.4, 0.15, 0.07), "soil": (0.05, 0.03, 0.02),
     "paper": (0.75, 0.65, 0.45), "glow": (1, 0.35, 0.05), "globe": (0.5, 0.4, 0.2), "wax": (0.8, 0.7, 0.5), "cover": (0.2, 0.05, 0.05),
-    "drape": (0.2, 0.02, 0.03), "steel": (0.5, 0.5, 0.5), "gem": (0.9, 0.5, 0.1), "log": (0.06, 0.04, 0.03), "bone": (0.6, 0.52, 0.38), "glass": (0.3, 0.4, 0.38), "petal": (0.8, 0.75, 0.7), "folio": (0.7, 0.6, 0.42), "brick": (0.25, 0.08, 0.05),
+    "drape": (0.2, 0.02, 0.03), "steel": (0.5, 0.5, 0.5), "gem": (0.9, 0.5, 0.1), "log": (0.06, 0.04, 0.03), "bone": (0.6, 0.52, 0.38), "glass": (0.3, 0.4, 0.38), "petal": (0.8, 0.75, 0.7), "folio": (0.7, 0.6, 0.42), "brick": (0.25, 0.08, 0.05), "starchart": (0.05, 0.08, 0.2),
 }
 
 
@@ -1297,7 +1297,7 @@ def withered():
 
 # ---- Curiosities, for the cabinets in the walls ----
 
-def skull():
+def skull_part():
     step = 0.0032
     low, high = np.array([-0.09, -0.12, -0.002]), np.array([0.09, 0.11, 0.2])
     n = ((high - low) / step).astype(int)
@@ -1331,8 +1331,12 @@ def skull():
         except ValueError:
             pass
     bmesh.ops.recalc_face_normals(part, faces=part.faces[:])
+    return part
+
+
+def skull():
     p = Piece("skull")
-    p.take(part, "bone")
+    p.take(skull_part(), "bone")
     return p.done()
 
 
@@ -1616,43 +1620,49 @@ def lighter_wheel():
     return p.done()
 
 
-wanted = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
-things = [make() for make in (armchair, sofa, loveseat, desk, chair, roundtable, tablecloth, globe, ladder, lectern, clock, cabinet, chest, fireplace, column, bust, candelabrum, palm, fern, bigleaf, shrub,
-                              snakeplant, ficus, ivystand, lily, dragontree, withered, skull, jar, hourglass, ammonite, crystal, graveslab,
-                              doorleaf_left, doorleaf_right, doorframe, keyhole, sign_gold, sign_blue, sign_purple, lighter_body, lighter_lid, lighter_wheel)
-          if not wanted or make.__name__ in wanted]
-for thing in things:
-    size = thing.dimensions * UNIT
-    print(f"{thing.name}: {len(thing.data.polygons)} triangles, {size.x:.2f} x {size.y:.2f} x {size.z:.2f} m")
-if not wanted:
-    bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False, export_tangents=True, export_animations=False, export_vertex_color="ACTIVE",
-                              export_materials="EXPORT", export_image_format="NONE")
-    print("written", os.path.getsize(OUT) // 1024, "KB")
+def finish(things, wanted, out):
+    """Writes them to a file, or with pieces wanted only shows these; and makes the picture somebody asked for."""
+    for thing in things:
+        size = thing.dimensions * UNIT
+        print(f"{thing.name}: {len(thing.data.polygons)} triangles, {size.x:.2f} x {size.y:.2f} x {size.z:.2f} m")
+    if not wanted:
+        bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True, export_apply=False, export_tangents=True, export_animations=False, export_vertex_color="ACTIVE",
+                                  export_materials="EXPORT", export_image_format="NONE")
+        print("written", os.path.getsize(out) // 1024, "KB")
 
-if "--" in sys.argv:
-    scene = bpy.context.scene
-    for i, thing in enumerate(things):
-        thing.location = ((i % 7) * 1.05, -(i // 7) * 2.0, 0)
-        thing.rotation_euler = (0, 0, -0.45)
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.type, camera.data.ortho_scale = "ORTHO", 7.6 if not wanted else 1.25 * min(len(wanted), 4)
-    camera.location, camera.rotation_euler = (3.15, -12, 7.0), (math.radians(63), 0, 0)
-    if wanted:
+    if "--" in sys.argv:
+        scene = bpy.context.scene
         for i, thing in enumerate(things):
-            thing.scale = [1 / max(thing.dimensions)] * 3  # all as large as each other
-            thing.location = (i % 4 * 1.15, -(i // 4) * 1.6, 0)
-        camera.location = (0.575 * (min(len(wanted), 4) - 1), -12, 6.4)
-    scene.collection.objects.link(camera)
-    scene.camera = camera
-    for at, power, size in (((0, -7, 6), 700, 3), ((8, -5, 4), 250, 3)):
-        light = bpy.data.objects.new("light", bpy.data.lights.new("light", "AREA"))
-        light.data.energy, light.data.size, light.location = power, size, at
-        light.rotation_euler = (Vector((3, -2, 0)) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
-        scene.collection.objects.link(light)
-    bpy.ops.mesh.primitive_plane_add(size=40)
-    scene.world = bpy.data.worlds.new("world")
-    scene.world.color = (0.08, 0.08, 0.09)
-    scene.render.engine, scene.cycles.samples = "CYCLES", 12
-    scene.cycles.use_denoising = True
-    scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 1700, 1300, os.path.abspath(sys.argv[sys.argv.index("--") + 1])
-    bpy.ops.render.render(write_still=True)
+            thing.location = ((i % 7) * 1.05, -(i // 7) * 2.0, 0)
+            thing.rotation_euler = (0, 0, -0.45)
+        camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+        camera.data.type, camera.data.ortho_scale = "ORTHO", 7.6 if not wanted else 1.25 * min(len(wanted), 4)
+        camera.location, camera.rotation_euler = (3.15, -12, 7.0), (math.radians(63), 0, 0)
+        if wanted:
+            for i, thing in enumerate(things):
+                thing.scale = [1 / max(thing.dimensions)] * 3  # all as large as each other
+                thing.location = (i % 4 * 1.15, -(i // 4) * 1.6, 0)
+            camera.location = (0.575 * (min(len(wanted), 4) - 1), -12, 6.4)
+        scene.collection.objects.link(camera)
+        scene.camera = camera
+        for at, power, size in (((0, -7, 6), 700, 3), ((8, -5, 4), 250, 3)):
+            light = bpy.data.objects.new("light", bpy.data.lights.new("light", "AREA"))
+            light.data.energy, light.data.size, light.location = power, size, at
+            light.rotation_euler = (Vector((3, -2, 0)) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+            scene.collection.objects.link(light)
+        bpy.ops.mesh.primitive_plane_add(size=40)
+        scene.world = bpy.data.worlds.new("world")
+        scene.world.color = (0.08, 0.08, 0.09)
+        scene.render.engine, scene.cycles.samples = "CYCLES", 12
+        scene.cycles.use_denoising = True
+        scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 1700, 1300, os.path.abspath(sys.argv[sys.argv.index("--") + 1])
+        bpy.ops.render.render(write_still=True)
+
+
+if __name__ == "__main__":
+    wanted = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
+    things = [make() for make in (armchair, sofa, loveseat, desk, chair, roundtable, tablecloth, globe, ladder, lectern, clock, cabinet, chest, fireplace, column, bust, candelabrum, palm, fern, bigleaf, shrub,
+                                  snakeplant, ficus, ivystand, lily, dragontree, withered, skull, jar, hourglass, ammonite, crystal, graveslab,
+                                  doorleaf_left, doorleaf_right, doorframe, keyhole, sign_gold, sign_blue, sign_purple, lighter_body, lighter_lid, lighter_wheel)
+              if not wanted or make.__name__ in wanted]
+    finish(things, wanted, OUT)

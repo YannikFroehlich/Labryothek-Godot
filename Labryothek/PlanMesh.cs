@@ -27,7 +27,7 @@ public partial class MazeMesh
     private readonly Plan? plan;
 
     /// <summary>
-    /// The cellar is of stone, the attic of timber and boards.
+    /// The cellar is of stone, the attic of timber and boards, the observatory has stars on its walls and a roof of glass.
     /// </summary>
     public Realm Realm { get; init; }
 
@@ -38,6 +38,8 @@ public partial class MazeMesh
         var noise = new FastNoiseLite { Frequency = 0.11f, Seed = (int)(plan.Start.X * 100 + plan.Goal.Z * 1000) };
         Look LookAt(Vector2 at)
         {
+            if (Realm == Realm.Observatory)
+                return noise.GetNoise2D(at.X * 1.4f, at.Y * 1.4f) switch { > 0.2f => Look.Shelves, < -0.3f => Look.Panels, _ => Look.Paper };
             if (Realm != Realm.Library)
             {
                 float which = noise.GetNoise2D(at.X * 1.6f, at.Y * 1.6f);
@@ -80,6 +82,8 @@ public partial class MazeMesh
                             int storey = over?.Level + 1 ?? plan.LevelAt(cellX + 0.5, cellZ + 0.5); // stairs have the ceiling of the floor they lead to
                             if (over == null && Realm == Realm.Attic)
                                 Boards(cellX, cellZ);
+                            else if (over == null && Realm == Realm.Observatory)
+                                carpenter.Box(StarFloor, Transform3D.Identity, new(cellX, storey * Height - 0.1f, cellZ), new(cellX + 1, storey * Height, cellZ + 1), 0, 1, 0);
                             else if (over == null)
                                 Floor(new Cell { X = cellX, Y = cellZ, Level = storey });
                             Planks(cellX, cellZ, tall, storey * Height);
@@ -95,6 +99,8 @@ public partial class MazeMesh
                 foreach (var (at, half, arch) in beams[(chunkX, chunkZ)])
                     if (arch)
                         Arch(at, half);
+                    else if (Realm == Realm.Observatory)
+                        carpenter.Box(Iron, at, new(-half - 0.2f, Height - 0.06f, -0.03f), new(half + 0.2f, Height + 0.02f, 0.03f), 0, 1, 0.008f);
                     else
                         carpenter.Box(Timbers, at, new(-half - 0.2f, Height - 0.13f, -0.07f), new(half + 0.2f, Height + 0.02f, 0.07f), 0, Between(0.6f, 0.8f), 0.012f);
                 bool Here(Block block) => ChunkAt(Flat(block.At)) == (chunkX, chunkZ);
@@ -328,7 +334,7 @@ public partial class MazeMesh
             if (piece.Look == Look.Timber)
                 Timber(at, left, right, shade);
             else
-                Paper(at, left, right, shade, (1 + plan.Rooms.ToList().FindIndex(r => r.Distance(place) < 0.3)) % 3); // the same all round a room
+                Paper(at, left, right, shade, Realm == Realm.Observatory ? 3 : (1 + plan.Rooms.ToList().FindIndex(r => r.Distance(place) < 0.3)) % 3); // the same all round a room
             if (wide < 0.7f || covered || shelf)
                 return;
             if (kind < 14 && low)
@@ -354,7 +360,7 @@ public partial class MazeMesh
             else if (wide > 0.6f && kind < 34)
                 Painting(at, left, right, !low);
         }
-        else if (wide > 0.7f && kind > 95)
+        else if (wide > 0.7f && kind > (Realm == Realm.Observatory ? 58 : 95))
             Charts(at, left, right, shade);
         else if (wide > 0.7f && kind > 90)
             Broken(at, left, right, shade);
@@ -391,7 +397,8 @@ public partial class MazeMesh
     private void Planks(int x, int z, Plan tall, float ground)
     {
         double away = tall.Distance(x + 0.5, z + 0.5);
-        const int planks = 5;
+        bool glass = Realm == Realm.Observatory;
+        int planks = glass ? 4 : 5;
         for (int storey = 1; storey <= 2; storey++)
         {
             if (storey == 2 ? away > 0.95 : away < -0.8)
@@ -403,11 +410,20 @@ public partial class MazeMesh
                 const int steps = 20;
                 for (int step = 0; step <= steps; step++) // whole pieces of the plank outside the room
                 {
-                    bool here = step < steps && (storey == 2 || away > 0.8 || tall.Distance(x + (step + 0.5) / steps, z + (i + 0.5) / planks) > 0.03);
+                    bool here = step < steps && (storey == 2 || away > 0.8 || tall.Distance(x + (step + 0.5) / steps, z + (i + 0.5) / planks) > (glass ? 0.14 : 0.03)); // glass would shine through the gaps of the wall
                     if (here)
                         continue;
-                    if (step / (float)steps - from > 0.01f)
-                        carpenter.Box(Wood, at, new(from, lift, front), new(step / (float)steps, 0.04f, back), 0, shade, 0.005f);
+                    float to = step / (float)steps;
+                    if (glass && to - from > 0.01f)
+                    {
+                        carpenter.Box(Dome, at, new(from, 0, i / (float)planks), new(to, 0.03f, (i + 1) / (float)planks), 0, 1, 0);
+                        if (i % 2 == 0) // the frame of the panes
+                            carpenter.Box(Iron, at, new(from, -0.022f, front - 0.012f), new(to, 0.01f, front + 0.012f), 0, 1, 0.004f);
+                        if (from == 0)
+                            carpenter.Box(Iron, at, new(-0.014f, -0.026f, front), new(0.014f, 0.01f, back), 2, 1, 0.004f);
+                    }
+                    else if (to - from > 0.01f)
+                        carpenter.Box(Wood, at, new(from, lift, front), new(to, 0.04f, back), 0, shade, 0.005f);
                     from = (step + 1) / (float)steps;
                 }
             }
