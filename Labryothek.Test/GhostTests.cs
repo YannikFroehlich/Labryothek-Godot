@@ -58,6 +58,70 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void TheOneOfBrass_OnlyMovesWhileNobodyLooks()
+        {
+            var ghost = Ghost.At(CreateGame(LongCorridor), (10, 1), new Random(1), clockwork: true);
+            int Look(double seconds, bool watching, double at = 4.5)
+            {
+                int caught = -1;
+                for (int i = 0; i < seconds * 50 && caught < 0; i++)
+                    caught = ghost.Update(0.02, new[] { new Ghost.Prey(at, 1.5, Watching: watching) });
+                return caught;
+            }
+            Assert.AreEqual(-1, Look(0.5, false));
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood, "sees whoever is close, wherever it looks itself");
+            double was = ghost.X;
+            Assert.IsTrue(was < 10);
+            Assert.AreEqual(-1, Look(3, true));
+            Assert.AreEqual((was, GhostMood.Watched), (ghost.X, ghost.Mood));
+            Assert.AreEqual(-1, Look(1, true, was), "nor does it take whoever walks into it");
+            Assert.IsFalse(ghost.Hear(2.5, 1.5, 100));
+            Assert.AreEqual(0, Look(3, false), "behind their back it does");
+        }
+
+        [TestMethod]
+        public void TheOneOfBrass_RunsDownWhenItIsLookedAt()
+        {
+            var ghost = Ghost.At(CreateGame(LongCorridor), (10, 1), new Random(1), clockwork: true);
+            void Look(double seconds, bool watching)
+            {
+                for (int i = 0; i < seconds * 50; i++)
+                    Assert.AreEqual(-1, ghost.Update(0.02, new[] { new Ghost.Prey(5.5, 1.5, Watching: watching) }));
+            }
+            Look(0.3, false);
+            Look(Ghost.FirstSpring - 0.5, true);
+            Assert.AreEqual(GhostMood.Watched, ghost.Mood);
+            Look(1, true);
+            Assert.AreEqual(GhostMood.RunDown, ghost.Mood);
+            double lies = ghost.X;
+            Look(Ghost.DownSeconds - 1, false);
+            Assert.AreEqual((lies, GhostMood.RunDown), (ghost.X, ghost.Mood));
+            Look(4, true);
+            Assert.AreEqual(GhostMood.RunDown, ghost.Mood, "nobody ever sees it get up");
+            Look(0.1, false);
+            Assert.AreEqual(GhostMood.Hunting, ghost.Mood);
+            Look(Ghost.FirstSpring + 0.5, true);
+            Assert.AreEqual(GhostMood.Watched, ghost.Mood, "it takes longer the next time");
+            Look(1, true);
+            Assert.AreEqual(GhostMood.RunDown, ghost.Mood);
+            ghost.Reset();
+            Assert.AreEqual(GhostMood.Wandering, ghost.Mood);
+        }
+
+        [TestMethod]
+        public void TheOneOfBrass_LooksAfterAFallingStar()
+        {
+            var ghost = Ghost.At(CreateGame(LongCorridor), (10, 1), new Random(1), clockwork: true);
+            ghost.Update(0.02, 4.5, 1.5, false);
+            ghost.StarFalls();
+            double was = ghost.X;
+            for (int i = 0; i < (Ghost.StarSeconds - 0.5) * 50; i++)
+                Assert.IsFalse(ghost.Update(0.02, 4.5, 1.5, false));
+            Assert.AreEqual((was, GhostMood.Watched), (ghost.X, ghost.Mood));
+            Assert.IsTrue(Enumerable.Range(0, 200).Any(_ => ghost.Update(0.02, 4.5, 1.5, false)), "then it goes on");
+        }
+
+        [TestMethod]
         public void TheBlindOne_LosesWhoeverIsSilent()
         {
             var game = CreateGame(LongCorridor);

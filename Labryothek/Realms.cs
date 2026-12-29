@@ -4,7 +4,7 @@ using Labryothek.Core;
 namespace Labryothek;
 
 /// <summary>
-/// The parts of the house (<see cref="Core.Realm"/>): water stands in the cellar, in the attic boards creak.
+/// The parts of the house (<see cref="Core.Realm"/>): water stands in the cellar, in the attic boards creak, over the observatory stars fall.
 /// </summary>
 public partial class Main
 {
@@ -20,10 +20,23 @@ public partial class Main
     private bool onBoard;
     private readonly List<(Spot At, Node3D Board)> boards = new();
 
-    private void FloodCellar()
+    private const float StarGlows = 3.4f, StarFades = 1.3f;
+    private DirectionalLight3D? sky; // null = no sky over this maze
+    private float starIn, starAge, starCourse;
+    private bool starSeen;
+
+    private bool StarFalls => sky != null && starAge < Ghost.StarSeconds;
+
+    /// <summary>
+    /// How bright the falling star is at the moment, 0 to 1.
+    /// </summary>
+    private float StarLight => sky == null ? 0 : Mathf.SmoothStep(0, 0.5f, starAge) * (1 - Mathf.SmoothStep(StarFades, StarGlows, starAge));
+
+    private void DressRealm()
     {
         boards.Clear();
         water = null;
+        sky = null;
         onBoard = false;
         if (plan == null)
             return;
@@ -35,6 +48,13 @@ public partial class Main
                 Mesh = new PlaneMesh { Size = new Vector2((float)plan.Wide, (float)plan.Deep), Material = water }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 Position = new Vector3((float)plan.Wide / 2, WaterHigh, (float)plan.Deep / 2)
             });
+        }
+        if (Realm == Realm.Observatory)
+        {
+            // What little light the stars give comes through the roof. Always there, so nothing new has to be prepared when one of them falls
+            sky = new DirectionalLight3D { LightColor = new Color(0.62f, 0.78f, 1), LightVolumetricFogEnergy = 0, SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly };
+            level.AddChild(sky);
+            (starIn, starAge, starSeen) = ((float)GD.RandRange(20.0, 40), 99, false);
         }
         var random = new Random(3);
         foreach (var at in plan.Creaks)
@@ -80,6 +100,7 @@ public partial class Main
 
     private void AnimateRealm(float dt)
     {
+        AnimateSky(dt);
         if (water == null)
             return;
         water.SetShaderParameter("now", time);
@@ -89,5 +110,48 @@ public partial class Main
         dripIn = (float)GD.RandRange(1.5, 6);
         drip.Position = new Vector3(x + (float)GD.RandRange(-6.0, 6), 1, z + (float)GD.RandRange(-6.0, 6));
         drip.Vary("drip", 3, (float)GD.RandRange(0.85, 1.2));
+    }
+
+    private void AnimateSky(float dt)
+    {
+        if (sky == null)
+            return;
+        starIn -= dt;
+        if (starIn <= 0 && !Guest)
+        {
+            float way = (float)GD.RandRange(0, Mathf.Tau);
+            if (PartnerPlays)
+                Rpc(MethodName.StarFell, way);
+            StarFell(way);
+        }
+        starAge += dt;
+        float light = StarLight;
+        (Vector2 along, float gone) = (Vector2.Right.Rotated(starCourse), Mathf.Clamp(starAge / StarGlows, 0, 1));
+        // From where the star is: it rises on one side and goes down on the other
+        sky.Rotation = new Vector3(-Mathf.Lerp(0.5f, Mathf.Pi - 0.5f, gone), Mathf.Atan2(-along.X, -along.Y), 0);
+        sky.LightEnergy = 0.012f + 0.85f * light;
+        MazeMesh.Dome.SetShaderParameter("fall", gone < 1 ? gone : -1);
+        MazeMesh.Dome.SetShaderParameter("shine", light);
+        foreach (var (arm, speed) in maze!.Planets)
+            arm.RotateY(speed * dt);
+    }
+
+    /// <summary>
+    /// A star falls and lights up the whole maze for a moment. Balthasar has to begin his count anew.
+    /// </summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void StarFell(float way)
+    {
+        if (sky == null || Loading || !float.IsFinite(way))
+            return;
+        (starIn, starAge, starCourse) = ((float)GD.RandRange(40.0, 80), 0, way);
+        MazeMesh.Dome.SetShaderParameter("course", way);
+        chime.Play("star_fall");
+        if (game.Ghost is not { Clockwork: true } ghost)
+            return;
+        ghost.StarFalls();
+        if (!starSeen)
+            notice.Show("A star falls", "Balthasar looks after it and begins to count anew");
+        starSeen = true;
     }
 }

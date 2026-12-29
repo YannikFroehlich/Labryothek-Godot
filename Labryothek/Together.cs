@@ -11,7 +11,7 @@ public partial class Main
 {
     public const int Port = 24817;
     private const float TellEvery = 1 / 20f;
-    private const string Speaks = "2"; // another number whenever two versions would not understand each other
+    private const string Speaks = "3"; // another number whenever two versions would not understand each other
 
     private long partnerId;    // 0 = plays alone
     private bool partnerReady; // stands in the same maze
@@ -32,7 +32,7 @@ public partial class Main
     {
         public Vector3 At, Shown;
         public float Yaw, Crouch, Walk, Stride;
-        public bool Sneaks, Runs, Dark, Hidden, Inside; // Inside = in a wardrobe or on the way there
+        public bool Sneaks, Runs, Dark, Hidden, Inside, Watches; // Inside = in a wardrobe or on the way there, Watches = sees Balthasar
         public PlayerFigure? Figure;
         public readonly OmniLight3D Light = new() { LightColor = new Color(1, 0.8f, 0.55f), OmniRange = 7, OmniAttenuation = 0.9f, LightEnergy = 1 };
     }
@@ -199,7 +199,7 @@ public partial class Main
             return;
         // An older game only sent the code; and it does not take this for one, so it says the same
         if (text.Split(' ') is not [Speaks, var number, var letters] || !int.TryParse(number, out int chapter) || chapter < -1 || chapter >= Story.Chapters.Length || MapCode.Read(letters, out string _) is not { } code
-            || chapter >= 0 && code != Story.Chapters[chapter].Code || ghosts is < 0 or > 3)
+            || chapter >= 0 && code != Story.Chapters[chapter].Code || !Enum.IsDefined((Haunting)ghosts))
         {
             Disconnect();
             menu.Waiting("Your partner has another version of the game");
@@ -228,10 +228,10 @@ public partial class Main
         {
             tellIn = TellEvery;
             bool hidden = game.PlayerHidden || hideTime >= 0;
-            int state = (sneaking ? 1 : 0) | (sprinting ? 2 : 0) | (fuel <= 0 ? 4 : 0) | (game.PlayerHidden ? 8 : 0) | (hidden ? 16 : 0);
+            int state = (sneaking ? 1 : 0) | (sprinting ? 2 : 0) | (fuel <= 0 ? 4 : 0) | (game.PlayerHidden ? 8 : 0) | (hidden ? 16 : 0) | (Watching ? 32 : 0);
             Rpc(MethodName.Here, x, z, yaw, crouch, bob, stepPhase, state);
             if (!guest && game.Ghost != null)
-                Rpc(MethodName.GhostsAre, Ghosts.SelectMany(g => new[] { (float)g.X, (float)g.Z, (float)g.Facing, (float)(int)g.Mood }).ToArray());
+                Rpc(MethodName.GhostsAre, Ghosts.SelectMany(g => new[] { (float)g.X, (float)g.Z, (float)g.Facing, (float)(int)g.Mood, (float)g.Wound }).ToArray());
         }
         var one = partner;
         if (one.Figure == null)
@@ -262,7 +262,7 @@ public partial class Main
         atZ = Mathf.Clamp(atZ, 0, (float)plan.Deep);
         partner.At = new Vector3(atX, FloorAt(atX, atZ), atZ);
         (partner.Yaw, partner.Crouch, partner.Walk, partner.Stride) = (turned, Mathf.Clamp(down, 0, 1), Mathf.Clamp(walks, 0, 1), stride);
-        (partner.Sneaks, partner.Runs, partner.Dark, partner.Hidden, partner.Inside) = ((state & 1) > 0, (state & 2) > 0, (state & 4) > 0, (state & 8) > 0, (state & 16) > 0);
+        (partner.Sneaks, partner.Runs, partner.Dark, partner.Hidden, partner.Inside, partner.Watches) = ((state & 1) > 0, (state & 2) > 0, (state & 4) > 0, (state & 8) > 0, (state & 16) > 0, (state & 32) > 0);
     }
 
     private bool PartnerNear(Block block)
@@ -365,9 +365,9 @@ public partial class Main
     {
         if (!Guest || Loading || data.Any(v => !float.IsFinite(v)))
             return;
-        foreach (var (ghost, i) in Ghosts.Select((g, i) => (g, i * 4)).ToList())
-            if (i + 3 < data.Length && Enum.IsDefined((GhostMood)(int)data[i + 3]))
-                ghost.Mirror(data[i], data[i + 1], data[i + 2], (GhostMood)(int)data[i + 3]);
+        foreach (var (ghost, i) in Ghosts.Select((g, i) => (g, i * 5)).ToList())
+            if (i + 4 < data.Length && Enum.IsDefined((GhostMood)(int)data[i + 3]))
+                ghost.Mirror(data[i], data[i + 1], data[i + 2], (GhostMood)(int)data[i + 3], Mathf.Clamp(data[i + 4], 0, 1));
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -441,14 +441,19 @@ public partial class Menu
         Gap(12);
         Text("One of you opens the game", 34, Wheat);
         bool tale = SharedChapter >= 0;
-        Choice("Mazes", new[] { "Library", "Cellar", "Attic", "Tower", "Story" }, tale ? 4 : options["own"] == 2 ? 3 : (int)options["realm"], picked =>
+        const int towers = 4, story = 5;
+        Choice("Mazes", new[] { "Library", "Cellar", "Attic", "Observatory", "Tower", "Story" }, tale ? story : options["own"] == 2 ? towers : (int)options["realm"], picked =>
         {
-            SharedChapter = picked == 4 ? Math.Min(Told, Core.Story.Chapters.Length - 1) : -1;
-            if (picked < 4)
-                options["own"] = picked == 3 ? 2 : 0;
-            if (picked < 3)
+            SharedChapter = picked == story ? Math.Min(Told, Core.Story.Chapters.Length - 1) : -1;
+            if (picked < story)
+                options["own"] = picked == towers ? 2 : 0;
+            bool other = false;
+            if (picked < towers)
+            {
                 options["realm"] = picked;
-            if (tale == (picked == 4))
+                other = MoveIn();
+            }
+            if (tale == (picked == story) && !other)
                 return;
             Open(Page.Together); // there are other rows now
             column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.ToggleMode && b.ButtonPressed).GrabFocus();
@@ -458,7 +463,7 @@ public partial class Menu
         else
         {
             Choice("Difficulty", "difficulty", Levels);
-            Choice("Ghost", "ghost", new[] { "Asleep", "Awake", "Blind", "Nightmare" });
+            Choice("Ghost", "ghost", Hauntings);
         }
         Pair(410, ("Open over the internet", () => HostOnline?.Invoke()), ("Open in this network", () => Host?.Invoke()));
         Gap(12);

@@ -15,7 +15,8 @@ public partial class Captions : VBoxContainer
     {
         ["ghost_scream"] = "The ghost screams", ["ghost_step"] = "Heavy steps", ["ghost_crack"] = "Bones crack", ["ghost_whisper"] = "Whispering", ["heartbeat"] = "Your heart pounds",
         ["shelf_move"] = "A bookcase moves", ["book_fall"] = "Books fall", ["creak"] = "A board creaks", ["drip"] = "Water drips", ["bump"] = "A dull thud",
-        ["door_open"] = "A door opens", ["door_unlock"] = "A lock turns", ["torch_out"] = "The torch goes out", ["goal_hum"] = "A quiet humming"
+        ["door_open"] = "A door opens", ["door_unlock"] = "A lock turns", ["torch_out"] = "The torch goes out", ["goal_hum"] = "A quiet humming",
+        ["brass_tick"] = "Clockwork ticks", ["brass_halt"] = "The ticking stops", ["brass_down"] = "A spring runs down", ["brass_wind"] = "Something winds itself up", ["brass_spot"] = "Bells strike", ["star_fall"] = "A star falls"
     };
 
     private sealed class Line

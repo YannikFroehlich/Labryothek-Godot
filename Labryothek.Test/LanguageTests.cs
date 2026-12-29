@@ -41,7 +41,7 @@ public class LanguageTests
         foreach (string file in new[] { "LevelBuilder.cs", "Halls.cs", "Draft.cs" })
             foreach (Match text in Regex.Matches(File.ReadAllText(Path.Combine(Game(), "..", "Labryothek.Core", file)), "(?:message = |return |[?:] )\"([A-Z][^\"]+)\""))
                 Assert.IsTrue(texts.ContainsKey(text.Groups[1].Value), text.Groups[1].Value);
-        foreach (string text in Story.Chapters.SelectMany(c => new[] { c.Title, c.Text }).Append(Story.Ending).Concat(Deeds.All.SelectMany(d => new[] { d.Title, d.Text })))
+        foreach (string text in Story.Chapters.SelectMany(c => new[] { c.Title, c.Text, c.Ending }).OfType<string>().Concat(Deeds.All.SelectMany(d => new[] { d.Title, d.Text })))
             Assert.IsTrue(texts.ContainsKey(text), text);
     }
 }

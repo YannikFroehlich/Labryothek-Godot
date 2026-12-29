@@ -44,7 +44,7 @@ public partial class Menu
             column.AddChild(row);
             into = row;
             var button = Button(open ? $"{i + 1}   {Tr(Core.Story.Chapters[i].Title)}" : $"{i + 1}   …", () => OpenChapter(chapter));
-            (button.Disabled, button.CustomMinimumSize, button.Alignment) = (!open, new Vector2(560, 62), HorizontalAlignment.Left);
+            (button.Disabled, button.CustomMinimumSize, button.Alignment) = (!open, new Vector2(560, 52), HorizontalAlignment.Left);
             button.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
             if (options.Best($"story{i}", Core.Story.Chapters[i].Ghosts) is { } best)
                 Text(Time(best), 28, Gold);
@@ -110,10 +110,10 @@ public partial class Menu
         if (Told == done) // a guest may be far ahead of their own story
             options.SetText("story", "chapters", $"{done + 1}");
         var lines = Sheet();
-        InkOn(lines, last ? "The end" : Languages.Say("Chapter {0}", done + 1), 24, "ink_quiet");
+        InkOn(lines, chapter.Ending != null ? "The end" : Languages.Say("Chapter {0}", done + 1), 24, "ink_quiet");
         InkOn(lines, chapter.Title, 56, "ink_title");
-        if (last)
-            Paragraph(lines, Core.Story.Ending, 250);
+        if (chapter.Ending is { } ending)
+            Paragraph(lines, ending, 250);
         InkOn(lines, Time(wonIn), 56, "ink");
         InkOn(lines, wonCaught switch { _ when chapter.Ghosts == Haunting.Asleep => "The golden book is yours", 0 => "Never caught", 1 => "Caught once", _ => Languages.Say("Caught {0} times", wonCaught) }, 26, "ink_soft");
         Earned(lines);
@@ -162,16 +162,15 @@ public partial class Menu
             Text(value, 30, Wheat).AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         }
         into = column;
-        Gap(8);
         var grid = new GridContainer { Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 30);
-        grid.AddThemeConstantOverride("v_separation", 5);
+        grid.AddThemeConstantOverride("v_separation", 0);
         column.AddChild(grid);
         foreach (var deed in Deeds.All)
         {
             bool has = Records.Has(options, deed.Id);
             var lines = new VBoxContainer();
-            lines.AddThemeConstantOverride("separation", -4);
+            lines.AddThemeConstantOverride("separation", -6);
             grid.AddChild(lines);
             into = lines;
             Text(deed.Title, 24, has ? Gold : Frame with { A = 0.7f });
@@ -181,7 +180,6 @@ public partial class Menu
             says.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         }
         into = column;
-        Gap(4);
         Button("Back", Back);
     }
 
@@ -267,7 +265,7 @@ public partial class Main
     {
         CountRun(won: true);
         counted = true;
-        run = run with { Relit = run.Relit || !BurnsDown, Seconds = played, Caught = caught, TorchOut = fuel <= 0, Together = Together, StoryDone = menu.Chapter == Story.Chapters.Length - 1 };
+        run = run with { Relit = run.Relit || !BurnsDown, Seconds = played, Caught = caught, TorchOut = fuel <= 0, Together = Together, StoryDone = menu.Chapter == Story.LightsOut, LastStar = menu.Chapter == Story.Chapters.Length - 1 };
         var earned = Deeds.New(run, Records.Of(options), id => Records.Has(options, id));
         foreach (var deed in earned)
             Records.Keep(options, deed.Id);

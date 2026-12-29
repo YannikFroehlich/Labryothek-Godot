@@ -20,6 +20,18 @@ namespace Labryothek.Test
         }
 
         [TestMethod]
+        public void TheObservatoryHasCodesOfItsOwn()
+        {
+            var high = new MapCode(false, 1, 4711, High: true);
+            Assert.AreEqual(high, MapCode.Read(high.ToString(), out _));
+            Assert.AreEqual(Realm.Observatory, high.Realm);
+            Assert.AreNotEqual(high.ToString(), (high with { High = false }).ToString());
+            Assert.AreEqual("6G00-4K7W", new MapCode(false, 1, 4711).ToString(), "the others stay as they were in version 1.11");
+            int above = Enumerable.Range(0, 1000).Count(d => MapCode.Daily(new DateOnly(2027, 1, 1).AddDays(d), 1).High);
+            Assert.IsTrue(above is > 200 and < 300, $"{above} of 1000 days");
+        }
+
+        [TestMethod]
         [DataRow("")]
         [DataRow("ABCD")]
         [DataRow("ABCD-EFGH-1")]

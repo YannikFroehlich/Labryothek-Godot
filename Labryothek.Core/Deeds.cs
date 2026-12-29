@@ -20,6 +20,8 @@ namespace Labryothek.Core
         public bool Daily { get; init; }
         public bool Together { get; init; }
         public bool StoryDone { get; init; }
+        public bool LastStar { get; init; } // and what came after it
+        public bool Outstared { get; init; } // looked at Balthasar until his spring was at an end
     }
 
     /// <param name="Id">What it is saved under: never change it.</param>
@@ -53,7 +55,10 @@ namespace Labryothek.Core
             new("nightmare", "Wide awake", "Survive the nightmare", (r, _) => r.Ghosts == Haunting.Nightmare),
             new("story", "Put out the light", "Finish the story", (r, _) => r.StoryDone),
             new("diary", "The whole diary", "Find all twelve pages", (_, t) => t.Pages >= AllPages),
-            new("together", "Four eyes", "Find the golden book together", (r, _) => r.Together)
+            new("together", "Four eyes", "Find the golden book together", (r, _) => r.Together),
+            new("observatory", "Under the stars", "Finish a maze in the observatory", (r, _) => r.Realm == Realm.Observatory),
+            new("stare", "Staring contest", "Look at Balthasar until his spring runs down, and finish the maze", (r, _) => r.Outstared),
+            new("laststar", "Lost count", "Carry Balthasar's book out of the house", (r, _) => r.LastStar)
         };
 
         /// <summary>

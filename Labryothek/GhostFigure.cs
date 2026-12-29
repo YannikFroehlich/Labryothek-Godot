@@ -8,7 +8,7 @@ namespace Labryothek;
 /// Where it is and what it wants comes from <see cref="Ghost"/>; this class only makes it look alive (or rather not). Model and
 /// moves come from Figures/geist.glb, sculpted by Sculpting/build.mjs.
 /// </summary>
-public partial class GhostFigure : Figure
+public partial class GhostFigure : Phantom
 {
     /// <summary>
     /// The figure is on this layer: the light of its eyes starts right behind its own hands.
@@ -18,11 +18,6 @@ public partial class GhostFigure : Figure
     private const float Size = 0.58f; // the model is 2.3 m tall
     private const float StepWalk = 1.72f * Size, StepHunt = 2.32f * Size; // cells it gets ahead in one round (two steps) of the move
     private static readonly Vector3 Face = new(0, 0.1f, 0.1f); // from the joint of the head
-
-    /// <summary>
-    /// The eyes of whom it hunts, in the world: from afar it comes on all fours, close by it gets up, and it never looks away.
-    /// </summary>
-    public Vector3? Prey { get; set; }
 
     private bool blind;
     private Color skinTint = Colors.White;
@@ -42,7 +37,7 @@ public partial class GhostFigure : Figure
         }
     }
 
-    private float low;     // 0..1: on all fours
+    private float low;     // 0..1: on all fours, as it comes from afar; close by it gets up
     private Vector2 stare; // how far it turns its head to its prey: left, down
     private readonly Node3D model;
     private readonly int head;
@@ -74,10 +69,7 @@ public partial class GhostFigure : Figure
     private readonly AudioStreamPlayer3D voice = Speaker(30, 6, 4), cracks = Speaker(10, 0, 1.5f), feet = Speaker(14, 4, 2.5f);
     private readonly AudioStreamPlayer3D whisper = Speaker(9, 6, 2), breath = Speaker(9, 0, 2);
 
-    /// <summary>
-    /// Raised with every heavy step while it hunts (0..1: how heavy).
-    /// </summary>
-    public event Action<float>? Stepped;
+    public override string Murmur => "ghost_whisper";
 
     private float alarm, alarmSeconds = 1; // standing there screaming because it has just seen you: 1 -> 0
     private float stride;                  // one round of the legs per 1
@@ -124,23 +116,17 @@ public partial class GhostFigure : Figure
         AddChild(embers);
     }
 
-    private static AudioStreamPlayer3D Speaker(float reach, float volume, float size) =>
-        new() { MaxDistance = reach, VolumeDb = volume, UnitSize = size, Bus = Sounds.Ghost, Position = new Vector3(0, 1.2f, 0) };
-
     /// <summary>
     /// It has seen you: tears its hands from its eyes, arms spread, and screams for that long.
     /// </summary>
-    public void Scream(float seconds)
+    public override void Scream(float seconds)
     {
         alarm = scream = 1;
         alarmSeconds = seconds;
         voice.Play("ghost_scream", (float)GD.RandRange(0.92, 1.05) * (blind ? 1.3f : 1));
     }
 
-    /// <summary>
-    /// For a new maze: calm, and wherever it is put next.
-    /// </summary>
-    public void Forget()
+    public override void Forget()
     {
         alarm = scream = rage = speed = low = 0;
         stare = Vector2.Zero;
@@ -150,11 +136,7 @@ public partial class GhostFigure : Figure
             weights[name] = 0;
     }
 
-    /// <summary>
-    /// One frame: put the figure where the ghost is and move it according to its mood.
-    /// </summary>
-    /// <param name="facing">As in the core: 0 = north (-Z), clockwise.</param>
-    public void Animate(float dt, Vector3 place, float facing, GhostMood mood)
+    public override void Animate(float dt, Vector3 place, float facing, GhostMood mood)
     {
         time += dt;
         bool hunting = mood == GhostMood.Hunting;
@@ -185,7 +167,7 @@ public partial class GhostFigure : Figure
         if (running && (int)(stride * 2) != (int)(before * 2))
         {
             feet.Vary("ghost_step", 3);
-            Stepped?.Invoke(0.3f);
+            Step(0.3f);
         }
         whisper.VolumeDb = 6 - 20 * rage;
         breath.VolumeDb = Mathf.LinearToDb(Math.Max(0.0001f, rage * 2 * (1 - alarm)));
@@ -280,8 +262,7 @@ public partial class GhostFigure : Figure
     /// <summary>
     /// It has you: throws itself at the camera, screaming, and grabs your head.
     /// </summary>
-    /// <param name="progress">0 = where it stood, 1 = right in your face.</param>
-    public void Lunge(float dt, Vector3 from, Vector3 camera, float progress)
+    public override void Lunge(float dt, Vector3 from, Vector3 camera, float progress)
     {
         var away = (from - camera) with { Y = 0 };
         away = away.LengthSquared() < 0.0001f ? Vector3.Forward : away.Normalized();

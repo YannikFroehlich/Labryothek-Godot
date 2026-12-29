@@ -467,7 +467,7 @@ public partial class Main
         Play();
         await Shot("blind_start");
         var ghost = game.Ghost!;
-        Expect(ghost.Blind && figure!.Blind, "the blind ghost");
+        Expect(ghost.Blind && figure is GhostFigure { Blind: true }, "the blind ghost");
         // Where it goes from here, a little ahead of it, but not in its way
         Vector2 Ahead(float far) => new((float)(ghost.X + Math.Sin(ghost.Facing) * far), (float)(ghost.Z - Math.Cos(ghost.Facing) * far));
         for (int i = 0; i < 2000 && (i < 100 || !new[] { 0.6f, 1.2f, 1.7f }.All(f => Free(Ahead(f).X, Ahead(f).Y))); i++)
@@ -1041,7 +1041,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["face"] = CheckFace, ["mods"] = CheckMods, ["modded"] = CheckModded, ["fallen"] = CheckFallen, ["pages"] = CheckPages, ["story"] = CheckStory, ["kept"] = CheckKept, ["captions"] = CheckCaptions, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["stars"] = CheckStars, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["face"] = CheckFace, ["mods"] = CheckMods, ["modded"] = CheckModded, ["fallen"] = CheckFallen, ["pages"] = CheckPages, ["story"] = CheckStory, ["kept"] = CheckKept, ["captions"] = CheckCaptions, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1341,14 +1341,14 @@ public partial class Main
             menu.Open(Menu.Page.Main);
             await Look("main", menu, 720);
             for (int own = 0; own < 5; own++)
-                for (int who = 0; who < 3; who++)
+                foreach (int who in new[] { 0, 1, 2, 4 })
                 {
-                    (options["own"], options["ghost"]) = (own, who);
-                    options.SetText("maps", "code", own == 4 && who > 0 ? new MapCode(who == 2, 2, 5).ToString() : null);
+                    (options["own"], options["ghost"], options["realm"]) = (own, who, who == 4 ? 3 : 0);
+                    options.SetText("maps", "code", own == 4 && who > 0 ? new MapCode(who == 2, 2, 5, who == 4).ToString() : null);
                     menu.Open(Menu.Page.NewGame);
                     await Look($"new{own}{who}", menu, 1080);
                 }
-            (options["own"], options["ghost"]) = (0, 1);
+            (options["own"], options["ghost"], options["realm"]) = (0, 1, 0);
             options.SetText("maps", "code", null);
             for (int page = 0; page < Diary.Pages.Length; page++)
             {

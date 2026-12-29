@@ -433,7 +433,7 @@ public partial class MazeMesh
         // On top some that are being read, and the map
         for (int i = 0; i < 3; i++)
             Scroll(Between(from + 0.2f, to - 0.2f), holes, -0.05f - i * 0.055f, Between(0.03f, 0.045f), Between(0.26f, 0.36f), new Basis(Vector3.Up, Between(-0.15f, 0.15f)) * new Basis(Vector3.Back, Mathf.Pi / 2));
-        Quad(at, new Vector2(to - from - 0.08f, 0.66f), new Vector3((from + to) / 2, 1.42f, -Depth + 0.012f), "chart");
+        Quad(at, new Vector2(to - from - 0.08f, 0.66f), new Vector3((from + to) / 2, 1.42f, -Depth + 0.012f), Realm == Realm.Observatory ? "starchart" : "chart");
         foreach (float x in new[] { from + 0.06f, to - 0.06f })
             foreach (float y in new[] { 1.11f, 1.73f })
                 carpenter.Box(Brass, at, new(x - 0.008f, y - 0.008f, -Depth), new(x + 0.008f, y + 0.008f, -Depth + 0.022f), 0, 0.8f, 0.005f);

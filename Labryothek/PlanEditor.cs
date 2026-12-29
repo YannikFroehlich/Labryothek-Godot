@@ -124,7 +124,7 @@ public partial class PlanEditor : Control
 
     private void Pick(Container where, string text, bool now, Action pressed, string? picture = null)
     {
-        var button = new Button { Text = text, ToggleMode = true, ButtonPressed = now, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 46), Icon = picture == null ? null : Load(picture), ExpandIcon = picture != null };
+        var button = new Button { Text = text, ToggleMode = true, ButtonPressed = now, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 42), Icon = picture == null ? null : Load(picture), ExpandIcon = picture != null };
         button.AddThemeFontSizeOverride("font_size", 22);
         button.Pressed += () =>
         {
@@ -181,8 +181,8 @@ public partial class PlanEditor : Control
                 Pick(colors, "", color == one, () => color = one, $"tool_{(tool == Tool.Key ? "key" : "door")}_{one.ToString().ToLowerInvariant()}");
         }
         Title("Place");
-        var realms = Grid(3);
-        foreach (var (realm, name) in new[] { (Realm.Library, "Library"), (Realm.Cellar, "Cellar"), (Realm.Attic, "Attic") })
+        var realms = Grid(2);
+        foreach (var (realm, name) in new[] { (Realm.Library, "Library"), (Realm.Cellar, "Cellar"), (Realm.Attic, "Attic"), (Realm.Observatory, "Observatory") })
             Pick(realms, name, draft.Realm == realm, () => Change(() => draft.Realm = realm));
         Title("Size");
         var size = new HSlider { MinValue = Draft.Least, MaxValue = Draft.Most, Step = 1, Value = draft.Size, CustomMinimumSize = new Vector2(0, 40) };
