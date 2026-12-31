@@ -8,11 +8,13 @@ namespace Labryothek;
 public partial class Main
 {
     private const float Smooth = 60, Least = 0.4f; // pictures per second to reach; the smallest render scale
+    private const double Plenty = 1.8; // ms per picture on low, or less: medium takes five to eight times as long
     private const int MostLines = 1200; // of the maze on a phone or tablet; texts have all there are
     private const int Away = 30; // pictures per second of a menu behind another window: nobody sees more of them, but hears the fan
     private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
         LightLens = new() { Code = With(LensShader.Code, "LIGHT") }, Glass = new() { Code = With(LensShader.Code, "LIGHT", "GLASS") };
-    private static readonly Dictionary<Shader, string> Dear = new[] { "plaster", "torch" }.Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToDictionary(s => s, s => s.Code); // look a little simpler with LIGHT
+    private static readonly Dictionary<Shader, string> Dear = new[] { "torch", "book", "carpet", "chart", "crack", "drape", "foliage", "globe", "leaf", "page", "plaster", "portrait", "rags", "scroll", "starchart", "starfloor", "tapestry", "wallpaper" }
+        .Select(name => GD.Load<Shader>($"res://{name}.gdshader")).ToDictionary(s => s, s => s.Code); // look simpler with LIGHT
     private static bool dear = true;
 
     // Everything that includes fire.gdshaderinc: one that is missing here is loaded twice at the same time, and the game never starts
@@ -98,6 +100,62 @@ public partial class Main
         lensScreen.Visible = options["film"] > 0 || (light ? sees : options["blur"] > 0 || dread > 0.02f || options["gamma"] != 1);
     }
 
+    private readonly Dictionary<ulong, (bool Relief, bool Hollows, Texture2D? Rough, BaseMaterial3D.SpecularModeEnum Shine)> plain = new(); // surfaces without their details, and what they had
+    private readonly List<Node> arrived = new(); // since the last picture
+
+    /// <summary>
+    /// Surfaces with or without relief, hollows and gloss. On phones the light is then worked out for each corner, not for each pixel;
+    /// the renderer for PCs leaves things that are drawn many at once (books) dark that way, so there they only lose their shine. So does what has two sides: the light for each corner leaves the back black.
+    /// </summary>
+    private void ChooseSurfaces(bool detail)
+    {
+        arrived.Clear();
+        if (!detail)
+        {
+            arrived.AddRange(GetTree().Root.FindChildren("*", "GeometryInstance3D", true, false));
+            GetTree().NodeAdded += Arrive;
+            return;
+        }
+        GetTree().NodeAdded -= Arrive;
+        foreach (var (id, (relief, hollows, rough, shine)) in plain)
+            if (InstanceFromId(id) is BaseMaterial3D its)
+                (its.NormalEnabled, its.AOEnabled, its.RoughnessTexture, its.SpecularMode, its.ShadingMode) = (relief, hollows, rough, shine, BaseMaterial3D.ShadingModeEnum.PerPixel);
+        plain.Clear();
+    }
+
+    private void Arrive(Node node)
+    {
+        if (node is GeometryInstance3D)
+            arrived.Add(node);
+    }
+
+    /// <summary>
+    /// A moment after they have come: by then they wear what they will wear.
+    /// </summary>
+    private void Simplify()
+    {
+        static IEnumerable<Material?> Worn(Mesh? mesh) => mesh == null ? Array.Empty<Material?>() : Enumerable.Range(0, mesh.GetSurfaceCount()).Select(mesh.SurfaceGetMaterial);
+        foreach (var node in arrived.Where(IsInstanceValid).Cast<GeometryInstance3D>())
+        {
+            var worn = node switch
+            {
+                MeshInstance3D one => Worn(one.Mesh).Concat(Enumerable.Range(0, one.GetSurfaceOverrideMaterialCount()).Select(one.GetSurfaceOverrideMaterial)),
+                MultiMeshInstance3D many => Worn(many.Multimesh?.Mesh),
+                _ => Array.Empty<Material?>()
+            };
+            foreach (var its in worn.Append(node.MaterialOverride).OfType<BaseMaterial3D>()) // but not metal: all one sees of it is what it mirrors
+                if (its.ShadingMode == BaseMaterial3D.ShadingModeEnum.PerPixel && its.Metallic < 0.3f && plain.TryAdd(its.GetInstanceId(), (its.NormalEnabled, its.AOEnabled, its.RoughnessTexture, its.SpecularMode)))
+                {
+                    (its.NormalEnabled, its.AOEnabled, its.RoughnessTexture) = (false, false, null);
+                    if (Handy && its.CullMode != BaseMaterial3D.CullModeEnum.Disabled)
+                        its.ShadingMode = BaseMaterial3D.ShadingModeEnum.PerVertex;
+                    else
+                        its.SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled;
+                }
+        }
+        arrived.Clear();
+    }
+
     private float share = 1;       // of the render scale, while the graphics card is too slow for all of it
     private float slowFor, idleFor; // seconds
     private readonly List<double> drawn = new(); // ms per picture, while a preset is tried
@@ -109,8 +167,12 @@ public partial class Main
         var view = GetViewport();
         if (dear != detail)
             foreach (var (shader, code) in Dear)
-                shader.Code = detail ? code : With(code, "LIGHT");
+                shader.Code = detail ? code : With(code, "LIGHT").Insert(code.IndexOf(';') + 1, code.Contains("unshaded") ? "" : $"\nrender_mode {(Handy && !code.Contains("cull_disabled") ? "vertex_lighting" : "specular_disabled")};");
+        if (dear != detail)
+            ChooseSurfaces(detail);
         dear = detail;
+        Carpenter.Sharp = !detail; // the maze that is there keeps its edges
+        view.TextureMipmapBias = options["textures"] switch { 0 => 3.5f, 1 => 1, _ => 0 }; // each step has half as many points each way
         if (!detail && filmed != options["film"])
             film = Film(filmed = options["film"]);
         environment.AdjustmentColorCorrection = detail || filmed == 0 ? null : film;
@@ -171,10 +233,10 @@ public partial class Main
             return;
         double typical = drawn.Skip(30).Order().ElementAt(15); // the first ones still make shaders
         drawn.Clear();
-        int next = typical > 11 && trying > 0 ? trying - 1 : typical is > 0 and < 4 && trying == 0 ? 1 : -1;
+        int next = typical > 11 && trying > 0 ? trying - 1 : typical is > 0 and < Plenty && trying == 0 ? 1 : -1;
         if (next >= 0)
             options.Preset = next;
-        trying = next == 1 && typical < 4 ? -1 : next; // up only once, or it would go to and fro
+        trying = next == 1 && typical < Plenty ? -1 : next; // up only once, or it would go to and fro
         ApplySpeed();
         if (menu.Visible && menu.Current == Menu.Page.Welcome)
             menu.Refresh();
