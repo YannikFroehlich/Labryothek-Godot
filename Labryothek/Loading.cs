@@ -141,6 +141,8 @@ public partial class Main
         if (looks == Looks && tour == null)
             looking = Time.GetTicksMsec();
         looks--;
+        if (options["detail"] == 0)
+            lens.Shader = looks % 2 == 0 ? Glass : LightLens; // both are needed in the game
         var (atX, atZ) = tour == null ? (x, z) : ((float)tour[looks / 4].X, (float)tour[looks / 4].Z);
         camera.Position = lantern.Position = new Vector3(atX, FloorAt(atX, atZ) + EyeHeight, atZ);
         camera.Rotation = new Vector3(0, -yaw + looks * Mathf.Tau / (tour == null ? Looks : 4), 0);

@@ -70,7 +70,11 @@ vec4 fire_seen(vec3 from, vec3 way, float sight, float t, float own, vec3 trail[
 		return vec4(0.0);
 	}
 	// No more steps than the way through it needs, and always at the same depths of the column: otherwise its thin tip shows stripes
+#ifdef LIGHT // for weak graphics cards (Speed.cs)
+	float stride = max(0.075, (far - near) / 10.0);
+#else
 	float stride = max(0.042, (far - near) / 19.0);
+#endif
 	vec3 light = vec3(0.0);
 	float smoke = 0.0;
 	for (int i = int((near - start) / stride); start + float(i) * stride < far; i++) {
