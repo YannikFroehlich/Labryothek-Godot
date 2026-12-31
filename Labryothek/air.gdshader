@@ -51,7 +51,7 @@ void fragment() {
 			dark += max(dot(way, up) - 0.012 * -at.z, 0.0) / sqrt(near + 0.0004) * max(1.0 - near / (REACH * REACH), 0.0);
 			turn += 2.3999632;
 		}
-		dark = clamp(dark / float(looks) * 3.4, 0.0, 0.85) * (1.0 - smoothstep(9.0, 14.0, far));
+		dark = clamp(dark / float(looks) * 2.5, 0.0, 0.7) * (1.0 - smoothstep(9.0, 14.0, far));
 	}
 
 	vec3 light = vec3(0.0);

@@ -1894,6 +1894,9 @@ public partial class Main
         Expect(Of("hint").Text == "RT" && Of("sprint").Text == "Y", "hint on the trigger");
         await Tap(JoyButton.B);
         Expect(menu.Current == Menu.Page.Main, "B goes back");
+        Expect(GetViewport().GuiGetFocusOwner() is Button { Text: "Settings" }, "to the button it came from");
+        for (int i = 0; i < 12 && GetViewport().GuiGetFocusOwner() is not Button { Text: "Play" }; i++)
+            await Tap(JoyButton.DpadUp);
         await Tap(JoyButton.A);
         Expect(menu.Current == Menu.Page.NewGame, "A picks");
         await Click("Start game");
