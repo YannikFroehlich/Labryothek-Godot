@@ -90,7 +90,7 @@ public partial class Main : Node3D
     private float shake;           // of the camera; fades
     private bool deepened;         // the joints between the stones
     private readonly ShaderMaterial lens = new() { Shader = GD.Load<Shader>("res://lens.gdshader") };
-    private Vector2 lastLook, sweep; // yaw and pitch of the last frame; how fast the view turns, in radians per second
+    private Vector2 lastLook, sweep, smear; // yaw and pitch of the last frame; how fast the view turns, in radians per second; how far that smears the picture, in screens
     private const float Shutter = 0.007f; // seconds it stays open: how long the picture smears
     private readonly ColorRect lensScreen = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
@@ -1113,7 +1113,7 @@ public partial class Main : Node3D
 
         dread *= options["fear"];
         lens.SetShaderParameter("amount", hud.Visible ? dread : 0);
-        lensScreen.Visible = dread > 0.02f || options["film"] > 0 || options["blur"] > 0 || options["gamma"] != 1;
+        ChooseLens(dread);
 
         goal.Animate(dt, new Vector3(x, ground, z));
         maze.UpdateShadows(x, z);
@@ -1267,7 +1267,8 @@ public partial class Main : Node3D
         sweep = sweep.Lerp(turned / Math.Max(dt, 0.0001f), 1 - Mathf.Exp(-30 * dt)); // the mouse reports less often than there are frames
         float high = Mathf.DegToRad(camera.Fov), wide = high * GetViewport().GetVisibleRect().Size.Aspect();
         lens.SetShaderParameter("pixels", GetViewport().GetVisibleRect().Size);
-        lens.SetShaderParameter("sweep", (new Vector2(sweep.X / wide, sweep.Y / high) * Shutter * options["blur"]).LimitLength(0.05f));
+        smear = (new Vector2(sweep.X / wide, sweep.Y / high) * Shutter * options["blur"]).LimitLength(0.05f);
+        lens.SetShaderParameter("sweep", smear);
     }
 
     /// <summary>

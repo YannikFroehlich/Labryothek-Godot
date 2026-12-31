@@ -19,7 +19,7 @@ public abstract partial class Figure : Node3D
     protected int hips;
 
     private const int ShadowTriangles = 40_000; // instead of 100 to 330 thousand: the lantern draws a shadow for up to six sides
-    private const int FewTriangles = 80_000;    // for weak graphics cards: what is seen of it needs more than its shadow
+    private const int FewTriangles = 80_000, FewShadowTriangles = 10_000; // for weak graphics cards: what is seen of it needs more than its shadow
     private const float ColorDepth = 0.3f;      // m between black and white, for the engine when it looks for triangles to leave out
     private const string Group = "figures";
 
@@ -30,7 +30,7 @@ public abstract partial class Figure : Node3D
     private static readonly ConcurrentDictionary<string, Task<Shape>> early = new();
     private static readonly List<(Task<ArrayMesh> Making, Action<ArrayMesh> Use)> coming = new();
     private static bool fine = true;
-    private readonly List<(MeshInstance3D Part, ArrayMesh Full)> large = new();
+    private readonly List<(MeshInstance3D Part, ArrayMesh Full)> large = new(); // and their shadows
     private readonly Dictionary<Node, Task<ArrayMesh>> simple = new();
 
     protected Figure() => AddToGroup(Group);
@@ -52,19 +52,29 @@ public abstract partial class Figure : Node3D
     private void ShowDetail()
     {
         foreach (var (part, full) in large)
-            if (fine)
-                part.Mesh = full;
-            else
-            {
-                if (!simple.TryGetValue(part, out var few))
-                    few = simple[part] = Main.Elsewhere(() => Simple(full));
-                coming.Add((few, mesh =>
-                {
-                    if (!fine && IsInstanceValid(part))
-                        part.Mesh = mesh;
-                }));
-            }
+            ShowDetail(part, full);
     }
+
+    private void ShowDetail(MeshInstance3D part, ArrayMesh full)
+    {
+        if (fine)
+        {
+            part.Mesh = full;
+            return;
+        }
+        if (!simple.TryGetValue(part, out var few))
+        {
+            int most = Throws(part) ? FewShadowTriangles : FewTriangles;
+            few = simple[part] = Main.Elsewhere(() => Simple(full, most));
+        }
+        coming.Add((few, mesh =>
+        {
+            if (!fine && IsInstanceValid(part))
+                part.Mesh = mesh;
+        }));
+    }
+
+    private static bool Throws(MeshInstance3D part) => part.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
 
     /// <summary>
     /// The shapes with few triangles take a second to make, so other cores do that. This puts on those that are done.
@@ -95,7 +105,7 @@ public abstract partial class Figure : Node3D
     /// <summary>
     /// How many triangles are drawn of its large parts, without the shadow. For the checks.
     /// </summary>
-    public int Triangles => large.Sum(l => Count(l.Part.Mesh));
+    public int Triangles => large.Where(l => !Throws(l.Part)).Sum(l => Count(l.Part.Mesh));
 
     private static int Count(Mesh mesh) => Enumerable.Range(0, mesh.GetSurfaceCount()).Sum(((ArrayMesh)mesh).SurfaceGetArrayIndexLen) / 3;
 
@@ -106,7 +116,7 @@ public abstract partial class Figure : Node3D
         var model = Sounds.Model($"Figures/{name}.glb");
         Dictionary<Node, Task<ArrayMesh>> Make(int from, Func<ArrayMesh, ArrayMesh> make) =>
             Parts(model).Select(p => (part: p, full: (ArrayMesh)p.Mesh)).Where(p => Count(p.full) > from).ToDictionary(p => (Node)p.part, p => Main.Elsewhere(() => make(p.full)));
-        return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(2 * FewTriangles, Simple));
+        return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(2 * FewTriangles, mesh => Simple(mesh, FewTriangles)));
     }
 
     protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
@@ -133,8 +143,11 @@ public abstract partial class Figure : Node3D
             part.AddChild(shadow);
             coming.Add((rough, mesh =>
             {
-                if (IsInstanceValid(shadow))
-                    shadow.Mesh = mesh;
+                if (!IsInstanceValid(shadow))
+                    return;
+                shadow.Mesh = mesh;
+                large.Add((shadow, mesh));
+                ShowDetail(shadow, mesh);
             }));
         }
         return model;
@@ -188,10 +201,10 @@ public abstract partial class Figure : Node3D
     /// <summary>
     /// The shape with few triangles, with its colours and materials. The parts of the mesh stay as they are, unlike in <see cref="Rough"/>.
     /// </summary>
-    private static ArrayMesh Simple(ArrayMesh mesh)
+    private static ArrayMesh Simple(ArrayMesh mesh, int most)
     {
         var simple = new ArrayMesh();
-        float share = (float)FewTriangles / Count(mesh);
+        float share = (float)most / Count(mesh);
         for (int i = 0; i < mesh.GetSurfaceCount(); i++)
         {
             var (tool, arrays) = (new SurfaceTool(), mesh.SurfaceGetArrays(i));

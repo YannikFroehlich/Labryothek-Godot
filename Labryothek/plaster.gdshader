@@ -25,7 +25,11 @@ void vertex() {
 void fragment() {
 	vec2 p = at;
 	float here = height(p), e = 0.012;
+#ifdef LIGHT // for weak graphics cards (Speed.cs): the photo alone makes it rough, and the lime has no thickness
+	vec2 slope = vec2(0.0);
+#else
 	vec2 slope = vec2(height(p + vec2(e, 0.0)) - here, height(p + vec2(0.0, e)) - here) / e;
+#endif
 	float big = broken(p);
 	float gone = smoothstep(0.655, 0.672, big), rim = smoothstep(0.625, 0.655, big) * (1.0 - gone);
 	float damp = smoothstep(0.45, 0.75, fire_noise(vec3(p.x * 2.1, p.y * 0.8, own * 70.0 + 5.0))) * 0.55 + 0.35 * smoothstep(-0.55, -0.95, p.y);
@@ -35,7 +39,11 @@ void fragment() {
 	// The bricks behind it
 	vec3 look = vec3(dot(VIEW, TANGENT), dot(VIEW, BINORMAL), max(dot(VIEW, NORMAL), 0.15));
 	vec2 behind = p - look.xy / look.z * THICK * gone; // where the eye meets them
+#ifdef LIGHT
+	float side = 0.0;
+#else
 	float side = gone * smoothstep(0.668, 0.655, broken(behind)); // or first the broken edge of the lime
+#endif
 	vec2 brick = vec2(behind.x / 0.14, behind.y / 0.045);
 	brick.x += 0.5 * mod(floor(brick.y), 2.0);
 	vec2 joint = min(fract(brick), 1.0 - fract(brick)) * vec2(0.14, 0.045);
