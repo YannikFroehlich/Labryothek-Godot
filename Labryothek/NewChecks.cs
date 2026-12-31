@@ -11,7 +11,8 @@ public partial class Main
     private async Task UntilDone(Func<bool> done, float most, string what)
     {
         ulong end = Time.GetTicksMsec() + (ulong)(most * (OS.HasFeature("mobile") ? 10000 : 1000)); // an emulator draws a few pictures a second
-        while (!done() && Time.GetTicksMsec() < end)
+        // The game counts at most 0.1 s per picture: a processor that draws, as in the CI, gets as many pictures as that needs
+        for (int pictures = 0; !done() && (Time.GetTicksMsec() < end || pictures < most * 10); pictures++)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Expect(done(), what);
     }
