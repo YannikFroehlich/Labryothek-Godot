@@ -4,9 +4,16 @@ shader_type canvas_item;
 // while it has its eye on you the picture narrows, ink runs in from the edges and beats with the heart.
 // Only when it has you, the picture tears; earlier that would look like a stuttering game.
 
-// With LIGHT (Speed.cs) for weak graphics cards: the colours, the dark corners and the fear stay; without what needs a blurred copy of the picture
+// With LIGHT (Speed.cs) for weak graphics cards: the colours come from a table (Film in Speed.cs), the dark corners, the grain and the fear stay;
+// without what needs a blurred copy of the picture. With GLASS, too, it does not look at the picture at all, which would have to be copied first:
+// it only lies over it. That is enough while nothing smears and nobody is afraid, and then both look the same.
+#ifdef GLASS
+render_mode blend_premul_alpha;
+#endif
 #ifdef LIGHT
+#ifndef GLASS
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
+#endif
 #else
 uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 #endif
@@ -38,10 +45,6 @@ float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
-vec3 seen(vec2 uv, vec2 apart) {
-	return vec3(textureLod(screen, uv + apart, 0.0).r, textureLod(screen, uv, 0.0).g, textureLod(screen, uv - apart, 0.0).b);
-}
-
 float noise(vec2 p) {
 	return fire_noise(vec3(p, 0.0));
 }
@@ -51,6 +54,23 @@ float grain(vec2 p) {
 	vec2 tile = floor(p / 64.0);
 	return fire_noise(vec3(p, tile.x * 5.0 + tile.y * 17.0));
 }
+
+#ifdef LIGHT
+// The grain and the dark corners as something that lies over the picture: what it adds, and how much it covers
+vec4 glass(vec2 place, vec2 at) {
+	vec2 out_there = place - 0.5;
+	float dark = 1.0 - (1.0 - 0.59 * film * smoothstep(0.10, 1.12, dot(out_there, out_there) * 2.0)) * mix(1.0, glimmer, film);
+	float speck = film * (grain(at / 1.7 + scatter) - 0.5);
+	return vec4(vec3(0.034, 0.032, 0.036) * max(speck, 0.0) * (1.0 - dark), clamp(dark + 0.11 * max(-speck, 0.0), 0.0, 1.0));
+}
+#endif
+
+#ifndef GLASS
+vec3 seen(vec2 uv, vec2 apart) {
+	return vec3(textureLod(screen, uv + apart, 0.0).r, textureLod(screen, uv, 0.0).g, textureLod(screen, uv - apart, 0.0).b);
+}
+
+#endif
 
 void vertex() {
 	moment = floor(mod(TIME, 60.0) * 24.0);
@@ -62,6 +82,7 @@ void vertex() {
 	fleck = vec2(hash(vec2(two, 11.0)) * 1.7, hash(vec2(two, 12.0)));
 }
 
+#ifndef LIGHT
 // The picture out of focus, without the squares of the small copies. A whole level: between two of them it would have to look into both.
 vec3 blurred(vec2 uv, float level, float apart, vec2 pixel) {
 	vec2 far = pixel * exp2(level) * apart;
@@ -72,7 +93,6 @@ vec3 blurred(vec2 uv, float level, float apart, vec2 pixel) {
 // What a photographer would have made of it
 vec3 developed(vec3 color, vec2 uv, vec2 place, float far) {
 	vec2 pixel = 1.0 / pixels, page = vec2(place.x * pixel.y / pixel.x, place.y);
-#ifndef LIGHT
 	// An old lens: sharp in the middle, soft towards the corners
 	vec3 around = blurred(uv, 1.0, 1.3, pixel);
 	color = max(mix(color + (color - around) * 0.35 * (1.0 - far), around, smoothstep(0.35, 1.1, far) * 0.8), vec3(0.0));
@@ -95,11 +115,8 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far) {
 		halo += smear * max(wider - 0.25, 0.0) * 0.35 * vec3(1.0, 0.86, 0.72);
 	}
 	color = 1.0 - (1.0 - min(color, vec3(1.0))) * (1.0 - min(halo, vec3(1.0)));
-#else
-	color *= 1.12; // as bright as with the halo
-#endif
 
-	// The copy: less colour in the dark, deep shadows of cold green and blue, skin and fire of amber, a soft shoulder
+	// The copy (up to the base of the film also in Speed.cs): less colour in the dark, deep shadows of cold green and blue, skin and fire of amber, a soft shoulder
 	float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
 	color = mix(vec3(light), color, mix(0.60, 0.86, smoothstep(0.01, 0.25, light)));
 	color *= mix(vec3(0.76, 1.0, 1.18), mix(vec3(1.0, 1.0, 0.95), vec3(1.03, 1.0, 0.94), smoothstep(0.5, 0.95, light)), smoothstep(0.015, 0.30, light));
@@ -115,9 +132,19 @@ vec3 developed(vec3 color, vec2 uv, vec2 place, float far) {
 	}
 	return color;
 }
+#endif
 
+#ifdef GLASS
 void fragment() {
+	COLOR = glass(SCREEN_UV, FRAGCOORD.xy);
+}
+#else
+void fragment() {
+#ifdef LIGHT
+	vec2 uv = SCREEN_UV;
+#else
 	vec2 uv = SCREEN_UV + straying;
+#endif
 	if (amount > 0.85) {
 		float line = floor(uv.y * 70.0);
 		float torn = step(1.0 - 0.09 * smoothstep(0.85, 1.0, amount), hash(vec2(line, moment)));
@@ -126,8 +153,12 @@ void fragment() {
 
 	vec2 out_there = uv - 0.5;
 	float far = dot(out_there, out_there) * 2.0; // 0 in the middle, 1 in the corners
+#ifdef LIGHT
+	vec2 apart = out_there * 0.016 * amount;
+#else
 	uv -= out_there * 0.03 * film * (1.0 - far);  // bulges a little, like through real glass
 	vec2 apart = out_there * (0.016 * amount + 0.0035 * film * far);
+#endif
 
 	vec3 color;
 	if (dot(sweep, sweep) < 1e-7) {
@@ -141,22 +172,25 @@ void fragment() {
 		color /= float(SAMPLES);
 	}
 
+#ifndef LIGHT
 	if (film > 0.0) {
 		color = mix(color, developed(color, uv, SCREEN_UV, far), film);
 	}
+#endif
 	color = mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.45) * vec3(0.68, 0.78, 0.9), chill * 0.8);
 
+#ifdef LIGHT
+	vec4 over = glass(SCREEN_UV, FRAGCOORD.xy);
+	color = over.rgb + color * (1.0 - over.a);
+#else
 	// Grain: soft clumps of silver, strongest in the middle tones, a little of it in colour
 	float light = dot(color, vec3(0.2126, 0.7152, 0.0722)), tones = 0.35 + 2.2 * sqrt(clamp(light, 0.0, 1.0)) * (1.0 - clamp(light, 0.0, 1.0));
 	vec2 speck = FRAGCOORD.xy / 1.7 + scatter;
-#ifdef LIGHT
-	color += film * tones * (grain(speck) - 0.5) * 0.07;
-#else
 	float silver = grain(speck) + 0.6 * grain(speck * 2.1 + 40.0) - 0.8;
 	color += film * tones * (silver * vec3(0.050, 0.046, 0.052) + (vec3(grain(speck * 1.3 + 90.0), grain(speck * 1.3 + 170.0), grain(speck * 1.3 + 250.0)) - 0.5) * 0.014);
-#endif
 	// Darker towards the corners, the blue last: they sink into the night instead of into grey
 	color *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), film * smoothstep(0.10, 1.12, far * (0.94 + 0.12 * noise(SCREEN_UV * 3.0))));
+#endif
 	// Ink that runs in from the edges, in veins
 	if (amount > 0.0) {
 		color += (hash(floor(FRAGCOORD.xy / 2.0) + moment) - 0.5) * 0.09 * amount;
@@ -173,3 +207,4 @@ void fragment() {
 	}
 	COLOR = vec4(gamma == 1.0 ? color : pow(max(color, vec3(0.0)), vec3(1.0 / gamma)), 1.0);
 }
+#endif
