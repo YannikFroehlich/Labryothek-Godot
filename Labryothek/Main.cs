@@ -537,6 +537,7 @@ public partial class Main : Node3D
         RenderingServer.GISetUseHalfResolution(true);
         environment.SsilEnabled = options["ssil"] > 0; // light that comes back from what it falls on
         environment.GlowEnabled = options["glow"] > 0;
+        ApplyAir();
         environment.SdfgiEnabled = options["ssil"] > 1; // and from the whole room, even from behind
         environment.SsrEnabled = options["reflect"] > 0;
         if (options["relief"] > 0 || deepened) // or it would wait for the surfaces

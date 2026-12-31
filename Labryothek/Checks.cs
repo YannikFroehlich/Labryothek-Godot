@@ -1041,7 +1041,7 @@ public partial class Main
     }
 
     private Dictionary<string, Func<Task>> Parts => new()
-        { ["wardrobe"] = CheckWardrobe, ["stars"] = CheckStars, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["face"] = CheckFace, ["mods"] = CheckMods, ["modded"] = CheckModded, ["fallen"] = CheckFallen, ["pages"] = CheckPages, ["story"] = CheckStory, ["kept"] = CheckKept, ["captions"] = CheckCaptions, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
+        { ["wardrobe"] = CheckWardrobe, ["stars"] = CheckStars, ["halls"] = CheckHalls, ["lens"] = CheckLens, ["hero"] = CheckHero, ["decor"] = CheckDecor, ["walls"] = CheckWalls, ["torch"] = CheckTorch, ["notice"] = CheckNotice, ["door"] = CheckLock, ["graphics"] = CheckGraphics, ["cost"] = CheckCost, ["codes"] = CheckCodes, ["diary"] = CheckDiary, ["blind"] = CheckBlind, ["tower"] = CheckTower, ["floors"] = CheckFloors, ["stride"] = CheckStride, ["mood"] = CheckMood, ["figures"] = CheckFigures, ["languages"] = CheckLanguages, ["doorsound"] = CheckDoorSound, ["sounds"] = CheckVariedSounds, ["metal"] = CheckMetal, ["fire"] = CheckFire, ["paintings"] = CheckPaintings, ["backdrop"] = CheckBackdrop, ["welcome"] = CheckWelcome, ["tutorial"] = CheckTutorial, ["shift"] = CheckShift, ["flame"] = CheckFlame, ["afar"] = CheckAfar, ["loading"] = CheckLoading, ["intro"] = CheckIntro, ["film"] = FilmIdle, ["scores"] = CheckScores, ["face"] = CheckFace, ["mods"] = CheckMods, ["modded"] = CheckModded, ["fallen"] = CheckFallen, ["pages"] = CheckPages, ["story"] = CheckStory, ["kept"] = CheckKept, ["captions"] = CheckCaptions, ["builder"] = CheckBuilder, ["left"] = CheckLeft, ["weak"] = CheckWeak, ["speed"] = CheckSpeed, ["touch"] = CheckTouch, ["phone"] = CheckPhone, ["pad"] = CheckPad, ["host"] = () => CheckTogether(host: true), ["join"] = () => CheckTogether(host: false) };
 
     /// <summary>
     /// A minute in the main menu: never still, never a jerk. Writes down how the figure moves, for Sculpting/film.py: so one can see it without a window.
@@ -1894,6 +1894,9 @@ public partial class Main
         Expect(Of("hint").Text == "RT" && Of("sprint").Text == "Y", "hint on the trigger");
         await Tap(JoyButton.B);
         Expect(menu.Current == Menu.Page.Main, "B goes back");
+        Expect(GetViewport().GuiGetFocusOwner() is Button { Text: "Settings" }, "to the button it came from");
+        for (int i = 0; i < 12 && GetViewport().GuiGetFocusOwner() is not Button { Text: "Play" }; i++)
+            await Tap(JoyButton.DpadUp);
         await Tap(JoyButton.A);
         Expect(menu.Current == Menu.Page.NewGame, "A picks");
         await Click("Start game");
