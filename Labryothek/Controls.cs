@@ -162,15 +162,23 @@ public static class Controls
     {
         InputEventKey key => OS.GetKeycodeString(OS.HasFeature("mobile") ? key.PhysicalKeycode : DisplayServer.KeyboardGetKeycodeFromPhysical(key.PhysicalKeycode)) is { Length: > 0 } name ? name : $"{key.PhysicalKeycode}",
         InputEventMouseButton mouse => mouse.ButtonIndex switch { MouseButton.Xbutton1 => "Mouse 4", MouseButton.Xbutton2 => "Mouse 5", var button => $"{button} mouse" },
-        InputEventJoypadButton button => button.ButtonIndex switch
-        {
-            JoyButton.LeftShoulder => "LB", JoyButton.RightShoulder => "RB", JoyButton.LeftStick => "Left stick", JoyButton.RightStick => "Right stick",
-            JoyButton.DpadUp => "D-pad up", JoyButton.DpadDown => "D-pad down", JoyButton.DpadLeft => "D-pad left", JoyButton.DpadRight => "D-pad right",
-            var other => $"{other}"
-        },
-        InputEventJoypadMotion motion => motion.Axis == JoyAxis.TriggerLeft ? "LT" : "RT",
+        InputEventJoypadButton button => Label(button.ButtonIndex),
+        InputEventJoypadMotion motion => (motion.Axis == JoyAxis.TriggerLeft, Sony) switch { (true, false) => "LT", (false, false) => "RT", (true, true) => "L2", _ => "R2" },
         _ => "-"
     };
+
+    /// <summary>
+    /// What is printed on a button of the controller that is connected.
+    /// </summary>
+    public static string Label(JoyButton button) => button switch
+    {
+        JoyButton.A when Sony => "X", JoyButton.B when Sony => "O", JoyButton.X when Sony => "Square", JoyButton.Y when Sony => "Triangle",
+        JoyButton.LeftShoulder => Sony ? "L1" : "LB", JoyButton.RightShoulder => Sony ? "R1" : "RB", JoyButton.LeftStick => "Left stick", JoyButton.RightStick => "Right stick",
+        JoyButton.DpadUp => "D-pad up", JoyButton.DpadDown => "D-pad down", JoyButton.DpadLeft => "D-pad left", JoyButton.DpadRight => "D-pad right",
+        var other => $"{other}"
+    };
+
+    private static bool Sony => Input.GetConnectedJoypads() is { Count: > 0 } all && Input.GetJoyName(all[0]) is var name && new[] { "PS4", "PS5", "PlayStation", "DualShock", "DualSense", "Sony" }.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The same for the device in use; on the glass the button that lies there (see <see cref="KeyCaps"/>).

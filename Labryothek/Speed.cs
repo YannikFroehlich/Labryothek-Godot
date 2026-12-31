@@ -8,6 +8,7 @@ namespace Labryothek;
 public partial class Main
 {
     private const float Smooth = 60, Least = 0.4f; // pictures per second to reach; the smallest render scale
+    private const int MostLines = 1200; // of the maze on a phone or tablet; texts have all there are
     private const int Away = 30; // pictures per second of a menu behind another window: nobody sees more of them, but hears the fan
     private static readonly Shader LensShader = GD.Load<Shader>("res://lens.gdshader"),
         LightLens = new() { Code = With(LensShader.Code, "LIGHT") }, Glass = new() { Code = With(LensShader.Code, "LIGHT", "GLASS") };
@@ -37,6 +38,7 @@ public partial class Main
         dice.Create(Image.Format.R8, Side, Side, Side, false, layers);
         foreach (var shader in Noisy.Append(LightLens).Append(Glass))
             shader.SetDefaultTextureParameter("fire_dice", dice);
+        GD.Load<Shader>("res://air.gdshader").SetDefaultTextureParameter("dice", dice);
     }
 
     /// <summary>
@@ -119,7 +121,9 @@ public partial class Main
         view.PositionalShadowAtlasSize = detail ? 4096 : 2048;
         if (options["adapt"] == 0)
             share = 1;
-        view.Scaling3DScale = options["fsr"] == 0 ? 1 : Math.Min(1, Math.Max(Math.Min(Least, options["scale"]), options["scale"] * share) * (OS.HasFeature("mobile") ? TextScale : 1)); // there larger texts make the whole picture smaller
+        bool native = !Handy || options["native"] > 0;
+        float most = Handy && native ? Math.Min(1, (float)MostLines / Math.Max(1, Math.Min(GetWindow().Size.X, GetWindow().Size.Y))) : 1; // no more than anybody sees on a small screen
+        view.Scaling3DScale = options["fsr"] == 0 ? most : Math.Min(most, Math.Max(Math.Min(Least, options["scale"]), options["scale"] * share) * (native ? most : TextScale)); // not native, larger texts make the whole picture smaller
         RenderingServer.ViewportSetMeasureRenderTime(view.GetViewportRid(), options["adapt"] > 0 || trying >= 0 || checkFolder != null);
     }
 

@@ -213,6 +213,8 @@ public partial class Menu
                     if (fsr < 3)
                         Slider("Sharpness", "sharp", Percent);
                 }
+                if (renderer == "mobile")
+                    Choice("Full resolution", "native", OffOn, Compare);
                 var smooth = new[] { "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" }[..(all ? 6 : 5)];
                 if (fsr != 2) // that one smooths the edges itself
                     Cycle("Anti-aliasing", smooth, Math.Min((int)options["aa"], smooth.Length - 1), value =>
@@ -225,18 +227,16 @@ public partial class Menu
                     options["shadows"] = value;
                     Compare();
                 });
-                Choice("Fog", "fog", all ? new[] { "Off", "Normal", "Fine" } : new[] { "Off", "Normal" }, Compare);
-                if (renderer != "mobile")
-                    Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
-                if (all)
-                {
+                Choice("Fog", "fog", all || renderer == "mobile" ? new[] { "Off", "Normal", "Fine" } : new[] { "Off", "Normal" }, Compare);
+                Choice("Ambient occlusion", "ssao", new[] { "Off", "Normal", "Fine" }, Compare);
+                if (all || renderer == "mobile")
                     Choice("Indirect light", "ssil", new[] { "Off", "Normal", "Fine" }, Compare);
+                if (all)
                     Choice("Reflections", "reflect", OffOn, Compare);
-                }
                 Choice("Deep stone", "relief", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
                 Choice("Fine details", "detail", OffOn, Compare);
-                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt");
+                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt", "native");
                 break;
             case "Audio":
                 Volumes();
@@ -375,8 +375,9 @@ public partial class Menu
     /// </summary>
     public override void _Input(InputEvent input)
     {
+        bool usedPad = Controls.UsingPad;
         Controls.Track(input);
-        if (!IsVisibleInTree() || Current != Page.Settings)
+        if (!IsVisibleInTree())
             return;
         if (waiting is var (action, pad))
         {
@@ -389,10 +390,21 @@ public partial class Menu
             if (cancel || Controls.Bind(options, action, pad, input))
                 StopWaiting();
         }
-        else if (Controls.Fresh && input is InputEventJoypadButton { ButtonIndex: JoyButton.LeftShoulder or JoyButton.RightShoulder } shoulder)
+        else if (Current is Page.Settings or Page.Mods && Controls.Fresh && input is InputEventJoypadButton { ButtonIndex: JoyButton.LeftShoulder or JoyButton.RightShoulder } shoulder)
         {
             GetViewport().SetInputAsHandled();
-            ShowTab(tab + (shoulder.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1));
+            int step = shoulder.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1;
+            if (Current == Page.Settings)
+                ShowTab(tab + step);
+            else
+            {
+                modTab = Mathf.PosMod(modTab + step, ModTabs.Length);
+                Open(Page.Mods);
+            }
+            column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.ToggleMode && b.ButtonPressed).GrabFocus();
+            entering = 3;
         }
+        else
+            Steer(input, usedPad);
     }
 }

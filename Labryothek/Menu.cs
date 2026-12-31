@@ -107,6 +107,7 @@ public partial class Menu : Control
         AddChild(view);
         view.AddChild(column);
         column.MinimumSizeChanged += Reach;
+        CreateSteering();
     }
 
     /// <summary>
@@ -122,6 +123,17 @@ public partial class Menu : Control
 
     public void Open(Page page)
     {
+        bool other = !Visible || page != Current;
+        string? back = null; // the button to come back to
+        if (other)
+        {
+            Arrive();
+            if (!Visible || page is Page.Main or Page.Pause or Page.Victory && page != root)
+                left.Clear();
+            else if (Held is Button used)
+                left[Current] = used.Text;
+            left.TryGetValue(page, out back);
+        }
         Visible = true;
         Current = page;
         if (page is Page.Main or Page.Pause or Page.Victory)
@@ -223,7 +235,7 @@ public partial class Menu : Control
         }
         Reach();
         if (page != Page.NewGame)
-            column.FindChildren("*", "Button", true, false).Cast<Button>().First(b => b.Visible && !b.Disabled).GrabFocus(); // arrow keys and Enter work, too
+            column.FindChildren("*", "Button", true, false).Cast<Button>().Where(b => b.Visible && !b.Disabled).OrderByDescending(b => b.Text == back).First().GrabFocus(); // arrow keys and Enter work, too
     }
 
     /// <summary>
@@ -857,6 +869,7 @@ public partial class Menu : Control
         Button Arrow(string sign, int step)
         {
             var button = new Button { Text = sign, CustomMinimumSize = new Vector2(Math.Max(60, Finger), 50) };
+            button.SetMeta("cycle", step);
             Sounding(button);
             button.Pressed += () =>
             {
@@ -920,6 +933,7 @@ public partial class Menu : Control
     {
         Count();
         Ask();
+        SteerOn((float)Math.Min(delta, 0.1));
         if (Finger > 0 && DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard))
             Cover(DisplayServer.VirtualKeyboardGetHeight() * Size.Y / DisplayServer.WindowGetSize().Y);
     }

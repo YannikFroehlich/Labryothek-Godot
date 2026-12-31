@@ -126,6 +126,8 @@ The first start asks for language, brightness, graphics and the volumes, then of
   pixels while the graphics card is too slow for 60 frames per second and more again later, and without "Fine details" the lens (`lens.gdshader`) leaves out everything that needs a blurred picture. Its colours then come from a table (`Film`),
   and it only looks at the picture itself, which costs a copy of it, while the view turns or the ghost is near (`ChooseLens`); fire and plaster are worked out more simply (`#ifdef LIGHT`), and the shadows of figures have 10,000 triangles. Whoever changes the colours in `lens.gdshader` changes them in `Film`, too. For all presets, shadows come from simpler
   shapes: walls without their round edges (`Carpenter.Place`), figures with an eighth of their triangles (`Figure.Rough`). A menu behind another window is drawn only 30 times per second. Without Vulkan and Direct3D 12 the engine falls back to OpenGL: playable, but plainer (no fog, fewer variations of the walls).
+- Phones (`Mood.cs`, `ApplyAir`): their renderer has no volumetric fog, ambient occlusion or indirect light. One pass over the whole picture (`air.gdshader`) does the first two there, a light without shadows the third, all by the same settings.
+  "Full resolution" (high and ultra) draws as many pixels as the glass has, up to 1200 lines for the maze; otherwise everything is drawn with 900 lines. To see it on a PC: `--rendering-method mobile` in front of the `--`.
 - What the bookcases hide is not drawn (occlusion culling), and only books near the player throw shadows.
 - Languages: English, German, Spanish, French, Portuguese (Brazil), Russian and simplified Chinese, chosen under Settings > Game; at first that of the system. The code is written in English,
   `languages.json` has every text in the other languages side by side (`Languages.cs`). `--language=de` starts a check run in another one.
@@ -137,7 +139,9 @@ The first start asks for language, brightness, graphics and the volumes, then of
   and a magic circle; it bursts into light when found.
 - Settings (`Settings.cs`, `Options.cs`): game, controls, controller, video, graphics and audio, each with "Back to defaults". Every key and
   controller button can be changed (`Controls.cs`); a key that is already taken swaps places. Controller: left stick walks, right stick looks,
-  RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, D-pad up sign for the partner, Start menu; in menus A picks, B goes back, LB/RB change the page.
+  RT sprint, LT sneak, LB/RB lean, X doors and wardrobes, Y hint, D-pad up sign for the partner, Start menu; in menus A picks, B goes back, LB/RB change the page,
+  the right stick scrolls. The menus do not use the engine's way through the buttons (`Steering.cs`): up and down go line by line to what is chosen there, left and right change sliders and lists, and a bright frame shows where one is. A press that comes right after a page has changed does not count.
+  `--only=pad` plays through them with a controller.
 - The music of the main menu is composed and calculated by `tools/make_music.py` (see its first lines), no recordings.
 - All sounds but those of the ghost (menu, steps, doors, keys, the room, the golden book) are made by `python tools/make_room_sounds.py Labryothek/Sounds`; the steps are real recordings (`tools/footsteps`), made softer, and so is the key in the lock (`tools/lock`, from [Lock and big key](https://bigsoundbank.com/lock-and-big-key-s0378.html) by Joseph Sardin, CC0).
   They are meant to be eerie: a drone that rubs against itself, whispers and steps far away, a music box that runs down at the end.
