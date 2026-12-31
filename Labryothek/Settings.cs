@@ -222,9 +222,10 @@ public partial class Menu
                     options["aa"] = value;
                     Compare();
                 });
-                Cycle("Shadows", new[] { "Hard edges", "Soft, low", "Soft, medium", "Soft, high" }, (int)options["shadows"], value =>
+                Choice("Textures", "textures", new[] { "Low", "Medium", "High" }, Compare);
+                Cycle("Shadows", new[] { "Off", "Hard edges", "Soft, low", "Soft, medium", "Soft, high" }, (int)options["shadows"] + 1, value =>
                 {
-                    options["shadows"] = value;
+                    options["shadows"] = value - 1;
                     Compare();
                 });
                 Choice("Fog", "fog", all || renderer == "mobile" ? new[] { "Off", "Normal", "Fine" } : new[] { "Off", "Normal" }, Compare);
@@ -236,7 +237,7 @@ public partial class Menu
                 Choice("Deep stone", "relief", OffOn, Compare);
                 Choice("Glow", "glow", OffOn, Compare);
                 Choice("Fine details", "detail", OffOn, Compare);
-                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt", "native");
+                Defaults("graphics", "fsr", "scale", "sharp", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt", "native", "textures");
                 break;
             case "Audio":
                 Volumes();

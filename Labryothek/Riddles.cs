@@ -88,6 +88,7 @@ public partial class Main
 
     private static StandardMaterial3D SignLook(Sign sign, float shines) => new()
     {
+        TextureFilter = BaseMaterial3D.TextureFilterEnum.Linear, // it has to be known with coarse textures, too
         AlbedoTexture = SignPicture(sign), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Metallic = 0.4f, Roughness = 0.4f,
         EmissionEnabled = true, EmissionTexture = SignPicture(sign), EmissionEnergyMultiplier = shines
     };

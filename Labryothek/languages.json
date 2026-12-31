@@ -240,6 +240,7 @@
 "Render scale": ["Renderauflösung", "Escala de render", "Échelle de rendu", "Escala de render", "Масштаб рендера", "渲染比例"],
 "Sharpness": ["Schärfe", "Nitidez", "Netteté", "Nitidez", "Резкость", "锐度"],
 "Anti-aliasing": ["Kantenglättung", "Antialiasing", "Anticrénelage", "Antisserrilhado", "Сглаживание", "抗锯齿"],
+"Textures": ["Texturen", "Texturas", "Textures", "Texturas", "Текстуры", "纹理"],
 "Shadows": ["Schatten", "Sombras", "Ombres", "Sombras", "Тени", "阴影"],
 "Soft, low": ["Weich, niedrig", "Suaves, bajo", "Douces, bas", "Suaves, baixo", "Мягкие, низко", "柔和，低"],
 "Soft, medium": ["Weich, mittel", "Suaves, medio", "Douces, moyen", "Suaves, médio", "Мягкие, средне", "柔和，中"],

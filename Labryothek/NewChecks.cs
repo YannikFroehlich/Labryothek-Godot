@@ -889,7 +889,7 @@ public partial class Main
             options.Preset = trying = own ? 2 : 0;
             menu.Welcomed = false;
             for (int i = 0; i < 1000 && trying >= 0; i++)
-                TryPreset(weak * new[] { 2, 4, 7, 12 }[options.Preset]);
+                TryPreset(weak * new[] { 1, 5, 10, 17 }[options.Preset]);
             Expect(trying < 0, "comes to an end");
             return options.Preset;
         }
@@ -908,6 +908,8 @@ public partial class Main
         smear = new(0.01f, 0);
         ChooseLens(0);
         Expect(lens.Shader == LightLens, "and while the view turns");
+        Simplify();
+        Expect(!lantern.ShadowEnabled && GetViewport().TextureMipmapBias > 3 && !MazeMesh.Stone.NormalEnabled && MazeMesh.Stone.RoughnessTexture == null && Carpenter.Sharp, "low: no shadow from the torch, coarse textures, plain surfaces");
         options["film"] = 0;
         Expect(environment.AdjustmentColorCorrection == null, "no film: the colours stay as they are");
         options.Reset("film");
@@ -919,6 +921,7 @@ public partial class Main
         }
         options.Preset = 1;
         Expect(hero.Triangles == all, "medium: all of it");
+        Expect(lantern.ShadowEnabled && GetViewport().TextureMipmapBias == 1 && MazeMesh.Stone.NormalEnabled && MazeMesh.Stone.RoughnessTexture != null && MazeMesh.Stone.ShadingMode == BaseMaterial3D.ShadingModeEnum.PerPixel && !Carpenter.Sharp, "medium: the surfaces have their details back");
         Expect(!torch.Code.Contains("#define LIGHT") && environment.AdjustmentColorCorrection == null && !environment.AdjustmentEnabled && lens.Shader == LensShader, "medium: the whole light and lens");
         Expect(First(1, own: true) == 2 && First(2, own: true) == 1 && First(5, own: true) == 0, "a card of its own: high, medium or low");
         Expect(First(1, own: false) == 1 && First(4, own: false) == 0, "one in the processor: medium or low");
@@ -938,10 +941,10 @@ public partial class Main
         }
         options.Preset = 0;
         Expect(Play(8) == 1, "fast enough: all pixels");
-        Expect(Play(22) is > 0.6 and < 0.95 && GetViewport().Scaling3DScale < 0.62f, $"too slow: fewer pixels, {share:0.00}");
+        Expect(Play(22) is > 0.79 and < 0.95 && GetViewport().Scaling3DScale < 0.48f, $"too slow: fewer pixels, {share:0.00}");
         float then = share;
         Expect(Play(22) == then, "and it stays so, without going to and fro");
-        Expect(Play(60) < 0.62 && GetViewport().Scaling3DScale >= Least - 0.001f, "never too coarse");
+        Expect(Play(60) < 0.81 && GetViewport().Scaling3DScale >= Least - 0.001f, "never too coarse");
         Expect(Play(6) == 1, "all of them again");
         Adapt(2, 2, 20);
         Expect(share == 1, "a slow processor does not cost pixels");
@@ -987,7 +990,7 @@ public partial class Main
                 }
                 lines.Add(Enumerable.Range(0, 6).Select(k => all.Select(a => a[k]).Order().ElementAt(frames / 2)).ToArray());
                 if (Argument("shots") != null)
-                    await Shot($"{name.Replace('=', '-').Replace(',', '_')}_{n}");
+                    await Shot($"{name.Replace(':', '-').Replace('=', '-').Replace(',', '_')}_{n}");
             }
             double Mean(int k) => lines.Average(l => l[k]);
             GD.Print($"WEAK {name,-26} frame {Mean(0):0.0} ms, GPU {Mean(1):0.00} ({string.Join(" ", lines.Select(l => $"{l[1]:0.0}"))}), CPU for drawing {Mean(2):0.00}, game {Mean(3):0.00}, {Mean(4):0} draws, {Mean(5):0} k triangles, {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB");

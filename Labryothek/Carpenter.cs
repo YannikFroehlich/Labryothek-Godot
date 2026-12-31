@@ -17,6 +17,12 @@ public class Carpenter
     }
 
     private static readonly int[] BoxIndices = CreateBoxIndices(false), PlainIndices = CreateBoxIndices(true);
+    private static readonly int[] SharpIndices = Enumerable.Range(0, 3).SelectMany(axis => BoxIndices.Skip(axis * 36).Take(12)).ToArray(); // only the 6 faces, each with its own light
+
+    /// <summary>
+    /// Without the round edges, for weak graphics cards: a quarter of the triangles. Counts for what is built from then on.
+    /// </summary>
+    public static bool Sharp;
     private readonly Dictionary<Material, Part> parts = new();
     private readonly Random random;
 
@@ -33,6 +39,8 @@ public class Carpenter
         if (!parts.TryGetValue(material, out var part))
             parts[material] = part = new Part();
 
+        if (Sharp)
+            bevel = 0;
         Vector3 middle = (from + to) / 2, half = (to - from) / 2;
         int first = part.Points.Count;
         var offset = new Vector2(random.NextSingle(), random.NextSingle()) * 7; // another piece of the texture for every box
@@ -56,7 +64,7 @@ public class Carpenter
                 part.Tangents.AddRange(new[] { tangent.X, tangent.Y, tangent.Z, -Mathf.Sign(normal.Cross(u).Dot(v)) });
                 part.Tints.Add(tint);
             }
-        foreach (int index in BoxIndices)
+        foreach (int index in Sharp ? SharpIndices : BoxIndices)
             part.Indices.Add(first + index);
     }
 

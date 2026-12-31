@@ -543,10 +543,11 @@ public partial class Main : Node3D
         if (options["relief"] > 0 || deepened) // or it would wait for the surfaces
             MazeMesh.Deepen(deepened = options["relief"] > 0);
         int shadows = (int)options["shadows"], fsr = (int)options["fsr"], smooth = fsr == 2 ? 0 : (int)options["aa"]; // FSR 2 smooths the edges itself
+        lantern.ShadowEnabled = shadows >= 0; // it takes a picture of the maze for each of its six sides
         lantern.LightSize = shadows > 1 ? 0.04f : 0; // shadows that get softer with distance
         RenderingServer.PositionalSoftShadowFilterSetQuality(shadows switch
         {
-            0 => RenderingServer.ShadowQuality.Hard, 1 => RenderingServer.ShadowQuality.SoftLow,
+            <= 0 => RenderingServer.ShadowQuality.Hard, 1 => RenderingServer.ShadowQuality.SoftLow,
             2 => RenderingServer.ShadowQuality.SoftMedium, _ => RenderingServer.ShadowQuality.SoftHigh
         });
         var view = GetViewport();
@@ -989,6 +990,7 @@ public partial class Main : Node3D
     {
         PlayMusic((float)Math.Min(delta, 0.1));
         Figure.Settle();
+        Simplify();
         KeepSpeed((float)Math.Min(delta, 0.1)); // not the hours in the background
         if (Loading && KeepLoading(delta))
             return;
@@ -1084,7 +1086,7 @@ public partial class Main : Node3D
         float rush = backdrop ? 0 : Mathf.Clamp((sweep.Length() - 1.6f) / 6, 0, 1) + 0.3f * Mathf.Clamp((pace - 1) / 1.6f, 0, 1) * bob;
         draught = Mathf.Lerp(draught, Math.Min(1, rush), 1 - Mathf.Exp((rush > draught ? -9 : -2.2f) * dt));
         lantern.LightEnergy = (1 - dim) * 1.5f * TorchLight() * (1 - 0.45f * draught);
-        lantern.LightEnergy *= 1 - 0.75f * grip;
+        lantern.LightEnergy *= (1 - 0.75f * grip) * (dear ? 1 : Handy ? 1.4f : 1.1f); // plain surfaces throw back less, but nobody shall see less for it
         heroLight.LightEnergy = lantern.LightEnergy * 0.45f;
         SeeInTheDark(dt);
         // The flame fears the ghost: the closer it is, the more often it almost goes out

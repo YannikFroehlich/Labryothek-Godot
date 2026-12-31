@@ -19,7 +19,7 @@ public abstract partial class Figure : Node3D
     protected int hips;
 
     private const int ShadowTriangles = 40_000; // instead of 100 to 330 thousand: the lantern draws a shadow for up to six sides
-    private const int FewTriangles = 80_000, FewShadowTriangles = 10_000; // for weak graphics cards: what is seen of it needs more than its shadow
+    private const int FewTriangles = 40_000, FewShadowTriangles = 10_000; // for weak graphics cards: what is seen of it needs more than its shadow
     private const float ColorDepth = 0.3f;      // m between black and white, for the engine when it looks for triangles to leave out
     private const string Group = "figures";
 
@@ -116,7 +116,7 @@ public abstract partial class Figure : Node3D
         var model = Sounds.Model($"Figures/{name}.glb");
         Dictionary<Node, Task<ArrayMesh>> Make(int from, Func<ArrayMesh, ArrayMesh> make) =>
             Parts(model).Select(p => (part: p, full: (ArrayMesh)p.Mesh)).Where(p => Count(p.full) > from).ToDictionary(p => (Node)p.part, p => Main.Elsewhere(() => make(p.full)));
-        return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(2 * FewTriangles, mesh => Simple(mesh, FewTriangles)));
+        return new(model, Make(ShadowTriangles, Rough), fine ? new() : Make(4 * FewTriangles, mesh => Simple(mesh, FewTriangles)));
     }
 
     protected Node3D Load(string name, uint layer, Action<BaseMaterial3D> paint)
@@ -134,7 +134,7 @@ public abstract partial class Figure : Node3D
                 }
             if (!shadows.TryGetValue(part, out var rough))
                 continue;
-            if (Count(part.Mesh) > 2 * FewTriangles) // not the player's head: little to save, and not seen while playing
+            if (Count(part.Mesh) > 4 * FewTriangles) // not the player's head: little to save, and not seen while playing
                 large.Add((part, (ArrayMesh)part.Mesh));
             if (few.TryGetValue(part, out var made))
                 simple[part] = made;
