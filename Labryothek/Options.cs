@@ -15,8 +15,8 @@ public class Options
 
     // What low, medium, high and ultra mean. 8x MSAA and "Soft, high" shadows are only for the player to choose: they made ultra a fifth
     // slower and cannot be told from ultra without them ("--only=cost")
-    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt" };
-    private static readonly float[][] Presets = { new[] { 3, 0.65f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 0, 0, 1, 1, 0 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1, 1, 1, 1, 0 }, new[] { 0, 1f, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0 } };
+    private static readonly string[] Parts = { "fsr", "scale", "aa", "shadows", "fog", "ssao", "ssil", "reflect", "relief", "glow", "detail", "adapt", "native" };
+    private static readonly float[][] Presets = { new[] { 3, 0.65f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }, new[] { 0, 1f, 2, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0 }, new[] { 0, 1f, 3, 2, 1, 1, 0, 1, 1, 1, 1, 0, 1 }, new[] { 0, 1f, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 1 } };
     private static readonly string[] Upscaling = { "fsr", "scale", "adapt" };
 
     private static readonly float Mobile = OS.HasFeature("mobile") ? 1 : 0;
@@ -36,7 +36,7 @@ public class Options
         ["fullscreen"] = (0, 2, 1, 0), ["size"] = (0, Sizes.Length - 1, 1, 1), ["screen"] = (-1, 7, 1, -1), ["vsync"] = (0, 2, 1, 1), ["fpslimit"] = (0, FpsLimits.Length - 1, 1, Mobile), // 30 FPS there: at 60 it gets hot
         ["gamma"] = (0.6f, 2, 0.05f, 1), ["brightness"] = (0.6f, 1.6f, 0.05f, 1), ["contrast"] = (0.7f, 1.4f, 0.05f, 1), ["saturation"] = (0, 1.6f, 0.05f, 1), ["film"] = (0, 1, 0.05f, 1), ["blur"] = (0, 1, 0.05f, 1),
         // Graphics: the preset, then its parts. fsr 0 = off (the scale does not count), 1 = FSR 1, 2 = FSR 2, 3 = simple (the cheapest)
-        ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 3, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 2, 1, 0), ["reflect"] = (0, 1, 1, 1), ["relief"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1), ["detail"] = (0, 1, 1, 1), ["adapt"] = (0, 1, 1, 0),
+        ["graphics"] = (0, 3, 1, 2), ["fsr"] = (0, 3, 1, 0), ["scale"] = (0.5f, 1, 0.05f, 1), ["sharp"] = (0, 1, 0.05f, 0.9f), ["aa"] = (0, 5, 1, 3), ["shadows"] = (0, 3, 1, 2), ["fog"] = (0, 2, 1, 1), ["ssao"] = (0, 2, 1, 1), ["ssil"] = (0, 2, 1, 0), ["reflect"] = (0, 1, 1, 1), ["relief"] = (0, 1, 1, 1), ["glow"] = (0, 1, 1, 1), ["detail"] = (0, 1, 1, 1), ["adapt"] = (0, 1, 1, 0), ["native"] = (0, 1, 1, 1), // native = as many pixels as a phone has; a PC always does that
         // Audio
         ["volume"] = (0, 1, 0.05f, 1), ["ambience"] = (0, 1, 0.05f, 1), ["effects"] = (0, 1, 0.05f, 1), ["voices"] = (0, 1, 0.05f, 1), ["interface"] = (0, 1, 0.05f, 1), ["music"] = (0, 1, 0.05f, 1), ["mute"] = (0, 1, 1, 0)
     };
@@ -83,7 +83,7 @@ public class Options
         get => Array.FindIndex(Presets, preset => Parts.Zip(preset).All(p => preset != Presets[0] && Upscaling.Contains(p.First) || Mathf.IsEqualApprox(this[p.First], p.Second)));
         set
         {
-            bool keep = value > 0 && this["graphics"] > 0;
+            bool keep = value > 0 && this["graphics"] > 0 && Mobile == 0; // a phone needs no upscaling of its own there: who turned everything down by hand gets all of it back
             foreach (string part in Parts.Where(p => !keep || !Upscaling.Contains(p)))
                 SetText(Section, part, null);
             this["graphics"] = value;

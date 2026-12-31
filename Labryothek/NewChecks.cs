@@ -911,6 +911,12 @@ public partial class Main
         options["film"] = 0;
         Expect(environment.AdjustmentColorCorrection == null, "no film: the colours stay as they are");
         options.Reset("film");
+        if (Handy)
+        {
+            Expect(!airPlace.Visible && !bounce.Visible && GetWindow().ContentScaleMode == Window.ContentScaleModeEnum.Viewport, "low on a phone: clear air, few pixels");
+            options.Preset = 3;
+            Expect(airPlace.Visible && bounce.Visible && GetWindow().ContentScaleMode == Window.ContentScaleModeEnum.CanvasItems, "ultra on a phone: mist, dark corners, light from the walls, all pixels");
+        }
         options.Preset = 1;
         Expect(hero.Triangles == all, "medium: all of it");
         Expect(!torch.Code.Contains("#define LIGHT") && environment.AdjustmentColorCorrection == null && !environment.AdjustmentEnabled && lens.Shader == LensShader, "medium: the whole light and lens");
@@ -1003,6 +1009,85 @@ public partial class Main
                     options[part.Split('=')[0]] = part.Split('=')[1].ToFloat();
                 await Measure(set == "" ? Menu.Presets[under] : set);
             }
+    }
+
+    /// <summary>
+    /// The menu with a controller only (its events, no real one needed).
+    /// </summary>
+    private async Task CheckPad()
+    {
+        async Task Send(InputEvent input, float wait = 0.12f)
+        {
+            Input.ParseInputEvent(input);
+            await Wait(wait);
+        }
+        async Task Tap(JoyButton button)
+        {
+            await Send(new InputEventJoypadButton { ButtonIndex = button, Pressed = true }, 0.06f);
+            await Send(new InputEventJoypadButton { ButtonIndex = button });
+        }
+        Control? On() => GetViewport().GuiGetFocusOwner();
+        string Text() => On() switch { Button b => b.Text, Slider s => s.Name, _ => "nothing" };
+        async Task To(string text, JoyButton way)
+        {
+            for (int i = 0; i < 40 && Text() != text && Text() != "Quit"; i++)
+                await Tap(way);
+            Expect(Text() == text, $"reaches {text}, not {Text()}");
+        }
+        ShowMainMenu();
+        await Wait(0.5f);
+        await Send(new InputEventMouseMotion { Relative = Vector2.One, Position = new Vector2(1500, 60), GlobalPosition = new Vector2(1500, 60) });
+        await Tap(JoyButton.A);
+        Expect(menu.Current == Menu.Page.Main, "the first press only shows where one is");
+        await Shot("pad_main");
+        await To("Tutorial", JoyButton.DpadDown);
+        await Tap(JoyButton.DpadRight);
+        await Tap(JoyButton.A);
+        await Wait(0.3f);
+        Expect(menu.Current == Menu.Page.Settings && Text() == "Game", $"the settings, on {Text()}");
+        for (int i = 0; i < 4; i++)
+            await Tap(JoyButton.RightShoulder);
+        await Wait(0.2f);
+        Expect(Text() == Menu.Presets[options.Preset], $"in the graphics, on the preset, not {Text()}");
+        await Shot("pad_graphics");
+        float before = options["graphics"];
+        await Tap(JoyButton.DpadRight);
+        Expect(options["graphics"] == before && Text() != Menu.Presets[options.Preset], "moving changes nothing");
+        await Tap(JoyButton.DpadDown);
+        await Tap(JoyButton.DpadUp);
+        Expect(Text() == Menu.Presets[options.Preset], $"back on what is chosen, not {Text()}");
+        await To("<", JoyButton.DpadDown);
+        await Shot("pad_cycle");
+        float edges = options["aa"];
+        await Tap(JoyButton.DpadRight);
+        Expect(options["aa"] == edges + 1, "to the right, one more");
+        await Tap(JoyButton.DpadLeft);
+        Expect(options["aa"] == edges && Text() == "<", "and back");
+        await Tap(JoyButton.RightShoulder);
+        await Wait(0.2f);
+        await To("volume", JoyButton.DpadDown);
+        await Send(new InputEventJoypadMotion { Axis = JoyAxis.LeftX, AxisValue = -1 }, 1);
+        await Shot("pad_slider");
+        await Send(new InputEventJoypadMotion { Axis = JoyAxis.LeftX, AxisValue = 0 });
+        Expect(options["volume"] < 0.85f, $"a held stick goes on ({options["volume"]:0.00})");
+        float quiet = options["volume"];
+        await Send(new InputEventJoypadMotion { Axis = JoyAxis.LeftY, AxisValue = 0.9f }, 0.2f);
+        await Send(new InputEventJoypadMotion { Axis = JoyAxis.LeftY, AxisValue = 0.5f }, 0.05f);
+        await Send(new InputEventJoypadMotion { Axis = JoyAxis.LeftY, AxisValue = 0 });
+        Expect(Text() == "music" && options["volume"] == quiet, $"one push, one line, not {Text()}");
+        await Tap(JoyButton.B);
+        Expect(menu.Current == Menu.Page.Main && Text() == "Settings", $"back where one was, not on {Text()}");
+        await Wait(0.3f);
+        await To("Play", JoyButton.DpadUp);
+        await Tap(JoyButton.A);
+        await Wait(0.3f);
+        await Shot("pad_newgame");
+        Expect(Text() == "Start game", $"ready to start, on {Text()}");
+        await Tap(JoyButton.DpadUp);
+        Expect(On() is Button { ButtonPressed: true }, $"up to the chosen ghost, not {Text()}");
+        await Send(new InputEventMouseMotion { Relative = Vector2.One, Position = new Vector2(1500, 60), GlobalPosition = new Vector2(1500, 60) });
+        await Shot("pad_away");
+        options.Reset("volume");
     }
 
     private async Task CheckBuilder()
